@@ -429,16 +429,16 @@ export class Ship {
       vertexShader: /* glsl */`
         #include <common>
         #include <logdepthbuf_pars_vertex>
-        varying float vL; varying vec3 vN; varying vec3 vV;
+        varying float vL; varying vec3 vN; varying vec3 vV; varying float vD;
         void main(){ vL = -position.z; vec4 mv = modelViewMatrix * vec4(position,1.0);
-          vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+          vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vD = -mv.z;
           gl_Position = projectionMatrix * mv;
           #include <logdepthbuf_vertex>
         }`,
       fragmentShader: /* glsl */`
         #include <common>
         #include <logdepthbuf_pars_fragment>
-        uniform float uPower, uTime, uBoost, uOuter; uniform vec3 uHot; varying float vL; varying vec3 vN; varying vec3 vV;
+        uniform float uPower, uTime, uBoost, uOuter; uniform vec3 uHot; varying float vL; varying vec3 vN; varying vec3 vV; varying float vD;
         void main(){
           #include <logdepthbuf_fragment>
           float facing = abs(dot(normalize(vN), vV));
@@ -455,6 +455,9 @@ export class Ship {
             c = mix(uHot, vec3(1.0, 0.97, 0.92), (1.0 - L) * 0.6) * core * diamonds * 2.4;
           }
           c = mix(c, c * 1.5 + uHot * 0.2, uBoost);
+          // cerca de la cámara la llama se apaga: el penacho largo de las toberas altas (AKO) llegaba hasta la cámara de
+          // persecución y el plano cercano lo cortaba en «cilindros de luz» que parpadeaban con el vaivén de la cámara
+          c *= smoothstep(1.5, 5.0, vD);
           gl_FragColor = vec4(c * flick * uPower, 1.0);
         }`,
     });

@@ -407,21 +407,22 @@ export class EngineTrails {
       vertexShader: /* glsl */`
         #include <common>
         #include <logdepthbuf_pars_vertex>
-        attribute float aT; attribute float aSide; attribute vec4 aCol; varying float vT; varying float vS; varying vec4 vCol;
-        void main(){ vT = aT; vS = aSide; vCol = aCol; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        attribute float aT; attribute float aSide; attribute vec4 aCol; varying float vT; varying float vS; varying vec4 vCol; varying float vD;
+        void main(){ vT = aT; vS = aSide; vCol = aCol; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv;
           #include <logdepthbuf_vertex>
         }`,
       fragmentShader: /* glsl */`
         #include <common>
         #include <logdepthbuf_pars_fragment>
-        uniform float uTime; varying float vT; varying float vS; varying vec4 vCol;
+        uniform float uTime; varying float vT; varying float vS; varying vec4 vCol; varying float vD;
         void main(){
           #include <logdepthbuf_fragment>
           float across = 1.0 - vS * vS;                     // borde suave
           float along = pow(max(1.0 - vT, 0.0), 1.7) * smoothstep(0.0, 0.06, vT);
           float shimmer = 0.85 + 0.15 * sin(vT * 40.0 - uTime * 30.0);
           vec3 c = mix(vCol.rgb, vec3(1.0), (1.0 - vT) * 0.25);
-          gl_FragColor = vec4(c * across * across * along * shimmer * vCol.a, 1.0);
+          // junto a la cámara la estela se desvanece: una cinta que pasa rozando la cámara se veía como una banda enorme que parpadeaba
+          gl_FragColor = vec4(c * across * across * along * shimmer * vCol.a * smoothstep(2.0, 7.0, vD), 1.0);
         }`,
     });
   }

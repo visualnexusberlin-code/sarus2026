@@ -103,14 +103,14 @@ function iceMaterial(uni, opts = {}) {
   const NC = 12;
   m.userData.caps = opts.caps || [];
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uT = uni.uT; sh.uniforms.uSt = uni.uSt; sh.uniforms.uSo = uni.uSo; sh.uniforms.uSunI = { value: SUN };
+    sh.uniforms.uT = uni.uT; sh.uniforms.uSt = uni.uSt; sh.uniforms.uSo = uni.uSo; sh.uniforms.uSunI = { value: SUN }; sh.uniforms.uSatI = { value: SAT_DIR };
     sh.uniforms.uCaps = { value: [...m.userData.caps, ...Array(NC * 2).fill(0).map(() => new THREE.Vector4(0, -1e7, 0, 0))].slice(0, NC * 2) };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vIW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vIW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vIW; uniform float uT; uniform vec4 uSt; uniform vec4 uSo; uniform vec3 uSunI; uniform vec4 uCaps[${NC * 2}];
+      varying vec3 vIW; uniform float uT; uniform vec4 uSt; uniform vec4 uSo; uniform vec3 uSunI, uSatI; uniform vec4 uCaps[${NC * 2}];
       ${NOISE}`)
-      .replace('void main() {', 'void main() {\n  float eHot = 0.0, eBump = 0.0;')
+      .replace('void main() {', 'void main() {\n  float eHot = 0.0, eBump = 0.0; vec3 eNight = vec3(0.0);')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         for (int i = 0; i < ${NC}; i++) { vec3 a = uCaps[i * 2].xyz, b = uCaps[i * 2 + 1].xyz; vec3 ab = b - a; float t = clamp(dot(vIW - a, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0); if (length(vIW - a - ab * t) < uCaps[i * 2].w) discard; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -132,13 +132,15 @@ function iceMaterial(uni, opts = {}) {
           float band = exp(-((d / 150.0) * (d / 150.0))) * fr, core = exp(-((d / 20.0) * (d / 20.0))) * fr;
           col = mix(col, mix(vec3(0.7, 0.16, 0.08), vec3(1.0, 0.5, 0.14), exp(-((d / 65.0) * (d / 65.0)))), band * 0.9);
           eHot = core * (0.75 + 0.25 * sin(uT * 1.3 + p.x * 0.01)) + band * 0.22;
-          // lado nocturno de la luna (visto desde el espacio en la intro): sin luz de relleno
+          // lado nocturno de la luna (visto desde el espacio en la intro): luz de Saturno, cálida y suave (la misma que en
+          // la esfera lejana; antes, sin relleno, el casquete se veía como una bola negra)
           vec3 nS = normalize(vIW - vec3(0.0, ${(-MOON_R).toFixed(1)}, 0.0));
           float dayK = smoothstep(-0.06, 0.14, dot(nS, uSunI));
           diffuseColor.rgb = col * (0.04 + 0.96 * dayK);
+          eNight = col * vec3(1.0, 0.88, 0.72) * (1.0 - dayK) * (0.45 + 0.55 * max(dot(nS, uSatI), 0.0)) * 0.30;
         }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1.0, 0.42, 0.14) * eHot * 1.6 + diffuseColor.rgb * 0.16;`)
+        totalEmissiveRadiance += vec3(1.0, 0.42, 0.14) * eHot * 1.6 + diffuseColor.rgb * 0.16 + eNight;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec3 sp = -vViewPosition; vec3 dpx = dFdx(sp), dpy = dFdy(sp); float hx = dFdx(eBump), hy = dFdy(eBump);
           vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
@@ -337,7 +339,7 @@ function saturnMaterial(center, sun, tex, ringN, rr) {
         float sh = (t > 0.0 && rh > uRR.x && rh < uRR.y) ? 0.45 : 1.0;
         vec3 c = T * vec3(1.0, 0.94, 0.84) * day * 1.35 * sh;
         // luz de los anillos en la cara nocturna y halo fino de la atmósfera en el borde
-        c += T * vec3(0.012, 0.011, 0.01) * (1.0 - day);
+        c += T * vec3(0.06, 0.055, 0.05) * (1.0 - day);   // luz de los anillos en la cara nocturna (antes 0,012: un disco casi negro)
         float rim = pow(max(1.0 - max(0.0, dot(n, V)), 0.0), 6.0);
         c += vec3(1.0, 0.86, 0.62) * rim * smoothstep(-0.25, 0.2, lam) * 0.55;
         gl_FragColor = vec4(c, 1.0);
@@ -348,10 +350,10 @@ function saturnMaterial(center, sun, tex, ringN, rr) {
 }
 
 // Encélado entero (para la intro y el horizonte): hielo cian, grietas; en el polo (arriba) las rayas de tigre
-function moonMaterial(center, sun, uni) {
+function moonMaterial(center, sun, uni, satDir, hole) {
   return new THREE.ShaderMaterial({
     fog: false,
-    uniforms: { uC: { value: center }, uSun: { value: sun }, uT: uni.uT, uSt: uni.uSt, uSo: uni.uSo },
+    uniforms: { uC: { value: center }, uSun: { value: sun }, uT: uni.uT, uSt: uni.uSt, uSo: uni.uSo, uSat: { value: satDir }, uHole: { value: hole } },
     vertexShader: /* glsl */`
       #include <common>
       #include <logdepthbuf_pars_vertex>
@@ -362,7 +364,7 @@ function moonMaterial(center, sun, uni) {
     fragmentShader: /* glsl */`
       #include <common>
       #include <logdepthbuf_pars_fragment>
-      uniform vec3 uC, uSun; uniform float uT; uniform vec4 uSt, uSo; varying vec3 vW;
+      uniform vec3 uC, uSun, uSat; uniform float uT, uHole; uniform vec4 uSt, uSo; varying vec3 vW;
       ${NOISE}
       void main(){
         #include <logdepthbuf_fragment>
@@ -381,7 +383,13 @@ function moonMaterial(center, sun, uni) {
         col = mix(col, vec3(0.62, 0.22, 0.12), polar * 0.5);
         col = mix(col, vec3(0.95, 0.5, 0.16), band * 0.9);
         float lam = dot(n, uSun), day = smoothstep(-0.04, 0.2, lam) * max(lam, 0.0);
-        vec3 c = col * (0.006 + 1.25 * day);
+        // luz de Saturno en la cara nocturna (Encélado es el cuerpo más blanco del sistema solar: de noche no es una bola negra)
+        float night = 1.0 - smoothstep(0.0, 0.25, lam);
+        float sat = (0.45 + 0.55 * max(dot(n, uSat), 0.0)) * night;
+        vec3 c = col * (0.02 + 1.25 * day) + col * vec3(1.0, 0.88, 0.72) * sat * 0.30;
+        // brillo del hielo: reflejo especular del sol, ancho y suave
+        vec3 Hh = normalize(uSun + V);
+        c += vec3(0.85, 0.95, 1.0) * pow(max(dot(n, Hh), 0.0), 18.0) * day * 0.35;
         c += vec3(1.0, 0.45, 0.15) * exp(-((d / 22.0) * (d / 22.0))) * pole * 1.2;
         float rim = pow(max(1.0 - max(0.0, dot(n, V)), 0.0), 5.0);
         c += vec3(0.5, 0.8, 1.0) * rim * smoothstep(-0.3, 0.3, lam) * 0.2;
@@ -607,7 +615,7 @@ export function buildEnceladus(def, { world, own, srcMat, renderer }) {
 
   // ── Encélado entero (intro y horizonte): esfera con la parte alta fundida con el terreno fino ──
   const MC = new THREE.Vector3(0, -MOON_R, 0);
-  const moonM = moonMaterial(MC, SUN, uni); own.push(moonM);
+  const moonM = moonMaterial(MC, SUN, uni, SAT_DIR, OUT - 800); own.push(moonM);
   {
     const sg = new THREE.SphereGeometry(MOON_R, lite ? 160 : 256, lite ? 80 : 128);
     sg.translate(0, -MOON_R - 30, 0);

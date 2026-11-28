@@ -160,10 +160,10 @@ function concreteMaterial(uni, opts = {}) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uT = uni.uT;
     sh.uniforms.uHoles = { value: [...m.userData.holes, ...Array(NH * 3).fill(0).map(() => new THREE.Vector4(0, 0, 0, -1))].slice(0, NH * 3) };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCu; varying vec3 vCW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vCu = uv; vCW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCu; varying vec3 vCW; attribute float aLow; varying float vLow;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vCu = uv; vCW = (modelMatrix * vec4(transformed, 1.0)).xyz; vLow = aLow;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vCu; varying vec3 vCW; uniform float uT; uniform vec4 uHoles[${NH * 3}];
+      varying vec2 vCu; varying vec3 vCW; varying float vLow; uniform float uT; uniform vec4 uHoles[${NH * 3}];
       ${NOISE}`)
       .replace('void main() {', 'void main() {\n  vec3 cGlow = vec3(0.0); float cSeam = 0.0;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
@@ -216,7 +216,8 @@ function concreteMaterial(uni, opts = {}) {
           cGlow += mix(vec3(1.0, 0.55, 0.2), vec3(0.6, 0.85, 1.0), mH(floor(vec2(s, u) / 6.0) + 2.0)) * sp * 2.0;` : ''}
           ${opts.ceil ? `
           // rejillas del techo con luz fría de vez en cuando
-          float gr = step(0.93, mH(cell + 5.0)) * (0.5 + 0.5 * mix(0.5, step(0.5, fract(s / 1.2)), aa));
+          // (no en techos bajos: en el túnel de las bocas una rejilla de 12 × 9 m a pocos metros parecía una losa o un trozo de pilar suelto)
+          float gr = step(0.93, mH(cell + 5.0)) * (0.5 + 0.5 * mix(0.5, step(0.5, fract(s / 1.2)), aa)) * (1.0 - vLow);
           cGlow += vec3(0.6, 0.75, 0.9) * gr * 0.5;` : ''}
           ${opts.rings ? `
           // pozo: anillos de luz punteada cada 40 m de altura
@@ -657,15 +658,15 @@ export function buildMercury(def, { world, own, srcMat }) {
   // une el último tramo con el primero si la vuelta los conecta
   if (runs.length > 1 && runs[0][0] === 0 && runs[runs.length - 1][1] === NG - 1) { const last = runs.pop(); runs[0] = [last[0] - NG, runs[0][1]]; }
   const sweepHall = (i0, i1, profFn, mat, shadow) => {
-    const pos = [], uv = [], idx = []; let m = 0;
+    const pos = [], uv = [], low = [], idx = []; let m = 0;
     for (let i = i0; i <= i1; i++) {
       const g = G6[(i + NG) % NG], prof = profFn(g); m = prof.length;
-      let per = 0;
-      prof.forEach(([x, h], k) => { pos.push(g.p.x + g.rH.x * x, g.p.y + h, g.p.z + g.rH.z * x); if (k) per += Math.hypot(prof[k][0] - prof[k - 1][0], prof[k][1] - prof[k - 1][1]); uv.push(per, i * STEP); });
+      let per = 0; const lo = 1 - sstep(32, 52, g.H);   // techo bajo (túnel de las bocas): sin rejillas de luz
+      prof.forEach(([x, h], k) => { pos.push(g.p.x + g.rH.x * x, g.p.y + h, g.p.z + g.rH.z * x); if (k) per += Math.hypot(prof[k][0] - prof[k - 1][0], prof[k][1] - prof[k - 1][1]); uv.push(per, i * STEP); low.push(lo); });
     }
     const rows = i1 - i0;
     for (let r = 0; r < rows; r++) for (let k = 0; k < m - 1; k++) { const a = r * m + k, b = a + 1, c = a + m, d = c + 1; idx.push(a, c, b, b, c, d); }
-    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setIndex(idx); gg.computeVertexNormals();
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setAttribute('aLow', new THREE.Float32BufferAttribute(low, 1)); gg.setIndex(idx); gg.computeVertexNormals();
     const mesh = new THREE.Mesh(gg, mat); mesh.receiveShadow = true; mesh.castShadow = shadow && !lite; world.add(mesh); own.push(gg);
   };
   for (const [a, b] of runs) {

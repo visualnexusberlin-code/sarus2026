@@ -8,6 +8,7 @@
 import { NodeIO, VertexLayout } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptSimplifier } from 'meshoptimizer';
+import { prune } from '@gltf-transform/functions';
 
 const LAYOUT = process.env.LAYOUT === 'separate' ? VertexLayout.SEPARATE : VertexLayout.INTERLEAVED;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).setVertexLayout(LAYOUT);
@@ -51,5 +52,7 @@ for (const ship of scene.listChildren()) {
   if (process.env.DBG === name) console.log('  pequeñas', small, 'piezas', parts.length, 'grandes', big.length);
   console.log(name.padEnd(14), String(total).padStart(7), '→', String(Math.round(out)).padStart(6), 'tris');
 }
+// fuera los índices y vértices huérfanos (de una gemela anterior o de una nave sustituida)
+await doc.transform(prune({ keepLeaves: true, keepAttributes: true, keepExtras: true }));
 await io.write(process.argv[3], doc);
 console.log('índices', (bytes / 1e6).toFixed(2), 'MB');
