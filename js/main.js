@@ -1645,6 +1645,14 @@ function updateRace(dt) {
         hud.banner(name, right ? tr('Carril derecho →', 'Right lane →') : tr('← Carril izquierdo', '← Left lane'), false, 2.2, true);
       }
     }
+    if (sh.fallEvent === 'rock') {                       // CERES: contra la roca en un salto → explosión y eliminada
+      const p = sh.crashPos || sh.root.position, d = p.distanceTo(camera.position);
+      for (let k = 0; k < 4; k++) G.missiles.explode(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, Math.random() * 2.5, (Math.random() - 0.5) * 5)), true);
+      if (d < 700) audio.boom(Math.max(0.3, 1 - d / 700) * 1.4);
+      if (sh === ship) { hud.banner(tr('Eliminado', 'Eliminated'), tr('Contra la roca', 'Into the rock'), true, 3.2); G.chase.addShake(1.4); }
+      else if (G.track.delta(ship.s, sh.s) < 900) hud.banner(`${sh.name} ${tr('eliminada', 'eliminated')}`, tr('contra la roca', 'into the rock'), false, 1.4, true);
+      sh.fallEvent = null;
+    }
     if (sh.fallEvent === 'lava') {                       // ÍO: caída desde un desvío → eliminada
       if (sh === ship) { hud.banner(tr('Eliminado', 'Eliminated'), tr('Tragado por la lava', 'Swallowed by the lava'), true, 3.2); G.chase.addShake(1.2); }
       else if (G.track.delta(ship.s, sh.s) < 900) hud.banner(`${sh.name} ${tr('eliminada', 'eliminated')}`, tr('en la lava', 'in the lava'), false, 1.4, true);

@@ -678,6 +678,11 @@ export class Ship {
     // salto de un desvío (ÍO), en pleno vuelo y ya muy fuera del ancho de la recepción: no hay nada debajo, cae ya (antes seguía flotando a la
     // altura del tablero hasta el final del salto)
     if (airNow && tr.isBranch && Math.abs(this.x) > (C.wallAt + 1.0) * tr.wAt(this.s) + this.halfWidthGeo * 0.3 + 6) { this.inGap = false; this.startFall(); return; }
+    // salto con roca alrededor (CERES): en el aire y fuera del ancho del tablero, si la nave entra en un asteroide se estrella
+    // (antes lo atravesaba y aparecía dentro de la geoda, en la hélice del doble giro)
+    if (airNow && tr.rockAt && Math.abs(this.x) > C.wallAt * tr.wAt(this.s) + this.halfWidthGeo * 0.5) {
+      if (tr.rockAt(this.root.position)) { this.crashRock(); return; }
+    }
     // tablero sin guardarraíles (viaducto de ÍO): salirse del borde es caer
     const openEdge = !airNow && !!tr.openAt && tr.openAt(this.s, this.x);
     if (openEdge && Math.abs(this.x) > (C.wallAt + 0.6) * tr.wAt(this.s) + this.halfWidthGeo * 0.2) { this.startFall(); return; }
@@ -854,6 +859,8 @@ export class Ship {
     this.power = 0.15; this.updateEngine(dt, 0.15);
     this.updateTransform();
     this.root.position.y -= this.fallY;
+    // cayendo junto a un asteroide (CERES): contra la roca se estrella, no la atraviesa
+    { const rt = this.track.b?.main || this.track; if (rt.rockAt && rt.rockAt(this.root.position)) { this.fall = 0; this.crashRock(); return; } }
     const k = this.fall;
     _e.set(0.35 * k, this.yawVis + 0.6 * k, this.fallRoll * k, 'YXZ'); this.body.quaternion.setFromEuler(_e);
     this.deckScrape = 0;
@@ -877,6 +884,16 @@ export class Ship {
       this.respawned = true; this.fallEvent = 'back';
       this.updateTransform();
     }
+  }
+
+  // Contra la roca de un asteroide en un salto (CERES): eliminada en el acto; main.js pone la explosión (fallEvent 'rock')
+  crashRock() {
+    if (this.out) return;
+    this.inGap = false; this.fallLethal = false; this.leaveBranch();
+    this.hull = 0; this.out = true; this.sunk = true; this.dead = 1e9; this.outAt = this.t;
+    this.boost = 0; this.ammo = 0; this.heavy = 0; this.boosting = false; this.boostKick = 0; this.mega = 0; this.draft = 0;
+    this.crashPos = this.root.position.clone(); this.v = 0;
+    this.root.visible = false; this.fallEvent = 'rock';
   }
 
   // Impacto de cohete: frenazo, trompo y un instante sin control. Devuelve 'hit' | 'destroyed' | null

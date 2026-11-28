@@ -478,6 +478,18 @@ export function buildCeres(def, { world, own, srcMat, renderer }) {
   const GR = 300, gamma = makeBody(rampMid.clone().addScaledVector(rampN, -(GR + 4)), GR, 0.08, 11.3, { name: 'gamma', lobes: randLobes(4, -0.05, 0.18).map((l) => (l[0].dot(rampN) > 0.5 ? [l[0], Math.min(l[1], 0), l[2]] : l)) });
   track.sample(S.W1, F); const lip = F.pos.clone(), lipF = new THREE.Vector3(F.tan.x, 0, F.tan.z).normalize();
   const bodies = [alfa, beta, gamma];
+  // roca para los saltos (ship.js): dentro de un asteroide —también en el hueco de la geoda— una nave en el aire se estrella
+  // (gamma igual que su malla: delante del labio la roca se recorta hacia abajo, ver shapeGamma)
+  const solidBeta = { ...beta, hollow: 0 }, _rk = new THREE.Vector3();
+  track.rockAt = (p) => {
+    for (const b of bodies) {
+      if (p.distanceTo(b.c) > b.R * 1.8) continue;
+      if (!inBody(b === beta ? solidBeta : b, p, 1.0)) continue;
+      if (b === gamma) { const fwd = _rk.copy(p).sub(lip).dot(lipF); if (fwd > -6 && p.y > lip.y - 7 - Math.max(0, fwd) * 2.4) continue; }
+      return b.name;
+    }
+    return null;
+  };
 
   // ── Qué tramos van por dentro de la roca → túneles ──
   const covered = (q) => { if (q.gap || inRange(q.s, ...R.ramp)) return null; const c = q.p.clone().addScaledVector(q.u, TC + 4); for (const b of bodies) if (inBody(b, c, 6)) return b; return null; };
