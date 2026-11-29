@@ -387,8 +387,9 @@ export function buildMars(def, { world, own, srcMat }) {
   // Intro: sube desde el abismo de la caldera, asoma al borde y vuela sobre el trazado
   const nIn = nOut.clone().negate();
   const introKeys = (at) => [
-    [0.0, kMid.clone().addScaledVector(nOut, 2900).setY(-1650), kMid.clone().setY(60), 48],
-    [4.2, kMid.clone().addScaledVector(nOut, 1500).setY(-520), kMid.clone().setY(120), 52],
+    // (mira hacia el borde y el cielo: antes los primeros segundos eran una pared parda sin referencia)
+    [0.0, kMid.clone().addScaledVector(nOut, 2900).setY(-1650), kMid.clone().setY(900), 48],
+    [4.2, kMid.clone().addScaledVector(nOut, 1500).setY(-520), kMid.clone().setY(420), 52],
     [7.4, kMid.clone().addScaledVector(nOut, 260).setY(340), kMid.clone().addScaledVector(kDir, -700).setY(40), 58],
     [9.5, centroid.clone().add(new THREE.Vector3(0, 720, 0)).addScaledVector(nIn, 600), S[0].clone().setY(y[0]), 60],
   ];
@@ -501,21 +502,24 @@ export class MarsDust {
     const dmat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true,
       uniforms: { uTime: lavaUniforms.uTime, uColor: { value: new THREE.Color(0.7, 0.47, 0.33) }, ...THREE.UniformsLib.fog },
-      vertexShader: `#include <common>\n#include <fog_pars_vertex>\n#include <logdepthbuf_pars_vertex>\nvarying vec2 vUv; void main(){ vUv = uv; vec3 transformed = position; vec4 mvPosition = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * mvPosition;\n#include <logdepthbuf_vertex>\n#include <fog_vertex>\n}`,
-      fragmentShader: `#include <common>\n#include <fog_pars_fragment>\n#include <logdepthbuf_pars_fragment>\nuniform float uTime; uniform vec3 uColor; varying vec2 vUv;
+      vertexShader: `#include <common>\n#include <fog_pars_vertex>\n#include <logdepthbuf_pars_vertex>\nvarying vec2 vUv; varying vec3 vVN; varying vec3 vVP; void main(){ vUv = uv; vec3 transformed = position; vec4 mvPosition = modelViewMatrix * vec4(position,1.0); vVN = normalMatrix * normal; vVP = mvPosition.xyz; gl_Position = projectionMatrix * mvPosition;\n#include <logdepthbuf_vertex>\n#include <fog_vertex>\n}`,
+      fragmentShader: `#include <common>\n#include <fog_pars_fragment>\n#include <logdepthbuf_pars_fragment>\nuniform float uTime; uniform vec3 uColor; varying vec2 vUv; varying vec3 vVN; varying vec3 vVP;
         float dh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         float dn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(dh(i), dh(i+vec2(1,0)), f.x), mix(dh(i+vec2(0,1)), dh(i+vec2(1,1)), f.x), f.y); }
         void main(){
           #include <logdepthbuf_fragment>
           float n = dn(vec2(vUv.x * 10.0 + vUv.y * 6.0 - uTime * 1.8, vUv.y * 5.0 - uTime * 0.6));
-          float a = (0.25 + 0.75 * n) * smoothstep(0.0, 0.15, vUv.y) * (1.0 - smoothstep(0.7, 1.0, vUv.y)) * 0.32;
+          float a = (0.25 + 0.75 * n) * smoothstep(0.0, 0.15, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y)) * 0.17;   // más tenues: desde arriba se leían como cuñas blancas
+          // silueta blanda: el cilindro se desvanece donde su pared se ve de canto (antes se leía como un cono de borde duro)
+          float face = abs(dot(normalize(vVN), normalize(-vVP)));
+          a *= smoothstep(0.05, 0.7, face) * (0.7 + 0.3 * dn(vec2(vUv.x * 3.0 + uTime * 0.4, vUv.y * 2.0)));
           gl_FragColor = vec4(uColor * (0.8 + 0.3 * n), a);
           #include <fog_fragment>
         }`,
     });
     const F = track.frame();
     const spots = [[0.2, -1, 1400], [0.55, 1, 2100], [0.72, 1, 1700], [0.9, -1, 2600]];
-    for (let i = 0; i < 16; i++) spots.push([(i + 0.5) / 16 + (Math.random() - 0.5) * 0.03, i % 2 ? 1 : -1, 160 + Math.random() * 520, true]);   // remolinos cercanos, a la vista desde la pista
+    for (let i = 0; i < 8; i++) spots.push([(i + 0.5) / 8 + (Math.random() - 0.5) * 0.03, i % 2 ? 1 : -1, 220 + Math.random() * 520, true]);   // remolinos cercanos, a la vista desde la pista (8: con 16 el cielo se llenaba de cuñas)
     spots.forEach(([f, side, off, small]) => {
       track.sample(f * track.length, F);
       const p = F.pos.clone().addScaledVector(F.right, side * off);
