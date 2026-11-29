@@ -482,7 +482,10 @@ export function buildTriton(def, { world, own, srcMat }) {
   heightGrid(terrain, GRES, ground, !lite, [gx0, gx1, gz0, gz1], mouthHole);
   const OUT = 20000, ORES = lite ? 900 : 500;
   const inInner = (x, z) => x > gx0 + 2 && x < gx1 - 2 && z > gz0 + 2 && z < gz1 - 2;
-  heightGrid((x, z) => (inInner(x, z) ? terrain(x, z) : cantH(x, z) * 0.6 - 2 - 500 * sstep(OUT - 6000, OUT, Math.hypot(x, z))), ORES, ground, false, [-OUT, OUT, -OUT, OUT], (x, z) => inInner(x - ORES * 0.5, z - ORES * 0.5) && inInner(x + ORES * 0.5, z + ORES * 0.5) || Math.hypot(x, z) > OUT);
+  // el disco exterior se curva hasta posarse en la esfera de Tritón en su borde: antes quedaba plano 9 km por encima
+  // de ella y, desde el espacio, la zona de juego se veía como una tapa con un corte sobre la luna (intro)
+  const curvT = (d) => { const dd = Math.min(d, TRITON_R - 1); return (TRITON_R - Math.sqrt(TRITON_R * TRITON_R - dd * dd)) * sstep(8000, OUT, d); };
+  heightGrid((x, z) => (inInner(x, z) ? terrain(x, z) : cantH(x, z) * 0.6 - 2 - curvT(Math.hypot(x, z)) - 60 * sstep(OUT - 1500, OUT, Math.hypot(x, z))), ORES, ground, false, [-OUT, OUT, -OUT, OUT], (x, z) => inInner(x - ORES * 0.5, z - ORES * 0.5) && inInner(x + ORES * 0.5, z + ORES * 0.5) || Math.hypot(x, z) > OUT);
 
   // ── Tritón entero (intro y horizonte) ──
   const MC = new THREE.Vector3(0, -TRITON_R, 0);
@@ -491,7 +494,7 @@ export function buildTriton(def, { world, own, srcMat }) {
     const sg = new THREE.SphereGeometry(TRITON_R, lite ? 160 : 256, lite ? 80 : 128);
     sg.translate(0, -TRITON_R - 40, 0);
     const p = sg.attributes.position, idx = sg.index.array, keep = [];
-    const inside = (i) => p.getY(i) > -TRITON_R && Math.hypot(p.getX(i), p.getZ(i)) < OUT - 6500;
+    const inside = (i) => p.getY(i) > -TRITON_R && Math.hypot(p.getX(i), p.getZ(i)) < OUT - 900;   // el disco exterior llega curvado hasta aquí
     for (let t = 0; t < idx.length; t += 3) if (!(inside(idx[t]) && inside(idx[t + 1]) && inside(idx[t + 2]))) keep.push(idx[t], idx[t + 1], idx[t + 2]);
     sg.setIndex(keep); sg.deleteAttribute('uv'); sg.computeBoundingSphere();
     const mesh = new THREE.Mesh(sg, mm); mesh.frustumCulled = false; mesh.renderOrder = -1; world.add(mesh); own.push(sg);
@@ -539,10 +542,12 @@ export function buildTriton(def, { world, own, srcMat }) {
   // espacio: cáscara negra delante de la cúpula del cielo (la niebla sigue usando su color claro bajo tierra),
   // con un halo tenue de la bruma de Tritón justo sobre el horizonte; y el Sol, pequeño y blanco a 30 UA
   {
+    // brillo del horizonte: centrado en el horizonte real de la esfera (baja con la altura de la cámara); antes quedaba
+    // en la horizontal y, en la intro, flotaba como una franja gris por encima del suelo
     const shell = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize((modelMatrix * vec4(position, 1.0)).xyz - cameraPosition); gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'varying vec3 vDir; void main(){ vec3 d = normalize(vDir); float h = d.y; vec3 c = vec3(0.16, 0.22, 0.3) * exp(-max(h, 0.0) / 0.018) * smoothstep(-0.012, 0.0, h) * 0.55 * (1.0 - smoothstep(400.0, 2500.0, cameraPosition.y)); gl_FragColor = vec4(c, 1.0); }',
+      fragmentShader: 'varying vec3 vDir; void main(){ vec3 d = normalize(vDir); float h = d.y + sqrt(2.0 * max(cameraPosition.y + 40.0, 0.0) / ' + TRITON_R.toFixed(1) + '); vec3 c = vec3(0.16, 0.22, 0.3) * exp(-max(h, 0.0) / 0.018) * smoothstep(-0.012, 0.0, h) * 0.55 * (1.0 - smoothstep(400.0, 2500.0, cameraPosition.y)); gl_FragColor = vec4(c, 1.0); }',
     }));
     shell.renderOrder = -999; shell.frustumCulled = false;
     shell.onBeforeRender = (r, sc, cam) => { shell.position.copy(cam.position); shell.updateMatrixWorld(); };

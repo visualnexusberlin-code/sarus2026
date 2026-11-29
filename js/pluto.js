@@ -129,7 +129,12 @@ function groundMaterial(EL) {
         {
           vec2 p = vGW.xz;
           float aa = clamp(1.0 - length(fwidth(p)) / 8.0, 0.0, 1.0);
-          float a = tF(p / 2200.0), b = tF(p / 260.0 + 3.0), c = tF(p / 14.0 + 7.0);
+          // en paredes empinadas el ruido se proyecta sobre la propia pared (a lo largo y en altura): proyectado desde
+          // arriba se estiraba en vertical y las paredes de la fosa parecían una tela blanca corrida
+          vec2 pw = vec2(dot(vGW.xz, normalize(vec2(-vGN.z, vGN.x) + 1e-4)), vGW.y);
+          float wW = smoothstep(0.45, 0.8, 1.0 - abs(vGN.y));
+          float a = tF(p / 2200.0);
+          float b = mix(tF(p / 260.0 + 3.0), tF(pw / 260.0 + 3.0), wW), c = mix(tF(p / 14.0 + 7.0), tF(pw / 14.0 + 7.0), wW);
           // tolinas: rojo profundo, pardo y naranja quemado
           vec3 col = mix(vec3(0.24, 0.06, 0.035), vec3(0.5, 0.15, 0.07), smoothstep(0.25, 0.8, a * 0.55 + b * 0.45));
           col = mix(col, vec3(0.62, 0.3, 0.16), smoothstep(0.66, 0.85, tF(p / 600.0 + 9.0)) * 0.6);
@@ -138,14 +143,14 @@ function groundMaterial(EL) {
           float steep = 1.0 - smoothstep(0.55, 0.85, vGN.y);
           float iceP = smoothstep(0.78, 0.84, tF(p / 180.0 + 2.0)) * 0.55;
           iceP *= clamp(1.0 - length(fwidth(p)) / 60.0, 0.0, 1.0);          // de lejos los parches pequeños no agrisan el rojo
-          gIce = clamp(steep * (0.55 + 0.45 * tN(p / 30.0)) + iceP, 0.0, 1.0);
-          vec3 ice = mix(vec3(0.82, 0.8, 0.76), vec3(0.55, 0.68, 0.86), smoothstep(0.5, 0.8, tF(p / 900.0 + 4.0)));
+          gIce = clamp(steep * (0.55 + 0.45 * mix(tN(p / 30.0), tN(pw / 30.0), wW)) + iceP, 0.0, 1.0);
+          vec3 ice = mix(vec3(0.82, 0.8, 0.76), vec3(0.55, 0.68, 0.86), smoothstep(0.5, 0.8, mix(tF(p / 900.0 + 4.0), tF(pw / 900.0 + 4.0), wW)));
           ice *= 0.85 + 0.2 * c;
           col = mix(col, ice, gIce * 0.85);
           // crestas brillantes: grietas heladas finas (como en la referencia)
           vec2 wp = p + (vec2(tF(p / 300.0), tF(p / 300.0 + 5.0)) - 0.5) * 220.0;
           float cr = tVor(wp, 380.0);
-          float line = (1.0 - smoothstep(0.0, 0.012, cr)) * smoothstep(0.55, 0.7, tF(p / 1500.0 + 1.0));
+          float line = (1.0 - smoothstep(0.0, 0.012, cr)) * smoothstep(0.55, 0.7, tF(p / 1500.0 + 1.0)) * (1.0 - wW);   // grietas solo en lo llano (en pared se estiraban)
           col = mix(col, vec3(0.95, 0.9, 0.82), line * 0.85 * aa);
           // cráter Elliot: el fondo con hielo más limpio, el borde claro
           float re = length(p - uEl.xy);
@@ -164,7 +169,7 @@ function groundMaterial(EL) {
           normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2)); }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.05, 0.035, 0.04);');
   };
-  m.customProgramCacheKey = () => 'pluGround';
+  m.customProgramCacheKey = () => 'pluGround2';
   return m;
 }
 
@@ -342,11 +347,14 @@ function plutoMaterial(center, sun) {
         // la Ballena: rojo de tolinas alrededor del circuito (polo de la esfera = la zona de la carrera)
         vec3 col = mix(vec3(0.3, 0.07, 0.04), vec3(0.6, 0.2, 0.1), smoothstep(0.2, 0.85, a * 0.6 + b * 0.4));
         // el corazón: llanura de nitrógeno blanca hacia el este (con su textura celular)
-        float heart = smoothstep(0.15, 0.4, dot(n, normalize(vec3(0.5, 0.1, -0.86))) + (a - 0.5) * 0.35);
+        // alrededor del polo (bajo el disco de terreno de la carrera) solo tolinas: el corazón y los parches azules llegaban
+        // hasta allí y, desde el espacio, el disco rojo se veía recortado sobre un globo blanco y azul
+        float pole = smoothstep(0.91, 0.98, n.y);
+        float heart = smoothstep(0.15, 0.4, dot(n, normalize(vec3(0.5, 0.1, -0.86))) + (a - 0.5) * 0.35) * (1.0 - pole);
         vec3 hc = mix(vec3(0.66, 0.62, 0.56), vec3(0.76, 0.72, 0.66), tVor(q * 30.0, 1.0));
         col = mix(col, hc, heart);
         // parches azules (metano) y crema al norte
-        float blue = smoothstep(0.3, 0.55, dot(n, normalize(vec3(-0.6, 0.5, 0.6))) + (b - 0.5) * 0.4) * (1.0 - heart);
+        float blue = smoothstep(0.3, 0.55, dot(n, normalize(vec3(-0.6, 0.5, 0.6))) + (b - 0.5) * 0.4) * (1.0 - heart) * (1.0 - pole);
         col = mix(col, mix(vec3(0.75, 0.74, 0.7), vec3(0.3, 0.5, 0.82), smoothstep(0.45, 0.7, b)), blue);
         col *= 0.82 + 0.3 * c;
         float lam = dot(n, uSun), day = smoothstep(-0.03, 0.2, lam) * max(lam, 0.0);
@@ -487,7 +495,8 @@ export function buildPluto(def, { world, own, srcMat }) {
   const OUT = 14000, ORES = lite ? 700 : 400;   // (el disco se funde con el globo entre OUT_FADE0 y OUT_FADE1)
   const inInner = (x, z) => x > gx0 + 2 && x < gx1 - 2 && z > gz0 + 2 && z < gz1 - 2;
   const PR = PLUTO_R, drop = (x, z) => PR - Math.sqrt(Math.max(0, PR * PR - x * x - z * z));
-  heightGrid((x, z) => (inInner(x, z) ? terrain(x, z) : 26 * (fbm(x / 1800, z / 1800, 3) - 0.5) - 2 - drop(x, z)), ORES, ground, false, [-OUT, OUT, -OUT, OUT], (x, z) => inInner(x - ORES * 0.5, z - ORES * 0.5) && inInner(x + ORES * 0.5, z + ORES * 0.5) || Math.hypot(x, z) > OUT);
+  // en el fundido el disco se hunde bajo el globo: en el limbo asomaba como una franja roja tramada
+  heightGrid((x, z) => (inInner(x, z) ? terrain(x, z) : 26 * (fbm(x / 1800, z / 1800, 3) - 0.5) - 2 - drop(x, z) - 70 * sstep(OUT_FADE0, OUT_FADE1, Math.hypot(x, z))), ORES, ground, false, [-OUT, OUT, -OUT, OUT], (x, z) => inInner(x - ORES * 0.5, z - ORES * 0.5) && inInner(x + ORES * 0.5, z + ORES * 0.5) || Math.hypot(x, z) > OUT);
 
   // ── Plutón entero (intro y horizonte) ──
   const MC = new THREE.Vector3(0, -PR, 0);
