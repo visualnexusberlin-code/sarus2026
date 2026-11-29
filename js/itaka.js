@@ -140,8 +140,8 @@ export function buildItaka(def, { world, own, srcMat }) {
   };
   const glassM = new THREE.MeshStandardMaterial({ color: 0xcfeeff, transparent: true, opacity: 0.12, roughness: 0.04, metalness: 0.7, depthWrite: false, side: THREE.DoubleSide });
   const hexU = hexT.clone(); hexU.needsUpdate = true; hexU.repeat.set(10, 1); own.push(hexU);
-  const hexGlassM = new THREE.MeshStandardMaterial({ color: 0xbfd6e2, transparent: true, alphaMap: hexU, opacity: 1, roughness: 0.2, metalness: 0.85, depthWrite: false, side: THREE.DoubleSide, emissive: 0x3fc8ff, emissiveMap: hexU, emissiveIntensity: 0.35 });
-  hexGlassM.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', 'diffuseColor.a *= 0.1 + 0.9 * texture2D( alphaMap, vAlphaMapUv ).g;'); };
+  const hexGlassM = new THREE.MeshStandardMaterial({ color: 0xbfd6e2, transparent: true, alphaMap: hexU, opacity: 1, roughness: 0.2, metalness: 0.85, depthWrite: false, side: THREE.DoubleSide, emissive: 0x3fc8ff, emissiveMap: hexU, emissiveIntensity: 0.2 });
+  hexGlassM.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', 'diffuseColor.a *= 0.08 + 0.55 * texture2D( alphaMap, vAlphaMapUv ).g;'); };   // la rejilla del tubo, más tenue: llenaba cada plano
   const panelM = new THREE.MeshStandardMaterial({ color: 0x2c3338, roughness: 0.45, metalness: 0.8, emissive: 0x39d5ff, emissiveMap: hexU, emissiveIntensity: 1.1, side: THREE.DoubleSide });
   Object.values(M).forEach((m) => own.push(m)); own.push(glassM, hexGlassM, panelM);
   const parts = { deck: [], guard: [], buoy: [], guide: [], rib: [], frame: [], edge: [], gate: [], lit: [] };
@@ -307,29 +307,86 @@ export function buildItaka(def, { world, own, srcMat }) {
     }
     im.computeBoundingSphere(); world.add(im);
   }
-  // bosques: siluetas pintadas en tres planos cruzados alrededor de un eje vertical (pino y frondoso)
+  const hqSpots = [];                         // la sede va antes que el bosque: los árboles la respetan
+  // ── Sede de SARUS junto a la salida: pabellones bajos de vidrio y una torre de control ──
+  // Bloques blancos con bandas de vidrio por planta (ventanas cálidas encendidas al azar) y una torre con anillo de luz.
   {
-    const cross = (w, h) => {
-      const gs = [];
-      for (let k = 0; k < 3; k++) {
-        const g = new THREE.PlaneGeometry(w, h, 1, 2); g.translate(0, h / 2, 0); g.rotateY(k * Math.PI / 3);
-        const nn = g.attributes.normal, pp = g.attributes.position;
-        for (let i = 0; i < nn.count; i++) { const x = pp.getX(i), z = pp.getZ(i), l = Math.hypot(x, z) || 1; const v = new THREE.Vector3(x / l * 0.55, 0.85, z / l * 0.55).normalize(); nn.setXYZ(i, v.x, v.y, v.z); }
-        gs.push(g);
-      }
-      const m = mergeGeometries(gs, false); gs.forEach((g) => g.dispose()); return m;
+    const parts3 = [], lc = {}, P3 = new THREE.Vector3(), placed = hqSpots;
+    const hqM = new THREE.MeshStandardMaterial({ color: 0xe9edf0, roughness: 0.45, metalness: 0.2, emissive: 0xffffff });
+    hqM.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHW; varying vec3 vHN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHW = (modelMatrix * vec4(transformed, 1.0)).xyz; vHN = normalize(mat3(modelMatrix) * objectNormal);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHW; varying vec3 vHN;\nfloat hh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float wall = 1.0 - step(0.5, abs(vHN.y)), fy = fract(vHW.y / 4.2), win = wall * step(0.38, fy) * step(fy, 0.86);
+          vec2 cell = floor(vec2(dot(vHW.xz, normalize(vec2(-vHN.z, vHN.x) + 1e-4)) / 3.0, vHW.y / 4.2));
+          float lit = win * step(0.45, hh(cell));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.12, 0.15), win);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.08, win);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance = vec3(1.0, 0.82, 0.58) * lit * 0.9;');
     };
+    hqM.customProgramCacheKey = () => 'itakaHQ';
+    own.push(hqM);
+    const ok = (x, z, r) => { track.locate(P3.set(x, ground(x, z), z), lc); if (!lc.far && lc.dist < r + 45) return false; for (const [px, pz, pr] of placed) if (Math.hypot(px - x, pz - z) < pr + r + 18) return false; return true; };
+    const box = (x, z, w, d, h, rot) => { const y = ground(x, z) - 1.5; const g = new THREE.BoxGeometry(w, h, d); g.rotateY(rot); g.translate(x, y + h / 2, z); parts3.push(g);
+      const roof = new THREE.BoxGeometry(w + 3, 0.8, d + 3); roof.rotateY(rot); roof.translate(x, y + h + 0.4, z); parts3.push(roof); };
+    let n = 0;
+    for (let s = -260; s <= 420 && n < 7; s += 55) {
+      track.sample((s + L) % L, F);
+      for (const side of [-1, 1]) {
+        const off = 110 + (n % 3) * 45, x = F.pos.x + F.right.x * side * off, z = F.pos.z + F.right.z * side * off;
+        const w = 46 + (n * 17) % 30, d = 26 + (n * 11) % 16, r = Math.hypot(w, d) / 2;
+        if (!ok(x, z, r)) continue;
+        const rot = Math.atan2(F.tan.x, F.tan.z);
+        box(x, z, w, d, 8.4 + (n % 3) * 4.2, rot); placed.push([x, z, r]); n++;
+        if (n >= 7) break;
+      }
+    }
+    // torre de control: fuste, mirador y anillo de luz
+    for (let s = 120; s < 600; s += 40) {
+      track.sample(s, F); const x = F.pos.x + F.right.x * 150, z = F.pos.z + F.right.z * 150;
+      if (!ok(x, z, 14)) continue;
+      const y = ground(x, z) - 1;
+      const sh = new THREE.CylinderGeometry(4.2, 6, 46, 12); sh.translate(x, y + 23, z); parts3.push(sh);
+      const top = new THREE.CylinderGeometry(13, 8, 8.4, 16); top.translate(x, y + 50, z); parts3.push(top);
+      const ring = new THREE.TorusGeometry(13.4, 0.5, 6, 32); ring.rotateX(Math.PI / 2); ring.translate(x, y + 54.4, z);
+      const rm = new THREE.Mesh(ring, M.lit); world.add(rm); own.push(ring);
+      placed.push([x, z, 14]); break;
+    }
+    if (parts3.length) {
+      const gg = mergeGeometries(parts3.map((g) => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; }), false); parts3.forEach((g) => g.dispose());
+      const hq = new THREE.Mesh(gg, hqM); hq.castShadow = hq.receiveShadow = true; world.add(hq); own.push(gg);
+    }
+    console.info(`[SRS] NUEVA ITAKA: sede con ${n} pabellones${placed.length > n ? ' y torre de control' : ''}`);
+  }
+
+  // bosques: pinos y frondosos
+  {
+    // árboles con volumen (antes tres planos cruzados con la silueta pintada): pino de tres conos y frondoso de dos copas,
+    // facetados, con tronco; color por vértice (copa y tronco) y un verde distinto por árbol. ~40 triángulos cada uno.
+    const paint = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+    const solid = (parts) => { const gs = parts.map((g) => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; }); const m = mergeGeometries(gs, false); gs.forEach((g) => g.dispose()); m.computeVertexNormals(); return m; };
+    const pine = () => solid([
+      paint(new THREE.CylinderGeometry(0.45, 0.6, 5, 5, 1, true).translate(0, 2.5, 0), [0.32, 0.23, 0.15]),
+      paint(new THREE.ConeGeometry(4.2, 8.5, 7, 1, true).translate(0, 7.2, 0), [0.13, 0.27, 0.13]),
+      paint(new THREE.ConeGeometry(3.3, 7.0, 7, 1, true).translate(0, 11.4, 0), [0.15, 0.3, 0.14]),
+      paint(new THREE.ConeGeometry(2.2, 5.5, 7, 1, true).translate(0, 15.4, 0), [0.17, 0.33, 0.15]),
+    ]);
+    const broad = () => solid([
+      paint(new THREE.CylinderGeometry(0.55, 0.8, 6, 5, 1, true).translate(0, 3, 0), [0.34, 0.25, 0.16]),
+      paint(new THREE.IcosahedronGeometry(5.4, 0).scale(1, 0.82, 1).translate(0, 9.2, 0), [0.24, 0.38, 0.15]),
+      paint(new THREE.IcosahedronGeometry(3.8, 0).scale(1, 0.85, 1).translate(1.8, 11.6, -1.2), [0.28, 0.42, 0.17]),
+    ]);
     const kinds = [
-      { geo: cross(9, 20), map: treeTexture('pine'), n: 3600 },
-      { geo: cross(13, 14), map: treeTexture('broad'), n: 1600 },
+      { geo: pine(), n: 3600 },
+      { geo: broad(), n: 1600 },
     ];
     const lc = {}, ps = new THREE.Vector3(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
     const feet = [], tint = new THREE.Color();   // pie de cada árbol: para la sombra de contacto
     for (const kd of kinds) {
-      own.push(kd.geo, kd.map);
-      const tm = new THREE.MeshStandardMaterial({ map: kd.map, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 }); own.push(tm);
-      tm.color.setRGB(1.5, 1.5, 1.42);   // las copas salían casi negras bajo la cúpula
-      tm.emissive.setRGB(1, 1, 1); tm.emissiveMap = kd.map; tm.emissiveIntensity = 0.2;   // relleno propio: se lee el verde también a contraluz
+      own.push(kd.geo);
+      const tm = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.88, metalness: 0 }); own.push(tm);
+      tm.color.setRGB(1.0, 1.0, 0.96);
+      tm.emissive.setRGB(0.02, 0.035, 0.018);   // relleno: se lee el verde también a contraluz
       const im = new THREE.InstancedMesh(kd.geo, tm, kd.n);
       let k = 0, tries = 0;
       while (k < kd.n && tries < kd.n * 10) {
@@ -339,6 +396,7 @@ export function buildItaka(def, { world, own, srcMat }) {
         const f = fbm(x * 0.0025 + 9, z * 0.0025, 3);
         if (kd.n > 2000 ? f < 0.52 : (f < 0.44 || f > 0.56)) continue;                  // pinos en el bosque, frondosos en los lindes
         track.locate(ps.set(x, 0, z), lc); if (!lc.far && lc.dist < 55) continue;
+        if (hqSpots.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + 14)) continue;
         const s = 0.75 + Math.random() * 0.6;
         ps.set(x, ground(x, z) - 0.8, z);
         const v = Math.random(); im.setColorAt(k, tint.setRGB(0.82 + 0.3 * v, 0.9 + 0.2 * Math.random(), 0.7 + 0.25 * v));   // cada árbol, un verde algo distinto
@@ -363,7 +421,7 @@ export function buildItaka(def, { world, own, srcMat }) {
 
   // ── Cúpula de rejilla hexagonal sobre toda la isla ──
   const RD = R_I * 1.02;
-  const domeM = new THREE.MeshStandardMaterial({ color: 0xa9c7d6, transparent: true, roughness: 0.3, metalness: 0.9, depthWrite: false, side: THREE.DoubleSide, emissive: 0x4ad2ff, emissiveIntensity: 0.5, fog: false });
+  const domeM = new THREE.MeshStandardMaterial({ color: 0xa9c7d6, transparent: true, roughness: 0.3, metalness: 0.9, depthWrite: false, side: THREE.DoubleSide, emissive: 0x4ad2ff, emissiveIntensity: 0.32, fog: false });
   const CELLS = RD / 70;                                                     // celdas de ~70 m en toda la cúpula
   domeM.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDome;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDome = normalize(position);');
@@ -376,8 +434,8 @@ export function buildItaka(def, { world, own, srcMat }) {
       float th = acos(clamp(vDome.y, -1.0, 1.0)), ph = atan(vDome.z, vDome.x);
       vec2 uvD = vec2(cos(ph), sin(ph)) * th * ${CELLS.toFixed(2)};
       float e = 0.5 - hexD(hexLocal(uvD)), aa = fwidth(e) * 1.2;
-      float mDome = 1.0 - smoothstep(0.035, 0.035 + aa, e);`)
-      .replace('#include <alphamap_fragment>', 'diffuseColor.a *= 0.02 + 0.62 * mDome;')
+      float mDome = (1.0 - smoothstep(0.024, 0.024 + aa, e)) * (1.0 - 0.8 * smoothstep(0.04, 0.16, aa));   // más fina; donde las celdas se apelotonan (hacia el horizonte) se funde`)
+      .replace('#include <alphamap_fragment>', 'diffuseColor.a *= 0.015 + 0.42 * mDome;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= mDome;');
   };
   own.push(domeM);
@@ -444,6 +502,16 @@ function islandMaterial() {
             float dot_ = step(0.8, fh) * (1.0 - smoothstep(0.1, 0.2, length(ff + (vec2(mh(fi), mh(fi + 9.0)) - 0.5) * 0.5)));
             vec3 fcol = fh > 0.93 ? vec3(0.95, 0.82, 0.2) : fh > 0.87 ? vec3(0.72, 0.5, 0.85) : vec3(0.95, 0.95, 0.9);
             c = mix(c, fcol, dot_ * corro * 0.85); }
+          // caminos de tierra: curvas de nivel de dos ruidos lentos (sendas que serpentean y se cruzan), con borde de
+          // hierba pisada; de lejos se funden (fwidth) para no hacer rayas finas
+          { float pa = 0.0;
+            for (int i = 0; i < 2; i++) {
+              float nn = i == 0 ? mn(P.xz * 0.0016 + 3.0) : mn(P.xz * 0.0011 + vec2(17.0, 5.0));
+              float d = abs(nn - 0.5), fw = fwidth(nn), w = i == 0 ? 0.0042 : 0.0026;
+              pa = max(pa, (1.0 - smoothstep(w, w + fw * 1.5, d)) * clamp(1.0 - fw * 220.0, 0.0, 1.0));
+            }
+            vec3 dirt = vec3(0.47, 0.4, 0.29) * (0.85 + 0.3 * n3);
+            c = mix(c, dirt, pa * grassy * 0.85); }
           // sombras amplias, como de nube, para dar profundidad a las laderas
           c *= 0.82 + 0.3 * smoothstep(0.3, 0.7, mn(P.xz * 0.0011 + 21.0));
           diffuseColor.rgb = c;
@@ -464,33 +532,6 @@ function grassTexture() {
     for (const dx of [0, W, -W]) for (const dy of [0, W, -W]) { g.beginPath(); g.moveTo(x + dx, y + dy); g.lineTo(x + dx + Math.cos(a) * L, y + dy + Math.sin(a) * L); g.stroke(); }
   }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-// Silueta de árbol pintada (pino por pisos o frondoso por racimos), con luz a un lado
-function treeTexture(kind) {
-  const W = 128, H = kind === 'pine' ? 256 : 160, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  let seed = kind === 'pine' ? 3 : 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  g.fillStyle = 'rgb(58,42,30)'; g.fillRect(W / 2 - 3, H * 0.72, 6, H * 0.28);                     // tronco
-  if (kind === 'pine') {
-    for (let i = 0; i < 9; i++) {                                                                  // pisos de ramas colgantes
-      const y0 = H * 0.06 + i * H * 0.085, w = 10 + i * 6.2, hgt = H * 0.16;
-      const shade = 0.75 + i * 0.03;
-      for (let k = 0; k < 60; k++) {
-        const u = rnd(), side = rnd() < 0.5 ? -1 : 1, x = W / 2 + side * u * w, y = y0 + hgt * (0.35 + u * 0.65) + (rnd() - 0.5) * 6;
-        const lit = side > 0 ? 1.15 : 0.8;
-        g.fillStyle = `rgb(${(30 * shade * lit) | 0},${(62 * shade * lit + rnd() * 14) | 0},${(34 * shade * lit) | 0})`;
-        g.beginPath(); g.moveTo(W / 2, y0); g.lineTo(x, y); g.lineTo(x - side * 5, y + 3); g.closePath(); g.fill();
-      }
-    }
-  } else {
-    for (let k = 0; k < 140; k++) {                                                               // racimos de hojas
-      const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()), x = W / 2 + Math.cos(a) * r * W * 0.42, y = H * 0.38 + Math.sin(a) * r * H * 0.3;
-      const lit = 0.75 + 0.45 * ((x - W / 2) / W + 0.5) * (1 - (y / H)), rr = 5 + rnd() * 9;
-      g.fillStyle = `rgb(${(58 * lit) | 0},${(88 * lit + rnd() * 18) | 0},${(38 * lit) | 0})`;
-      g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill();
-    }
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
 function underRockMaterial() {
