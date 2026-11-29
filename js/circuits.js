@@ -403,7 +403,7 @@ CIRCUITS.push({
   sunFrom: 'tiphares',
   atmosphere: {
     sunDir: new THREE.Vector3(0.62, 0.11, 0.78).normalize(),
-    baseDensity: 0.000022, heightDensity: 0.00011, heightFalloff: 0.004, fogMax: 0.82,
+    baseDensity: 0.000022, heightDensity: 0.00008, heightFalloff: 0.004, fogMax: 0.82,
     exposure: 0.74, saturation: 1.05, redKeep: 0.85,
     bloom: { strength: 0.55, radius: 0.7, threshold: 0.8 },
     sky: {

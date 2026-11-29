@@ -111,6 +111,46 @@ function cloudSeaMaterial(uniforms, sun, tex) {
   return m;
 }
 
+// Banco de nubes calculado una vez (512 × 256): densidad de muchos copos con el borde roído por ruido, y luz por
+// autosombra (cuánta nube hay entre cada punto y el sol, arriba a la izquierda). A: densidad, G: luz, B: borde fino.
+function cloudBankTexture() {
+  const W = 512, H = 256;
+  let seed = 7; const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const hs = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const vn = (x, y) => { const ix = Math.floor(x), iy = Math.floor(y); let fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    return (hs(ix, iy) * (1 - fx) + hs(ix + 1, iy) * fx) * (1 - fy) + (hs(ix, iy + 1) * (1 - fx) + hs(ix + 1, iy + 1) * fx) * fy; };
+  const puffs = [];
+  for (let i = 0; i < 110; i++) {
+    const u = 0.06 + 0.88 * r(), prof = Math.pow(Math.sin(Math.PI * u), 0.9), base = H * 0.86;
+    const rad = H * (0.05 + 0.13 * r()) * (0.45 + prof * 0.8);
+    const y = base - rad * 0.5 - r() * prof * H * 0.5;
+    puffs.push([u * W, Math.min(base - rad * 0.2, y), rad]);
+  }
+  const D = new Float32Array(W * H);
+  for (const [px, py, pr] of puffs) {
+    const x0 = Math.max(0, Math.floor(px - pr)), x1 = Math.min(W - 1, Math.ceil(px + pr)), y0 = Math.max(0, Math.floor(py - pr)), y1 = Math.min(H - 1, Math.ceil(py + pr));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const q = ((x - px) ** 2 + (y - py) ** 2) / (pr * pr); if (q < 1) { const k = y * W + x; D[k] = Math.max(D[k], 1 - q); } }
+  }
+  const A = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = y * W + x, n = vn(x / 14, y / 14) * 0.6 + vn(x / 5, y / 5) * 0.4;
+    const base = Math.min(1, Math.max(0, (H * 0.9 - y) / (H * 0.1))), side = Math.min(1, x / (W * 0.06), (W - x) / (W * 0.06));
+    const d = D[k] + (n - 0.5) * 0.5;
+    A[k] = Math.min(1, Math.max(0, (d - 0.12) / 0.3)) * base * side;
+  }
+  const data = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = y * W + x; let acc = 0;
+    for (let i = 1; i <= 10; i++) { const sx = Math.round(x - i * 4), sy = Math.round(y - i * 3); if (sx < 0 || sy < 0) break; acc += A[sy * W + sx]; }
+    const light = Math.exp(-acc * 0.2), a = A[k];
+    data[k * 4] = 255; data[k * 4 + 1] = Math.round(light * 255); data[k * 4 + 2] = Math.round(Math.min(1, a * (1 - a) * 4) * 255); data[k * 4 + 3] = Math.round(a * 255);
+  }
+  // la textura se lee con la fila 0 abajo (uv.y = 0 en la base): se da la vuelta
+  const flip = new Uint8Array(W * H * 4); for (let y = 0; y < H; y++) flip.set(data.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
+  const t = new THREE.DataTexture(flip, W, H, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+}
+
 const lathe = (pts, segs = 48) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(Math.max(0, r), y)), segs);
 
 // Pétalo curvo: lámina con sección en V que se abre y se curva hacia fuera y arriba (como una hoja de loto metálica)
@@ -411,61 +451,65 @@ export function buildTiphares(def, { world, own, srcMat }) {
     const gg = new THREE.PlaneGeometry(90000, 90000, Math.round(360 * QUALITY.segs), Math.round(360 * QUALITY.segs)); gg.rotateX(-Math.PI / 2); gg.translate(centroid.x, CLOUD_Y, centroid.z);
     const sea = new THREE.Mesh(gg, cm); sea.frustumCulled = false; sea.receiveShadow = false; world.add(sea); own.push(gg);
   }
-  // cúmulos sueltos que asoman: impostores (un cuadrado que mira a la cámara y se sombrea como una esfera, con la luz
-  // del sol en espacio de vista). Antes eran ~1.500 esferas de 320 triángulos con iluminación completa; ahora 2 cada una.
+  // Bancos de nubes (petición de Dear, con el concepto de TIPHARES de «Cortesía del tiempo»): en vez de bolas de nube,
+  // planos con textura de cúmulo suave (base plana, cimas redondas) que miran a la cámara girando solo en vertical,
+  // con cima dorada al sol y base rosada en sombra. Unos 170 planos: dos triángulos cada uno.
   {
-    const geo = new THREE.PlaneGeometry(2, 2); own.push(geo);
+    const tex = cloudBankTexture(); own.push(tex);
+    const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, 0.5, 0); own.push(geo);
     const sun = tipharesSunDir();
     const mat = new THREE.ShaderMaterial({
-      fog: true,
-      uniforms: { uSun: { value: sun }, ...THREE.UniformsLib.fog },
+      fog: true, transparent: true, depthWrite: false,
+      uniforms: { uMap: { value: tex }, uSun: { value: sun }, ...THREE.UniformsLib.fog },
       vertexShader: /* glsl */`
         #include <common>
         #include <fog_pars_vertex>
         #include <logdepthbuf_pars_vertex>
-        uniform vec3 uSun; varying vec2 vP; varying vec3 vSun;
+        uniform vec3 uSun; varying vec2 vUv; varying float vSunSide; varying float vK;
         void main() {
           vec3 c = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-          float r = length(instanceMatrix[0].xyz);
-          vec2 sz = vec2(r, r * 0.62);
-          vec4 mv = viewMatrix * vec4(c, 1.0);
-          mv.xy += position.xy * sz;
-          vP = position.xy; vSun = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
+          float w = length(instanceMatrix[0].xyz), h = length(instanceMatrix[1].xyz);
+          vec3 toCam = cameraPosition - c; toCam.y = 0.0; toCam = normalize(toCam + vec3(1e-4, 0.0, 0.0));
+          vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
+          vec3 wp = c + right * position.x * w + vec3(0.0, position.y * h, 0.0);
+          vUv = uv; vK = fract(sin(dot(c.xz, vec2(12.9898, 78.233))) * 43758.5453);
+          vSunSide = dot(normalize(vec3(uSun.x, 0.0, uSun.z)), -toCam) * 0.5 + 0.5;      // 1 = la vemos a contraluz
+          vec4 mv = viewMatrix * vec4(wp, 1.0);
           gl_Position = projectionMatrix * mv;
           #include <logdepthbuf_vertex>
           #ifdef USE_FOG
-            vFogWorld = c + (inverse(mat3(viewMatrix)) * vec3(position.xy * sz, 0.0));
+            vFogWorld = wp;
           #endif
         }`,
       fragmentShader: /* glsl */`
         #include <common>
         #include <fog_pars_fragment>
         #include <logdepthbuf_pars_fragment>
-        varying vec2 vP; varying vec3 vSun;
+        uniform sampler2D uMap; varying vec2 vUv; varying float vSunSide; varying float vK;
         void main() {
-          float d2 = dot(vP, vP);
-          if (d2 > 1.0) discard;
           #include <logdepthbuf_fragment>
-          vec3 n = vec3(vP, sqrt(1.0 - d2));
-          float lam = clamp(dot(n, vSun) * 0.5 + 0.5, 0.0, 1.0);
-          vec3 col = mix(vec3(0.6, 0.37, 0.4), vec3(0.99, 0.79, 0.67), lam * lam);
-          col += vec3(1.0, 0.78, 0.6) * pow(1.0 - n.z, 3.0) * clamp(-vSun.z, 0.0, 1.0) * 0.5;   // borde encendido a contraluz
-          col += vec3(0.35, 0.18, 0.17) * 0.35;
-          gl_FragColor = vec4(col, 1.0);
+          vec2 uv = vec2(vK > 0.5 ? 1.0 - vUv.x : vUv.x, vUv.y);                          // la mitad, en espejo: menos repetición
+          vec4 t = texture2D(uMap, uv);
+          if (t.a < 0.02) discard;
+          float top = t.g * (0.55 + 0.45 * smoothstep(0.0, 0.9, vUv.y));                // g: luz por autosombra, más arriba más sol
+          vec3 shade = mix(vec3(0.66, 0.4, 0.46), vec3(1.15, 0.86, 0.62), top * top * (3.0 - 2.0 * top));
+          shade = mix(shade, vec3(1.0, 0.72, 0.5) * 1.15, t.b * vSunSide * 0.6);          // b: borde, que se enciende a contraluz
+          gl_FragColor = vec4(shade, t.a * 0.95);
           #include <fog_fragment>
         }`,
     });
     own.push(mat);
     const list = [];
-    for (let c = 0; c < 70; c++) {
-      const a = rnd() * Math.PI * 2, rr = 900 + Math.pow(rnd(), 0.6) * 12000;
-      const cx = centroid.x + Math.cos(a) * rr, cz = centroid.z + Math.sin(a) * rr, sc = 60 + rnd() * 160;
-      if (clear(cx, cz) < 300) continue;
-      for (let k = 0; k < (QUALITY.lite ? 14 : 22); k++) { const r = sc * (0.35 + rnd() * 0.75), dx = (rnd() - 0.5) * sc * 4, dz = (rnd() - 0.5) * sc * 4; list.push([cx + dx, CLOUD_Y + 140 + r * 0.3 + (1 - Math.hypot(dx, dz) / (sc * 2.8)) * sc * 0.8, cz + dz, r]); }
+    for (let c = 0, tries = 0; c < (QUALITY.lite ? 90 : 170) && tries < 2500; tries++) {
+      const a = rnd() * Math.PI * 2, rr = 900 + Math.pow(rnd(), 0.8) * 14000;
+      const cx = centroid.x + Math.cos(a) * rr, cz = centroid.z + Math.sin(a) * rr;
+      if (clear(cx, cz) < 420) continue;
+      const w = (700 + rnd() * 1500) * (0.7 + rr / 12000), h = w * (0.36 + rnd() * 0.26);
+      list.push([cx, CLOUD_Y + 30 + rnd() * 110, cz, w, h]); c++;
     }
     const im = new THREE.InstancedMesh(geo, mat, list.length), m4 = new THREE.Matrix4();
-    list.forEach(([x, yy, z, r], i) => { m4.makeScale(r, r, r).setPosition(x, yy, z); im.setMatrixAt(i, m4); });
-    im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.frustumCulled = false; world.add(im); im.userData.chunkInst = true;
+    list.forEach(([x, yy, z, w, h], i) => { m4.makeScale(w, h, 1).setPosition(x, yy, z); im.setMatrixAt(i, m4); });
+    im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; im.renderOrder = -1; world.add(im);
   }
 
   const fx = {
