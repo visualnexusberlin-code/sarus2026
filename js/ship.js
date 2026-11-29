@@ -349,6 +349,7 @@ export class Ship {
     const on = !this.out, L = this.fxLevel ?? 2;
     for (const e of this.exhausts) e.visible = on && L >= 2;
     for (const e of this.plumes) e.visible = on && L >= 2;
+    for (const e of this.sails || []) e.visible = on && L >= 2;
     for (const e of this.halos) e.visible = on && L >= 1;
   }
 
@@ -425,20 +426,23 @@ export class Ship {
 
   buildExhaust() {
     // Por tobera: núcleo blanco-caliente con diamantes de choque + penacho exterior del color de la escudería + halo
+    // base en la tobera (z = 0) y punta hacia −Z (atrás), con vL = −z de 0 a 1 a lo largo de la llama.
+    // Antes la traslación iba al revés: el cono crecía hacia +Z, es decir, HACIA DELANTE, metido en el casco; solo asomaba
+    // por el morro en el boost (los «cilindros del frontal» que parpadeaban) y el sombreado a lo largo no funcionaba (vL ≤ 0).
     const geo = new THREE.ConeGeometry(1, 1, 24, 1, true);
-    geo.translate(0, -0.5, 0);
-    geo.rotateX(-Math.PI / 2); // punta hacia -Z (atrás)
+    geo.translate(0, 0.5, 0);
+    geo.rotateX(-Math.PI / 2);
     const hot = this.ionColor.clone();
     const mx = Math.max(hot.r, hot.g, hot.b, 1e-3); hot.multiplyScalar(1 / mx);
     this.flame = hot;
     const mk = (outer) => new THREE.ShaderMaterial({
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide,
-      uniforms: { uPower: { value: 0 }, uTime: { value: Math.random() * 10 }, uBoost: { value: 0 }, uHot: { value: hot }, uOuter: { value: outer ? 1 : 0 } },
+      uniforms: { uPower: { value: 0 }, uTime: { value: Math.random() * 10 }, uBoost: { value: 0 }, uHot: { value: hot }, uOuter: { value: +outer } },
       vertexShader: /* glsl */`
         #include <common>
         #include <logdepthbuf_pars_vertex>
-        varying float vL; varying vec3 vN; varying vec3 vV; varying float vD;
-        void main(){ vL = -position.z; vec4 mv = modelViewMatrix * vec4(position,1.0);
+        varying float vL; varying vec3 vN; varying vec3 vV; varying float vD; varying float vU;
+        void main(){ vL = -position.z; vU = uv.x; vec4 mv = modelViewMatrix * vec4(position,1.0);
           vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vD = -mv.z;
           gl_Position = projectionMatrix * mv;
           #include <logdepthbuf_vertex>
@@ -446,14 +450,21 @@ export class Ship {
       fragmentShader: /* glsl */`
         #include <common>
         #include <logdepthbuf_pars_fragment>
-        uniform float uPower, uTime, uBoost, uOuter; uniform vec3 uHot; varying float vL; varying vec3 vN; varying vec3 vV; varying float vD;
+        uniform float uPower, uTime, uBoost, uOuter; uniform vec3 uHot; varying float vL; varying vec3 vN; varying vec3 vV; varying float vD; varying float vU;
         void main(){
           #include <logdepthbuf_fragment>
           float facing = abs(dot(normalize(vN), vV));
           float L = clamp(vL, 0.0, 1.0);
           float flick = 0.93 + 0.07 * sin(uTime * 14.0 + vL * 9.0) * sin(uTime * 8.0);   // lento: sin estroboscopia a 30 fps
           vec3 c;
-          if (uOuter > 0.5) {
+          if (uOuter > 1.5) {
+            // vela de iones (AKO): lámina abierta en abanico; filos más vivos, nervios a lo largo y cola que se desvanece
+            float edge = pow(abs(cos(vU * 6.2831853)), 6.0);                       // los dos filos del abanico aplanado
+            float ribs = 0.55 + 0.45 * pow(abs(sin(vU * 6.2831853 * 6.0)), 2.0);   // nervios de la vela
+            float wave = 0.75 + 0.25 * sin(vL * 6.0 - uTime * 9.0 + vU * 12.0);
+            float fade = smoothstep(0.0, 0.08, L) * pow(max(1.0 - L, 0.0), 1.6);
+            c = uHot * fade * (0.35 + 0.65 * edge) * ribs * wave * 0.95;
+          } else if (uOuter > 0.5) {
             float body = pow(facing, 0.9) * pow(max(1.0 - L, 0.0), 1.3);
             float tongue = smoothstep(0.0, 0.15, L) * (0.6 + 0.4 * sin(vL * 9.0 - uTime * 24.0));
             c = uHot * body * (0.55 + 0.45 * tongue) * 1.15;
@@ -476,7 +487,15 @@ export class Ship {
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     hg.fillStyle = gr; hg.fillRect(0, 0, 64, 64);
     this.haloMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(halo), color: hot.clone().multiplyScalar(1.1), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true });
-    this.exhausts = []; this.plumes = []; this.halos = [];
+    this.exhausts = []; this.plumes = []; this.halos = []; this.sails = [];
+    // def.sail (AKO): además de la llama, una vela de iones por tobera: abanico de luz plano que se abre hacia atrás,
+    // orientado hacia fuera desde el eje de la nave (con cuatro toberas forma una X luminosa)
+    let sailGeo = null, cy = 0;
+    if (this.def.sail) {
+      this.sailMat = mk(2);
+      sailGeo = new THREE.CylinderGeometry(1, 0.12, 1, 32, 6, true); sailGeo.translate(0, 0.5, 0); sailGeo.rotateX(-Math.PI / 2);   // estrecha en la tobera, abierta atrás
+      cy = this.nozzles.reduce((a, n) => a + n.pos.y, 0) / this.nozzles.length;
+    }
     for (const n of this.nozzles) {
       const core = new THREE.Mesh(geo, this.exhaustMat); core.position.copy(n.pos); core.userData.r = n.r; core.frustumCulled = false;
       const plume = new THREE.Mesh(geo, this.plumeMat); plume.position.copy(n.pos); plume.userData.r = n.r; plume.frustumCulled = false; plume.renderOrder = 2;
@@ -484,6 +503,11 @@ export class Ship {
       if (n.dir) { const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), n.dir); core.quaternion.copy(q); plume.quaternion.copy(q); }
       this.model.add(core, plume, h);
       this.exhausts.push(core); this.plumes.push(plume); this.halos.push(h);
+      if (sailGeo) {
+        const sl = new THREE.Mesh(sailGeo, this.sailMat); sl.position.copy(n.pos); sl.userData.r = n.r; sl.frustumCulled = false; sl.renderOrder = 3;
+        sl.rotation.z = Math.atan2(n.pos.y - cy, n.pos.x || 1e-3);                 // ancho del abanico hacia fuera del eje
+        this.model.add(sl); this.sails.push(sl);
+      }
     }
     // Solo la nave del jugador lleva luz puntual (cada luz extra encarece todos los materiales).
     if (this.player) this.addEngineLight();
@@ -783,11 +807,16 @@ export class Ship {
     u.uBoost.value += ((boostOn ? 1 : 0) - u.uBoost.value) * Math.min(1, dt * (boostOn ? 6 : 3));
     const p2 = this.plumeMat.uniforms;
     p2.uPower.value = power; p2.uTime.value = this.t; p2.uBoost.value = u.uBoost.value;
+    if (this.sailMat) { const p3 = this.sailMat.uniforms; p3.uPower.value = power; p3.uTime.value = this.t; p3.uBoost.value = u.uBoost.value; }
     const len = (0.5 + power * 1.3 + u.uBoost.value) * (this.def.ventral ? 0.55 : 1);   // ventrales: llama corta, no atraviesa el tablero
     // vibración suave (antes aleatoria en cada fotograma: a 30 fps en el móvil se veía como un parpadeo)
     const flick = 0.97 + 0.03 * Math.sin(this.t * 13.0 + (this.seedFl ??= Math.random() * 6.28)) * Math.sin(this.t * 7.3);
     for (const e of this.exhausts) { const r = e.userData.r * (0.85 + power * 0.25); e.scale.set(r, r, len); }
     for (const e of this.plumes) { const r = e.userData.r * (1.35 + power * 0.45 + u.uBoost.value * 0.3); e.scale.set(r, r, len * (1.9 + u.uBoost.value * 0.8) * flick); }
+    for (const e of this.sails || []) {                                   // vela: ancha en x local, fina en y, más larga que el penacho
+      const r = e.userData.r, w = r * (2.6 + power * 2.2 + u.uBoost.value * 2.0);
+      e.scale.set(w, w * 0.16, len * (2.5 + u.uBoost.value * 1.1) * flick);
+    }
     for (const h of this.halos) { const r = h.userData.r * (1.7 + power * 1.5 + u.uBoost.value * 1.2) * flick; h.scale.set(r, r, 1); }
     this.haloMat.opacity = Math.min(0.7, 0.2 + power * 0.4);
     for (const m of this.reactorMats) m.emissiveIntensity = 1.6 + power * 2.6;
