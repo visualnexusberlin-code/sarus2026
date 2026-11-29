@@ -96,19 +96,78 @@ export function facadeMaterial(base) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSeed; varying float vSeed;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeed = aSeed;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSeed;')
+      .replace('void main() {', 'void main() {\n  float fcGlass = 0.0;')
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
       {
         float h = vSeed;
         vec3 pal = h < 0.3 ? vec3(0.94, 0.92, 0.87) : h < 0.45 ? vec3(0.8, 0.56, 0.44) : h < 0.6 ? vec3(0.9, 0.8, 0.6)
           : h < 0.74 ? vec3(0.62, 0.74, 0.8) : h < 0.86 ? vec3(0.86, 0.7, 0.66) : vec3(0.97, 0.96, 0.93);
         diffuseColor.rgb = pal;
+        // tres familias de edificio por semilla (antes todos eran cajas pastel con el mismo casetón y desde la pista
+        // se leían como bloques blancos): torres de vidrio con forjados, bloques de cal con ventanas corridas, y el
+        // casetón op-art de siempre. Las bandas se suavizan con la distancia (fwidth) para no hacer moiré.
+        vec3 Nw = normalize(vCfN);
+        if (abs(Nw.y) < 0.45) {
+          float ty = fract(h * 7.31 + 0.17);
+          float fy = vCfW.y / 3.6, wy = fwidth(fy), fl = fract(fy);
+          float far = smoothstep(0.25, 0.6, wy);                         // a lo lejos, el promedio del dibujo
+          vec3 glass = mix(vec3(0.07, 0.13, 0.18), vec3(0.12, 0.17, 0.16), fract(h * 13.7)) * (0.85 + 0.3 * fract(h * 29.1));
+          if (ty < 0.42) {
+            // torre de vidrio: forjado claro de 0,7 m y montantes cada 1,6 m
+            float slab = 1.0 - smoothstep(0.19 - wy, 0.19 + wy, fl);
+            float u = dot(vCfW, cfT) / 1.6, wu = fwidth(u);
+            float mull = 1.0 - smoothstep(0.05 - wu, 0.05 + wu, abs(fract(u) - 0.5) * 2.0 - 0.9);
+            float g = mix((1.0 - slab) * (1.0 - 0.6 * mull), 0.72, far);
+            diffuseColor.rgb = mix(pal * 0.92, glass, g);
+            fcGlass = g; cf.xy = vec2(0.0);
+          } else if (ty < 0.78) {
+            // cal o color con ventana corrida por planta (1,5 m de alto)
+            float win = smoothstep(0.38 - wy, 0.38 + wy, fl) * (1.0 - smoothstep(0.8 - wy, 0.8 + wy, fl));
+            float g = mix(win, 0.42, far);
+            diffuseColor.rgb = mix(pal, glass * 1.1, g);
+            fcGlass = g * 0.85; cf.xy *= 0.3;
+          }
+          // zócalo más oscuro y oclusión al pie de cada planta baja (una franja de 4 m sobre el terreno local no se conoce: se usa la cota absoluta baja)
+          diffuseColor.rgb *= 1.0 - 0.18 * (1.0 - smoothstep(-40.0, -10.0, vCfW.y));
+        }
       }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.08, fcGlass);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.85, fcGlass);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= 0.0;');
     cofferPatch(sh, co);
   };
-  m.customProgramCacheKey = () => 'facadeArc' + cofferKey(co);
+  m.customProgramCacheKey = () => 'facadeArc2' + cofferKey(co);
   m.emissiveIntensity = 1;
   m.metalness = 0.05; m.roughness = 0.7;
+  return m;
+}
+
+// ── SELENE: torres de grafito con ventanas encendidas por plantas (antes la textura del GLB, teñida de naranja,
+// se leía como corcho o herrumbre: ruido sin plantas ni ventanas). Casetón fino con ventanas cálidas y frías dispersas. ──
+export function lunarFacadeMaterial(base) {
+  const m = base.clone();
+  m.map = null; m.emissiveMap = null; m.normalMap = null; m.roughnessMap = null; m.metalnessMap = null; m.aoMap = null;
+  m.color.setRGB(0.075, 0.08, 0.09); m.emissive.setRGB(1, 1, 1); m.emissiveIntensity = 1;
+  m.metalness = 0.45; m.roughness = 0.5;
+  const co = { cell: 6.8, levels: 2, zone: 34, depth: 0.55, recess: 0.3 };
+  m.onBeforeCompile = (sh) => {
+    cofferPatch(sh, co);
+    // ventanas por plantas (3,4 m) y crujías (2,2 m): rectángulos encendidos al azar, cálidos con algunos fríos;
+    // a lo lejos se promedian (fwidth) en un brillo tenue en vez de hacer moiré
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance = vec3(0.0);
+      if (abs(normalize(vCfN).y) < 0.45) {
+        vec2 g = vec2(dot(vCfW, cfT) / 2.2, vCfW.y / 3.4), w = fwidth(g), q = fract(g), id = floor(g);
+        float rx = smoothstep(0.16 - w.x, 0.16 + w.x, q.x) * (1.0 - smoothstep(0.84 - w.x, 0.84 + w.x, q.x));
+        float ry = smoothstep(0.3 - w.y, 0.3 + w.y, q.y) * (1.0 - smoothstep(0.78 - w.y, 0.78 + w.y, q.y));
+        float lit = step(0.58, cfh(id + floor(id.y / 7.0) * 3.1));
+        float far = smoothstep(0.12, 0.4, max(w.x, w.y));
+        float on = mix(rx * ry * lit, 0.045, far);
+        vec3 wc = mix(vec3(1.0, 0.66, 0.36), vec3(0.78, 0.9, 1.0), step(0.82, cfh(id * 1.9)));
+        totalEmissiveRadiance += wc * on * (1.6 + 1.4 * cfh(id * 2.3));
+      }`);
+  };
+  m.customProgramCacheKey = () => 'facadeLunar' + cofferKey(co);
   return m;
 }
 

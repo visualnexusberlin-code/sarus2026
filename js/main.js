@@ -16,7 +16,7 @@ import { N8AOPass } from 'n8ao';
 
 import { CONFIG } from './config.js';
 import { installFogChunks, applyAtmosphere, skyUniforms, createSky, createMoonMaterial, earthMaterial, lavaMaterial, lavaUniforms, basaltMaterial, createWater, buildEnvironment } from './atmosphere.js';
-import { terrainMaterial, seaMaterial, facadeMaterial, paintedMaterial, plantTrees } from './landscape.js';
+import { terrainMaterial, seaMaterial, facadeMaterial, lunarFacadeMaterial, paintedMaterial, plantTrees } from './landscape.js';
 import { CIRCUITS, circuitById } from './circuits.js';
 import { Track, normName } from './track.js';
 import { Ship } from './ship.js';
@@ -631,6 +631,21 @@ function buildCircuit(def) {
   const ground = arcadia ? terrainMaterial() : basaltMaterial();
   own.push(ground);
   land.forEach((m) => { m.material = ground; });
+  // ARCADIA: el mar cubre las placas bajas de la cuenca y los bloques de servicio que había sobre ellas quedaban flotando
+  // sobre el agua (cubos sueltos en el mar). Se quitan los que están sobre suelo sumergido.
+  if (arcadia) {
+    const sea = def.seaLevel ?? -66, rc = new THREE.Raycaster(), dn = new THREE.Vector3(0, -1, 0), bb = new THREE.Box3(), c = new THREE.Vector3(), drop = [];
+    circuit.updateMatrixWorld(true);
+    circuit.traverse((o) => {
+      if (!/^LAND \| utility block/.test(normName(o))) return;
+      bb.setFromObject(o); if (bb.isEmpty()) return; bb.getCenter(c);
+      rc.set(c.set(c.x, bb.min.y + 0.5, c.z), dn); const hit = rc.intersectObjects(land, false)[0];
+      const gy = hit ? hit.point.y : -1e9;
+      if (gy < sea + 0.5) drop.push(o);                     // sobre suelo sumergido: flotan o asoman sueltos del agua
+    });
+    drop.forEach((o) => o.parent?.remove(o));
+    if (drop.length) console.info(`[SRS] ARCADIA: ${drop.length} bloques flotando sobre el mar retirados`);
+  }
   const world = G.world = new THREE.Group();
   world.name = `WORLD ${def.name}`;
 
@@ -674,6 +689,7 @@ function buildCircuit(def) {
     if (baseCache.has(m.uuid)) return baseCache.get(m.uuid);
     let c;
     if (arcadia && /CITY \| graphite with lit windows/.test(m.name)) c = facadeMaterial(m);
+    else if (def.earth && /CITY \| graphite with lit windows/.test(m.name)) c = lunarFacadeMaterial(m);
     else {
       c = m.clone();
       if (!arcadia) {
