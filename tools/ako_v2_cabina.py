@@ -1,4 +1,6 @@
-# AKO v2c (Dear, 29-11): cabina escalonada refinada.
+# AKO v2d (Dear, 29-11): sin grises lisos — marco del visor y faldón en el blanco del casco con franjas amarillas
+# ribeteadas en negro, lunas con reflejos y barniz, cantos negros alrededor de cada luna.
+# Base: v2c, cabina escalonada refinada.
 # - El bloque alto empieza a la altura de la «A» del rótulo lateral y su cara de escalón se inclina hacia atrás.
 # - La cara del escalón es una segunda luna (cristal negro con los cantos blancos del bloque).
 # - Visores laterales en dos tramos en el tramo bajo.
@@ -38,16 +40,14 @@ for i in range(len(xs) - 1):
     for j in range(NS - 1):
         a = i * NS + j; b = a + 1; c = a + NS; d = c + 1
         quad = [[a, b, c], [b, d, c]]
-        if j in (0, 6): faces['low'] += quad                                     # faldón abocinado, grafito
-        elif j in (2, 3, 4) and xm < XF1: faces['frame'] += quad                 # marco del visor frontal
-        else: faces['body'] += quad                                              # (la cara del escalón queda blanca)
+        faces['body'] += quad                                                     # faldón, marco del visor y escalón: blanco del casco
 for idx, flip in ((len(xs) - 1, False), (0, True)):
     base = idx * NS
     for j in range(1, NS - 1):
         tri = [base, base + j, base + j + 1]
-        faces['frame' if idx == 0 else 'body'].append(tri[::-1] if flip else tri)
+        faces['body'].append(tri[::-1] if flip else tri)
 
-TEX = Image.open('/home/claude/ako2/cockpit_tex.png')
+TEX = Image.open('/home/claude/ako2/cockpit_tex3.png'); GT = Image.open('/home/claude/ako2/glass_tex.png')
 def mat(name, col, metal=0.3, rough=0.4, em=None, tex=None, emtex=None, ds=False):
     kw = dict(name=name, baseColorFactor=col, metallicFactor=metal, roughnessFactor=rough, doubleSided=ds)
     if em is not None: kw['emissiveFactor'] = em
@@ -64,29 +64,29 @@ def mk(fl, m, tex=False):
         side = abs(Fn[fi][2]) > abs(Fn[fi][1])
         for vi in f:
             x, y, z = P[vi]; u = (x + 0.65) / 0.80
-            uv[vi] = (u, 0.5 + (y - 0.09) / 0.22 * 0.5) if side else (u, 0.5 - (z + 0.2) / 0.4 * 0.5)
+            uv[vi] = (u, 0.5 + y / 0.32 * 0.5) if side else (u, 0.5 - (z + 0.2) / 0.4 * 0.5)
     g.visual = trimesh.visual.TextureVisuals(uv=uv, material=m); return g
 GRAPH = [40, 42, 46, 255]
-body = mk(faces['body'], mat('ako_cockpit_body', [255, 255, 255, 255], 0.35, 0.36, tex=TEX), tex=True)
-frame = mk(faces['frame'], mat('ako_cockpit_frame', GRAPH, 0.6, 0.4))
-low = mk(faces['low'], mat('ako_cockpit_low', [46, 48, 52, 255], 0.3, 0.45))
+body = mk(faces['body'], mat('ako_cockpit_body', [255, 255, 255, 255], 0.03, 0.42, tex=TEX), tex=True)   # como el casco: casi sin metal
 
 # lunas sobre caras inclinadas (visor frontal y cara del escalón)
 def pane(x0, y0, x1, y1, xa, xb, inset, lift=0.0025):
     n = np.array([-(y1 - y0), x1 - x0, 0.0]); n /= np.linalg.norm(n)
-    gx = np.linspace(xa, xb, 6); gz = np.linspace(-1, 1, 7); V = []; F = []
-    for x in gx:
+    gx = np.linspace(xa, xb, 6); gz = np.linspace(-1, 1, 7); V = []; F = []; UV = []
+    for i, x in enumerate(gx):
         wz = hw(yt(x), x) - CH - inset
-        for u in gz: V.append(np.array([x, yt(x), u * wz]) + n * lift)
+        for k, u in enumerate(gz): V.append(np.array([x, yt(x), u * wz]) + n * lift); UV.append([k / (len(gz) - 1), 1 - i / (len(gx) - 1)])
     for i in range(len(gx) - 1):
         for k in range(len(gz) - 1):
             a = i * len(gz) + k; b = a + 1; c = a + len(gz); d = c + 1; F += [[a, c, b], [b, c, d]]
-    g = trimesh.Trimesh(np.array(V), np.array(F), process=False); g.fix_normals()
+    g = trimesh.Trimesh(np.array(V), np.array(F), process=False)
     if g.face_normals[:, 1].mean() < 0: g.invert()
-    return g
-GLASS = mat('ako_canopy_glass', [6, 6, 8, 255], 0.25, 0.05)
+    g.visual = trimesh.visual.TextureVisuals(uv=np.array(UV)); return g
+GLASS = mat('ako_canopy_glass', [255, 255, 255, 255], 0.3, 0.06, tex=GT)   # + barniz (clearcoat) al soldar
 glass_parts = [pane(XF0, YV, XF1, YF, XF0 + 0.016, XF1 - 0.012, 0.012),
                pane(XS0, YF, XS1, YH, XS0 + 0.010, XS1 - 0.008, 0.014)]
+edge_parts = [pane(XF0, YV, XF1, YF, XF0 + 0.010, XF1 - 0.006, 0.006, lift=0.0014),       # canto negro alrededor
+              pane(XS0, YF, XS1, YH, XS0 + 0.005, XS1 - 0.003, 0.008, lift=0.0014)]
 
 # visores laterales en dos tramos: paralelogramos inclinados como el visor
 def vx(y): return XF0 + (y - YV) / (YF - YV) * (XF1 - XF0)
@@ -97,18 +97,20 @@ def side_quad(pts, off):
         for x, y in pts: V.append([x, y, s * (hw(y, x) + off)])
         q = [[b, b + 1, b + 2], [b, b + 2, b + 3]]
         F += q if s > 0 else [t[::-1] for t in q]
-    g = trimesh.Trimesh(np.array(V), np.array(F), process=False); return g
+    g = trimesh.Trimesh(np.array(V), np.array(F), process=False)
+    g.visual = trimesh.visual.TextureVisuals(uv=np.array([[0, 0], [1, 0], [1, 1], [0, 1]] * 2, float)); return g
 WY0, WY1 = 0.146, 0.193
 wins = [(0.030, 0.185), (0.207, 0.300)]             # desplazamientos desde la línea del visor (delante, detrás)
 for d0, d1 in wins:
     pts = [(vx(WY0) + d0, WY0), (vx(WY0) + d1, WY0), (vx(WY1) + d1, WY1), (vx(WY1) + d0, WY1)]
     glass_parts.append(side_quad(pts, 0.0024))
-glass = trimesh.util.concatenate(glass_parts); glass.visual = trimesh.visual.TextureVisuals(material=GLASS)
+glass = trimesh.util.concatenate(glass_parts); glass.visual = trimesh.visual.TextureVisuals(uv=glass.visual.uv, material=GLASS)
 fr = []
 for d0, d1 in wins:
-    e = 0.006; pts = [(vx(WY0 - e) + d0 - e, WY0 - e), (vx(WY0 - e) + d1 + e, WY0 - e), (vx(WY1 + e) + d1 + e, WY1 + e), (vx(WY1 + e) + d0 - e, WY1 + e)]
+    e = 0.005; pts = [(vx(WY0 - e) + d0 - e, WY0 - e), (vx(WY0 - e) + d1 + e, WY0 - e), (vx(WY1 + e) + d1 + e, WY1 + e), (vx(WY1 + e) + d0 - e, WY1 + e)]
     fr.append(side_quad(pts, 0.0012))
-wframe = trimesh.util.concatenate(fr); wframe.visual = trimesh.visual.TextureVisuals(material=mat('ako_cockpit_frame', GRAPH, 0.6, 0.4))
+BLK = mat('ako_cockpit_edge', [14, 14, 16, 255], 0.2, 0.35)
+wframe = trimesh.util.concatenate(fr + edge_parts); wframe.visual = trimesh.visual.TextureVisuals(material=BLK)
 
 # franjas laterales (subdivididas para seguir el ensanche del escalón)
 def band(y0, y1, x0, x1, off=0.0018, n=10):
@@ -122,8 +124,12 @@ def band(y0, y1, x0, x1, off=0.0018, n=10):
             F += q if s > 0 else [t[::-1] for t in q]
     return trimesh.Trimesh(np.array(V), np.array(F), process=False)
 YEL = mat('ako_cockpit_stripe', [242, 196, 22, 255], 0.3, 0.4, ds=True)
-stripe = trimesh.util.concatenate([band(0.131, 0.139, vx(0.135) + 0.02, 0.07, n=16), band(0.226, 0.246, XS1 + 0.006, 0.07, n=8)])
+XA = vx(0.132) + 0.012
+stripe = trimesh.util.concatenate([band(0.128, 0.138, XA, 0.095, n=18), band(0.230, 0.244, XS1 + 0.006, 0.07, n=8)])
 stripe.visual = trimesh.visual.TextureVisuals(material=YEL)
+bk = trimesh.util.concatenate([band(0.124, 0.128, XA, 0.095, n=18), band(0.138, 0.1415, XA, 0.095, n=18),
+                               band(0.226, 0.230, XS1 + 0.006, 0.07, n=8), band(0.244, 0.2475, XS1 + 0.006, 0.07, n=8)])
+bk.visual = trimesh.visual.TextureVisuals(material=mat('ako_cockpit_edge', [14, 14, 16, 255], 0.2, 0.35, ds=True))
 
 # cubierta del tramo bajo: panel de IA, rejillas, pilotos y tira de luz
 def box(c, e, m):
@@ -160,6 +166,6 @@ deck = trimesh.util.concatenate([p for p in parts])
 
 sc = trimesh.Scene()
 for k, g in keep.items(): sc.add_geometry(g, g.visual.material.name)
-for g in [body, frame, low, glass, wframe, stripe] + parts: sc.add_geometry(g)
+for g in [body, glass, wframe, stripe, bk] + parts: sc.add_geometry(g)
 sc.export(sys.argv[1])
 print('ok', sum(len(g.faces) for g in sc.geometry.values()), 'tris')
