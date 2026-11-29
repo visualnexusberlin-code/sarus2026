@@ -29,12 +29,15 @@ function sample(t, u, v) {
 }
 
 let lods = scene.listChildren().find((n) => n.getName() === 'LODS');
-if (lods) { for (const c of lods.listChildren()) { c.getMesh()?.dispose(); c.dispose(); } lods.dispose(); }
-lods = doc.createNode('LODS'); scene.addChild(lods);
+const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;   // ONLY=AKO_23,EOS_24: rehace solo esas (el resto se queda)
+if (lods && !ONLY) { for (const c of lods.listChildren()) { c.getMesh()?.dispose(); c.dispose(); } lods.dispose(); lods = null; }
+if (lods && ONLY) for (const c of lods.listChildren()) if (ONLY.includes(c.getName().replace(/_lod$/, ''))) { c.getMesh()?.dispose(); c.dispose(); }
+if (!lods) { lods = doc.createNode('LODS'); scene.addChild(lods); }
 
 for (const ship of scene.listChildren()) {
   const name = ship.getName();
-  if (name === 'LOGOS' || name === 'LODS') continue;
+  if (name === 'LOGOS' || name === 'LODS' || name === 'MIDS') continue;
+  if (ONLY && !ONLY.includes(name)) continue;
   const inv = mat4.invert(mat4.create(), ship.getWorldMatrix());
   const P = [], C = [], I = [];
   const parts = [];
@@ -49,7 +52,10 @@ for (const ship of scene.listChildren()) {
     const t = tex ? await texels(tex) : null;
     const em = mat?.getEmissiveFactor() || [0, 0, 0];
     const emStr = mat?.getExtension('KHR_materials_emissive_strength')?.getEmissiveStrength?.() ?? 1;
-    const glow = Math.max(...em) * emStr > 0.3 || /_Ion|_Hover|Reactor/.test(mn);
+    const emTex = mat?.getEmissiveTexture(), te = emTex ? await texels(emTex) : null;
+    // con textura emisiva (AKO, EOS: luces pintadas sobre el casco) el factor no vale como color de toda la pieza:
+    // color base × textura + emisión × su textura (antes salían blancas enteras)
+    const glow = !te && (Math.max(...em) * emStr > 0.3 || /_Ion|_Hover|Reactor/.test(mn));
     const glass = !!mat?.getExtension('KHR_materials_transmission') || /canopy|Canopy|cockpit|glass|Glass/.test(mn);
     const base = P.length / 3;
     const v = [0, 0, 0], q = vec3.create();
@@ -58,11 +64,35 @@ for (const ship of scene.listChildren()) {
       let c;
       if (glow) c = em.map((e) => Math.min(1, e * emStr));
       else if (glass) c = [0.035, 0.04, 0.045];
-      else { c = [bc[0], bc[1], bc[2]]; if (t && uv) { const w = uv.getElement(i, [0, 0]); const s = sample(t, w[0], w[1]); c = [c[0] * s[0], c[1] * s[1], c[2] * s[2]]; } }
+      else { c = [bc[0], bc[1], bc[2]]; if (t && uv) { const w = uv.getElement(i, [0, 0]); const s = sample(t, w[0], w[1]); c = [c[0] * s[0], c[1] * s[1], c[2] * s[2]]; }
+        if (te && uv) { const w = uv.getElement(i, [0, 0]); const s = sample(te, w[0], w[1]); c = c.map((v, k) => Math.min(1, v + em[k] * emStr * s[k])); } }
       C.push(c[0], c[1], c[2]);
     }
     if (idx) for (let i = 0; i < idx.getCount(); i++) I.push(base + idx.getScalar(i));
     else for (let i = 0; i < pos.getCount(); i++) I.push(base + i);
+    // con textura: color por superficie, no por vértice. Los vértices se amontonan en los detalles (rejillas, juntas,
+    // toberas: más oscuros) y en los paneles grandes hay pocos; muestreado en cada vértice, AKO salía gris oscura
+    // siendo casi blanca. Se muestrea el interior de cada triángulo y se reparte a sus vértices según su área.
+    if (t && uv && !glow && !glass) {
+      const n = pos.getCount(), acc = new Float64Array(n * 3), ws = new Float64Array(n), U = [], wa = [0, 0], wb = [0, 0], wc = [0, 0];
+      // metal pulido: en el juego se ve por lo que refleja (más claro que su albedo); la malla ligera lo aproxima aclarando
+      const mrT = mat.getMetallicRoughnessTexture(), tm = mrT ? await texels(mrT) : null, mf = mat.getMetallicFactor();
+      const col = (u, v) => { const s = sample(t, u, v); let c = [bc[0] * s[0], bc[1] * s[1], bc[2] * s[2]];
+        const met = mf * (tm ? Math.sqrt(sample(tm, u, v)[2]) : 1); if (met > 0.05) c = c.map((x) => x + (Math.pow(x, 0.55) - x) * met * 0.85); if (te) { const q = sample(te, u, v); c = c.map((x, k) => Math.min(1, x + em[k] * emStr * q[k])); } return c; };
+      const tri = idx ? idx.getCount() / 3 : n / 3, ix = (k) => (idx ? idx.getScalar(k) : k);
+      const BAR = [[1 / 3, 1 / 3, 1 / 3], [2 / 3, 1 / 6, 1 / 6], [1 / 6, 2 / 3, 1 / 6], [1 / 6, 1 / 6, 2 / 3]];
+      for (let f = 0; f < tri; f++) {
+        const a0 = ix(f * 3), b0 = ix(f * 3 + 1), c0 = ix(f * 3 + 2);
+        const pa = (base + a0) * 3, pb = (base + b0) * 3, pc = (base + c0) * 3;
+        const e1 = [P[pb] - P[pa], P[pb + 1] - P[pa + 1], P[pb + 2] - P[pa + 2]], e2 = [P[pc] - P[pa], P[pc + 1] - P[pa + 1], P[pc + 2] - P[pa + 2]];
+        const area = 0.5 * Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]) + 1e-9;
+        uv.getElement(a0, wa); uv.getElement(b0, wb); uv.getElement(c0, wc);
+        const m = [0, 0, 0];
+        for (const [x, y, z] of BAR) { const c = col(wa[0] * x + wb[0] * y + wc[0] * z, wa[1] * x + wb[1] * y + wc[1] * z); m[0] += c[0] / 4; m[1] += c[1] / 4; m[2] += c[2] / 4; }
+        for (const v of [a0, b0, c0]) { acc[v * 3] += m[0] * area; acc[v * 3 + 1] += m[1] * area; acc[v * 3 + 2] += m[2] * area; ws[v] += area; }
+      }
+      for (let i = 0; i < n; i++) if (ws[i] > 0) for (let k = 0; k < 3; k++) C[(base + i) * 3 + k] = acc[i * 3 + k] / ws[i];
+    }
   }
   if (!I.length) continue;
   // soldar por posición (2 mm): colores promediados, así el simplificador puede colapsar libremente
@@ -90,4 +120,5 @@ for (const ship of scene.listChildren()) {
   lods.addChild(node);
   console.log(name.padEnd(14), (I.length / 3) | 0, '→', FI.length / 3, 'tris ·', used.size, 'verts · err', err?.toFixed?.(4));
 }
+if (process.env.LAYOUT === 'separate') { const { VertexLayout } = await import('@gltf-transform/core'); io.setVertexLayout(VertexLayout.SEPARATE); }
 await io.write(process.argv[3], doc);

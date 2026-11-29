@@ -300,7 +300,7 @@ export class Ship {
     geo.applyMatrix4(n.matrix);
     for (const k of Object.keys(geo.attributes)) if (!['position', 'color'].includes(k)) geo.deleteAttribute(k);
     geo.computeVertexNormals(); geo.computeBoundingSphere();
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.42, name: this.name + '_LOD', envMapIntensity: 1.0 });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.15, roughness: 0.48, name: this.name + '_LOD', envMapIntensity: 1.0 });   // menos metal: con 0,35 las naves claras salían grises y azuladas frente a la completa
     const m = new THREE.Mesh(geo, mat);
     m.name = this.name + '_lod'; m.userData.lod = true; m.visible = false; m.castShadow = true;
     model.add(m);

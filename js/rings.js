@@ -28,9 +28,6 @@ function filmMaterial(col = [0.3, 0.75, 1.0]) {
         float dt = uT - uHit;
         float wave = exp(-(((r - dt * 1.4) * 9.0) * ((r - dt * 1.4) * 9.0))) * exp(-dt * 1.6) * step(0.0, dt);
         float a = 0.05 + 0.1 * sh * (0.3 + rim) + 0.5 * rim * rim + 1.4 * wave;
-        // a pocos metros de la cámara la lámina se apaga: la cámara de persecución la cruza justo tras la nave, cuando la onda
-        // del paso está al máximo, y llenaba la pantalla de blanco (EUROPA)
-        a *= mix(0.08, 1.0, smoothstep(6.0, 48.0, vD));
         gl_FragColor = vec4(uCol * a, 1.0);
       }`,
   });
@@ -80,10 +77,6 @@ export function buildRaceRings(world, track, sList, own, opts = {}) {
   if (arch) {
     M.silver = new THREE.MeshStandardMaterial({ color: 0xb9c2cc, roughness: 0.34, metalness: 0.55, emissive: 0x0d1420 });
     M.star = new THREE.MeshStandardMaterial({ color: 0x404850, emissive: opts.color ? new THREE.Color(...opts.color).lerp(new THREE.Color(0.87, 0.94, 1.0), 0.4) : new THREE.Color(0xdff0ff), emissiveIntensity: 3.2 });
-    // al cruzar el arco los paneles de luz llenan media pantalla y el resplandor la dejaba en blanco (EUROPA):
-    // de cerca se apagan (plenos a 80 m, apagados a 12 m de la cámara)
-    M.star.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= smoothstep(12.0, 80.0, length(vViewPosition));'); };
-    M.star.customProgramCacheKey = () => 'ringStarNear';
   }
   Object.values(M).forEach((m) => own.push(m));
   const gates = [];

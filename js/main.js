@@ -2157,17 +2157,23 @@ function frame() {
 // LOD de naves: a partir de cierta distancia de cámara, cada rival pasa a su malla ligera (1 draw call, ~1,8k triángulos).
 const LOD_D = LITE ? 42 : 85, LOD_LOW = 26;
 const MAX_FULL = LITE ? 4 : 7, MAX_FULL_LOW = LITE ? 3 : 4, _near = [];
-const NEAR_FULL = LITE ? 22 : 34, NEAR_EXTRA = LITE ? 4 : 7;   // radio (m) en el que una rival siempre va completa, y cuántas pueden pasar del presupuesto
-// Nivel intermedio (tools/mid.mjs, ~9k triángulos; 5k en ligera): entre MID_R y el umbral de la malla ligera, y para las que
-// no caben en el presupuesto de completas. Como mucho MAX_DRAWN naves dibujadas con modelo (completo o intermedio); el resto, malla ligera.
-// ?nomid lo desactiva (comportamiento anterior) para comparar.
-const MID_R = LITE ? 12 : 18, MID_D = LITE ? 32 : 55, MAX_DRAWN = LITE ? 9 : 14;   // MID_R: completa más cerca; MID_D: malla ligera más lejos (antes 85 / 42 para todas)
+const NEAR_FULL = LITE ? 22 : 34, NEAR_EXTRA = LITE ? 4 : 7;   // sin nivel intermedio: radio (m) en el que una rival siempre va completa, y cuántas pueden pasar del presupuesto
+// Tres niveles (27–28 nov. 2026): completa, intermedia (tools/mid.mjs: mismos vértices y materiales, ~9k triángulos; 5k en ligera)
+// y malla ligera (1,8k, color en vértices). La intermedia es indistinguible a partir de unos 15 m y cuesta poco, así que:
+// · completa: solo a quemarropa (MID_R) y como mucho K + NEAR_EXTRA naves;
+// · malla ligera: SOLO cuando la nave ya es pequeña en pantalla (FAR_D, distancia corregida por el zoom), nunca por presupuesto;
+// · el regulador de rendimiento y la intro ahorran pasando naves de completa a intermedia, no a malla ligera.
+// (La primera versión, del 27, recortaba con un tope de 14 naves, MID_D = 55 m y el regulador: en la parrilla y con el
+// regulador activo salían mallas ligeras a pocos metros. Dear lo vio el 28.)  ?nomid vuelve al sistema de dos niveles.
+const MID_R = LITE ? 12 : 18, FAR_D = LITE ? 60 : 100, MAX_DRAWN = LITE ? 12 : 40;
 const FX_FAR = LITE ? 260 : 420, SHADOW_FULL = 28, _camDir = new THREE.Vector3(), _rel = new THREE.Vector3();
 const INTRO_LOD = +(new URLSearchParams(location.search).get('ilod') || (LITE ? 0.7 : 0.45));
 function updateLods(inCircuit) {
   const cp = camera.position, zoom = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(35));
-  // en la intro la cámara llega a la parrilla con las 24 naves en cuadro: umbral más corto para no dibujarlas todas completas a la vez
-  const D = perf.low ? LOD_LOW : LOD_D * perf.lodK * (G.state === 'intro' ? INTRO_LOD : 1);
+  const intro = G.state === 'intro';
+  // dos niveles (naves sin intermedia o ?nomid): en la intro la cámara llega a la parrilla con todas en cuadro, umbral más corto
+  const D2 = perf.low ? LOD_LOW : LOD_D * perf.lodK * (intro ? INTRO_LOD : 1);
+  const D3 = FAR_D * (perf.low ? 0.8 : 1);
   camera.getWorldDirection(_camDir);
   _near.length = 0;
   for (const sh of G.ships) {
@@ -2175,35 +2181,34 @@ function updateLods(inCircuit) {
     _rel.subVectors(sh.root.position, cp);
     const real = _rel.length(), d = real / zoom;
     sh._d = d; sh._real = real; sh._ahead = _rel.dot(_camDir);
+    const D = sh.midMeshes && sh.midMeshes.length ? D3 : D2;
     if (sh.far ? d <= D * 0.88 : d <= D * 1.12) _near.push(sh); else sh.setFar(true);
   }
-  // presupuesto de naves completas: en un pelotón cerrado entraban 14–21 rivales enteros a la vez (hasta 3,8 M de triángulos
-  // y más de 1.000 órdenes de dibujo). Solo los MAX_FULL más cercanos van completos; el resto, con su malla ligera.
+  // presupuesto de naves completas (en un pelotón cerrado entraban 14–21 rivales enteros a la vez: hasta 3,8 M de triángulos).
   // Quien ya estaba completo conserva el puesto mientras no lo adelante otro por más de un 15 % (sin parpadeo).
   const K = perf.low ? 2 : perf.lodK < 1 ? MAX_FULL_LOW : MAX_FULL;
-  if (_near.length > K) _near.sort((a, b) => a._d * (a.far ? 1.15 : 1) - b._d * (b.far ? 1.15 : 1));
-  // a quemarropa nunca malla ligera (se notaba en pelotón: la 8.ª nave a pocos metros salía como proxy).
-  // Excepción al presupuesto para las que están muy cerca y no detrás de la cámara, con tope de NEAR_EXTRA más.
+  if (_near.length > 1) _near.sort((a, b) => a._d * (a.far || a.mid ? 1.15 : 1) - b._d * (b.far || b.mid ? 1.15 : 1));
   const nearR = NEAR_FULL * (perf.low ? 0.6 : 1);
+  const fullR = MID_R * (perf.low ? 0.6 : perf.lodK < 1 ? 0.8 : 1) * (intro ? 0.7 : 1);
+  const fullN = intro ? K : K + NEAR_EXTRA;
   _near.forEach((sh, i) => {
-    const close = sh._ahead > -6 && sh._real < nearR * (sh.far ? 0.9 : 1.1);
-    const full = i < K || (close && i < K + NEAR_EXTRA);
     if (sh.midMeshes && sh.midMeshes.length) {
-      // con nivel intermedio: completa solo a quemarropa (dentro del presupuesto ampliado); intermedia el resto hasta MAX_DRAWN.
-      // Medido con carreras grabadas (ARCADIA, ÍO): mediana de triángulos de naves −40/−65 %, p95 −10/−30 %, pico −22/−25 %
-      // en completa; sin mallas ligeras a menos de 40 m delante de la cámara.
-      const near = i < K + NEAR_EXTRA && sh._ahead > -6 && sh._d < MID_R * (sh.mid ? 0.9 : 1.1);
-      if (near) { sh.setFar(false); sh.setMid(false); }
-      else if (i < MAX_DRAWN * (perf.low ? 0.5 : 1) && sh._d < MID_D * perf.lodK * (sh.far ? 0.9 : 1.1)) { sh.setFar(false); sh.setMid(true); }
+      const full = i < fullN && sh._ahead > -6 && sh._d < fullR * (sh.mid ? 0.9 : 1.1);
+      if (full) { sh.setFar(false); sh.setMid(false); }
+      else if (i < MAX_DRAWN) { sh.setFar(false); sh.setMid(true); }
       else sh.setFar(true);
-    } else sh.setFar(!full);
+    } else {
+      // a quemarropa nunca malla ligera: excepción al presupuesto para las muy cercanas, con tope de NEAR_EXTRA más
+      const close = sh._ahead > -6 && sh._real < nearR * (sh.far ? 0.9 : 1.1);
+      sh.setFar(!(i < K || (close && i < K + NEAR_EXTRA)));
+    }
   });
   for (const sh of G.ships) {
     if (!inCircuit || sh === G.ship) continue;
     // llamas, halos y estelas de los rivales: completas cerca; solo el destello lejos; nada si quedan detrás de la cámara o muy lejos
     sh.setFx(sh._ahead < -25 || sh._real > FX_FAR * perf.fxK ? 0 : sh.far ? 1 : 2);
-    // sombra de los rivales: a más de SHADOW_FULL m la proyecta su malla ligera (antes, cada rival cercano volvía a dibujarse entero en el mapa de sombras)
-    if (QUALITY.shadows) sh.setShadowProxy(!sh.far && (sh.mid || sh._real > SHADOW_FULL * perf.lodK));   // la intermedia no proyecta sombra propia
+    // sombra de los rivales: la intermedia no proyecta sombra propia, y a más de SHADOW_FULL m tampoco la completa: la proyecta su malla ligera
+    if (QUALITY.shadows) sh.setShadowProxy(!sh.far && (sh.mid || sh._real > SHADOW_FULL * perf.lodK));
   }
 }
 
