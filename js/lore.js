@@ -206,7 +206,7 @@ const DOCKS = {
   ANTARES_20: L('Puerto de hielo · Saturno', 'Ice port · Saturn'),
   VOSTOK_21: L('Escuadrón Vostok · Patrulla sobre Tritón', 'Vostok Squadron · Patrol over Triton'),
   SAILETOR_22: L('Hangar de la llanura helada · Plutón', 'Ice-plain hangar · Pluto'),
-  AKO_23: L('Hangar de la colonia de Loki · Ío', 'Loki colony hangar · Io'),
+  AKO_23: L('Base de AKO Research · Tritón', 'AKO Research base · Triton'),   // la lámina de Dear: Neptuno al fondo, «LOKI / TRITON»
   EOS_24: L('Muelle de carga de Stickney · Fobos', 'Stickney freight dock · Phobos'),
 };
 for (const k in DOCKS) if (SHIP_LORE[k]) SHIP_LORE[k].dock = DOCKS[k];
