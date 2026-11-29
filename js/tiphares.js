@@ -54,40 +54,60 @@ const MAT = () => ({
   beam: new THREE.MeshBasicMaterial({ color: 0xfff1dc, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
 });
 
-// Mar de nubes: lámina con relieve de fbm, rosada y dorada, que se mueve despacio (cumulus vistos desde arriba)
-function cloudSeaMaterial(uniforms, sun) {
+// Mar de nubes: lámina con relieve de fbm, rosada y dorada, que se mueve despacio (cumulus vistos desde arriba).
+// El relieve y su pendiente se calculan UNA vez al montar el circuito en una textura que se repite (512², periodo de
+// 8 unidades de ruido = 7,3 km) y la lámina solo la lee: antes cada píxel evaluaba 25 octavas de ruido (5 fbm para
+// la normal) sobre media pantalla, y era lo que más pesaba en TIPHARES. Mismo dibujo, misma deriva.
+const CLOUD_P = 8, CLOUD_N = 512;
+function cloudTexture() {
+  const N = CLOUD_N, P = CLOUD_P, data = new Uint8Array(N * N * 4);
+  const hp = (x, y, p) => { x = ((x % p) + p) % p; y = ((y % p) + p) % p; const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const vn = (x, y, p) => { const ix = Math.floor(x), iy = Math.floor(y); let fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    return (hp(ix, iy, p) * (1 - fx) + hp(ix + 1, iy, p) * fx) * (1 - fy) + (hp(ix, iy + 1, p) * (1 - fx) + hp(ix + 1, iy + 1, p) * fx) * fy; };
+  const H = new Float32Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    let x = i / N * P, y = j / N * P, a = 0, w = 0.5, p = P;
+    for (let o = 0; o < 5; o++) { a += vn(x, y, p) * w; x *= 2; y *= 2; p *= 2; w *= 0.5; }
+    H[j * N + i] = Math.pow(a, 1.6);
+  }
+  const d = N / P;                                       // texeles por unidad de ruido
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const k = j * N + i, h = H[k];
+    const gx = (H[j * N + ((i + 1) % N)] - H[j * N + ((i + N - 1) % N)]) * d / 2, gz = (H[((j + 1) % N) * N + i] - H[((j + N - 1) % N) * N + i]) * d / 2;
+    data[k * 4] = Math.round(Math.min(1, h) * 255); data[k * 4 + 1] = Math.round(Math.max(0, Math.min(1, gx / 8 + 0.5)) * 255);
+    data[k * 4 + 2] = Math.round(Math.max(0, Math.min(1, gz / 8 + 0.5)) * 255); data[k * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+}
+function cloudSeaMaterial(uniforms, sun, tex) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = uniforms.uTime;
-    const hdr = `uniform float uTime;
-      float ch(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float cn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(ch(i), ch(i+vec2(1,0)), f.x), mix(ch(i+vec2(0,1)), ch(i+vec2(1,1)), f.x), f.y); }
-      float cf(vec2 p){ float a = 0.0, w = 0.5; for (int i = 0; i < 5; i++) { a += cn(p) * w; p = p * 2.07 + 1.3; w *= 0.5; } return a; }`;
+    sh.uniforms.uTime = uniforms.uTime; sh.uniforms.uCloud = { value: tex };
+    const hdr = `uniform float uTime; uniform sampler2D uCloud;
+      vec2 cq(vec2 xz){ return (xz * 0.0011 + vec2(uTime * 0.004, uTime * 0.0015)) / ${CLOUD_P.toFixed(1)}; }`;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vCW;\n${hdr}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec4 wp0 = modelMatrix * vec4(transformed, 1.0);
-        vec2 q = wp0.xz * 0.0011 + vec2(uTime * 0.004, uTime * 0.0015);
-        float hgt = pow(cf(q), 1.6) * 260.0;
+        float hgt = textureLod(uCloud, cq(wp0.xz), 0.0).r * 260.0;
         transformed.y += hgt; vCW = wp0.xyz + vec3(0.0, hgt, 0.0);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCW;\n${hdr}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
-          vec2 q = vCW.xz * 0.0011 + vec2(uTime * 0.004, uTime * 0.0015);
-          float e = 2.0;
-          float hx = pow(cf(q + vec2(0.01, 0.0)), 1.6) - pow(cf(q - vec2(0.01, 0.0)), 1.6);
-          float hz = pow(cf(q + vec2(0.0, 0.01)), 1.6) - pow(cf(q - vec2(0.0, 0.01)), 1.6);
-          vec3 nrm = normalize(vec3(-hx * 26.0, 1.0, -hz * 26.0));
+          vec2 g = (texture2D(uCloud, cq(vCW.xz)).gb - 0.5) * 8.0;        // pendiente (por unidad de ruido)
+          vec3 nrm = normalize(vec3(-g.x * 0.52, 1.0, -g.y * 0.52));
           float lit = clamp(dot(nrm, normalize(vec3(${sun.x.toFixed(3)}, ${Math.max(0.25, sun.y).toFixed(3)}, ${sun.z.toFixed(3)}))), 0.0, 1.0);
           float top = smoothstep(${(CLOUD_Y + 20).toFixed(1)}, ${(CLOUD_Y + 240).toFixed(1)}, vCW.y);
           vec3 shade = mix(vec3(0.62, 0.38, 0.4), vec3(0.98, 0.72, 0.56), lit);
           shade = mix(shade * 0.75, shade, top);
-          shade += vec3(1.0, 0.82, 0.6) * pow(lit, 6.0) * 0.35 * top;
+          float l2 = lit * lit, l6 = l2 * l2 * l2;
+          shade += vec3(1.0, 0.82, 0.6) * l6 * 0.35 * top;
           diffuseColor.rgb = shade;
         }`)
-      .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.55;');
   };
-  m.customProgramCacheKey = () => 'tipharesClouds';
+  m.customProgramCacheKey = () => 'tipharesClouds2';
   return m;
 }
 
@@ -314,7 +334,7 @@ export function buildTiphares(def, { world, own, srcMat }) {
   addMerged(extra, world);
   // follaje instanciado: hojas verde oliva y alguna flor rosada o blanca
   {
-    const leafGeo = QUALITY.lite ? new THREE.OctahedronGeometry(1.12, 0) : new THREE.IcosahedronGeometry(1, 0); own.push(leafGeo);   // móvil: 8 caras por hoja en vez de 20
+    const leafGeo = new THREE.OctahedronGeometry(1.12, 0); own.push(leafGeo);   // 8 caras por hoja en vez de 20 (a la velocidad de carrera no se distingue)
     const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, flatShading: true }); own.push(leafMat);
     const all = [...hang.map((h) => [...h, 1.0]), ...bush.map((b) => [...b, 0.7])];
     // por tandas de 4 plataformas: cada tanda con su esfera envolvente, así la cámara descarta las que no ve
@@ -385,15 +405,57 @@ export function buildTiphares(def, { world, own, srcMat }) {
 
   // ── Mar de nubes ──
   const uni = { uTime: { value: 0 } };
-  const cm = cloudSeaMaterial(uni, tipharesSunDir()); own.push(cm);
+  const ctex = cloudTexture(); own.push(ctex);
+  const cm = cloudSeaMaterial(uni, tipharesSunDir(), ctex); own.push(cm);
   {
     const gg = new THREE.PlaneGeometry(90000, 90000, Math.round(360 * QUALITY.segs), Math.round(360 * QUALITY.segs)); gg.rotateX(-Math.PI / 2); gg.translate(centroid.x, CLOUD_Y, centroid.z);
     const sea = new THREE.Mesh(gg, cm); sea.frustumCulled = false; sea.receiveShadow = false; world.add(sea); own.push(gg);
   }
-  // cúmulos sueltos que asoman (bolas suaves instanciadas)
+  // cúmulos sueltos que asoman: impostores (un cuadrado que mira a la cámara y se sombrea como una esfera, con la luz
+  // del sol en espacio de vista). Antes eran ~1.500 esferas de 320 triángulos con iluminación completa; ahora 2 cada una.
   {
-    const geo = new THREE.IcosahedronGeometry(1, QUALITY.lite ? 1 : 2); own.push(geo);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xf2c4a8, roughness: 1, metalness: 0, emissive: 0x5a2e2c, emissiveIntensity: 0.35, flatShading: false }); own.push(mat);
+    const geo = new THREE.PlaneGeometry(2, 2); own.push(geo);
+    const sun = tipharesSunDir();
+    const mat = new THREE.ShaderMaterial({
+      fog: true,
+      uniforms: { uSun: { value: sun }, ...THREE.UniformsLib.fog },
+      vertexShader: /* glsl */`
+        #include <common>
+        #include <fog_pars_vertex>
+        #include <logdepthbuf_pars_vertex>
+        uniform vec3 uSun; varying vec2 vP; varying vec3 vSun;
+        void main() {
+          vec3 c = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float r = length(instanceMatrix[0].xyz);
+          vec2 sz = vec2(r, r * 0.62);
+          vec4 mv = viewMatrix * vec4(c, 1.0);
+          mv.xy += position.xy * sz;
+          vP = position.xy; vSun = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
+          gl_Position = projectionMatrix * mv;
+          #include <logdepthbuf_vertex>
+          #ifdef USE_FOG
+            vFogWorld = c + (inverse(mat3(viewMatrix)) * vec3(position.xy * sz, 0.0));
+          #endif
+        }`,
+      fragmentShader: /* glsl */`
+        #include <common>
+        #include <fog_pars_fragment>
+        #include <logdepthbuf_pars_fragment>
+        varying vec2 vP; varying vec3 vSun;
+        void main() {
+          float d2 = dot(vP, vP);
+          if (d2 > 1.0) discard;
+          #include <logdepthbuf_fragment>
+          vec3 n = vec3(vP, sqrt(1.0 - d2));
+          float lam = clamp(dot(n, vSun) * 0.5 + 0.5, 0.0, 1.0);
+          vec3 col = mix(vec3(0.6, 0.37, 0.4), vec3(0.99, 0.79, 0.67), lam * lam);
+          col += vec3(1.0, 0.78, 0.6) * pow(1.0 - n.z, 3.0) * clamp(-vSun.z, 0.0, 1.0) * 0.5;   // borde encendido a contraluz
+          col += vec3(0.35, 0.18, 0.17) * 0.35;
+          gl_FragColor = vec4(col, 1.0);
+          #include <fog_fragment>
+        }`,
+    });
+    own.push(mat);
     const list = [];
     for (let c = 0; c < 70; c++) {
       const a = rnd() * Math.PI * 2, rr = 900 + Math.pow(rnd(), 0.6) * 12000;
@@ -402,8 +464,8 @@ export function buildTiphares(def, { world, own, srcMat }) {
       for (let k = 0; k < (QUALITY.lite ? 14 : 22); k++) { const r = sc * (0.35 + rnd() * 0.75), dx = (rnd() - 0.5) * sc * 4, dz = (rnd() - 0.5) * sc * 4; list.push([cx + dx, CLOUD_Y + 140 + r * 0.3 + (1 - Math.hypot(dx, dz) / (sc * 2.8)) * sc * 0.8, cz + dz, r]); }
     }
     const im = new THREE.InstancedMesh(geo, mat, list.length), m4 = new THREE.Matrix4();
-    list.forEach(([x, yy, z, r], i) => { m4.makeScale(r, r * 0.62, r).setPosition(x, yy, z); im.setMatrixAt(i, m4); });
-    im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); world.add(im); im.userData.chunkInst = true;
+    list.forEach(([x, yy, z, r], i) => { m4.makeScale(r, r, r).setPosition(x, yy, z); im.setMatrixAt(i, m4); });
+    im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.frustumCulled = false; world.add(im); im.userData.chunkInst = true;
   }
 
   const fx = {

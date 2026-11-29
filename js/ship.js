@@ -228,6 +228,14 @@ export class Ship {
     for (let [mat, geos] of groups) {
       let geo = mergeGeometries(geos, false);
       if (LITE && mat.isMeshPhysicalMaterial) mat = toStandard(mat);   // móvil: sin transmisión/clearcoat (la transmisión obliga a dibujar la escena dos veces)
+      else if (mat.isMeshPhysicalMaterial && mat.transmission > 0) {
+        // completa: tampoco transmisión. Con una sola cabina transmisiva en pantalla three.js vuelve a dibujar TODA la escena
+        // opaca en una textura aparte en cada fotograma: era el doble de coste (y los tirones) cada vez que una de las 12
+        // naves con cabina de cristal transmisivo iba cerca, también la del jugador. Cristal ahumado con barniz y reflejos.
+        mat = mat.clone(); mat.transmission = 0;
+        if (!mat.userData.canopyGlass) { mat.transparent = true; mat.opacity = Math.min(mat.opacity, 0.82); mat.depthWrite = true; }   // las de máscara siguen opacas (cristal ahumado)
+        mat.clearcoat = Math.max(mat.clearcoat, 1); mat.clearcoatRoughness = Math.min(mat.clearcoatRoughness ?? 0.05, 0.05);
+      }
       if (POLISH[this.name] && /Meshy/.test(mat.name)) { geo = toCreasedNormals(geo, POLISH[this.name] * Math.PI / 180); geo.setIndex([...Array(geo.attributes.position.count).keys()]); }
       const m = new THREE.Mesh(geo, mat.clone());
       if (WEAR[this.name] && !NO_WEAR.test(mat.name) && m.material.isMeshStandardMaterial) addWear(m.material, WEAR[this.name]);
@@ -242,7 +250,7 @@ export class Ship {
           Object.assign(m.material, { transparent: true, depthWrite: false, side: THREE.FrontSide });
           if (m.material.isMeshPhysicalMaterial) { m.material.transmission = 0; m.material.clearcoat = 1; m.material.clearcoatRoughness = 0.05; }
           m.renderOrder = 2;
-        } else if (m.material.isMeshPhysicalMaterial) { m.material.transmission = 0.6; m.material.thickness = 0.02; m.material.clearcoat = 1; m.material.clearcoatRoughness = 0.05; }
+        } else if (m.material.isMeshPhysicalMaterial) { m.material.transmission = 0; m.material.clearcoat = 1; m.material.clearcoatRoughness = 0.05; }   // sin transmisión: ver arriba
       }
       m.castShadow = true; m.receiveShadow = true;
       m.material.envMapIntensity = 1.0;

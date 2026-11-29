@@ -793,12 +793,14 @@ export function buildCeres(def, { world, own, srcMat, renderer }) {
   }
 
   // ── El enjambre: rocas instanciadas que giran solas (5 formas), con un pasillo libre alrededor de la pista ──
-  const shapes = [];
+  const shapes = [], shapesLo = [];
   for (let k = 0; k < 5; k++) {
     const b = makeBody(new THREE.Vector3(), 1, 0.16 + k * 0.03, 20 + k * 7.3, { lobes: randLobes(3, -0.12, 0.3, 0.5, 1.0) });
     const sx = 0.75 + rnd() * 0.5, sz = 0.7 + rnd() * 0.5;
     const g = bodyGeometry(b, lite ? 2 : 5, (w) => { w.x *= sx; w.z *= sz; });
     shapes.push(g); own.push(g);
+    const gl = lite ? g : bodyGeometry(b, 3, (w) => { w.x *= sx; w.z *= sz; }); if (!lite) own.push(gl);   // versión de lejos (320 triángulos)
+    shapesLo.push(gl);
   }
   let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity, by0 = Infinity, by1 = -Infinity;
   for (const q of smp) { bx0 = Math.min(bx0, q.p.x); bx1 = Math.max(bx1, q.p.x); bz0 = Math.min(bz0, q.p.z); bz1 = Math.max(bz1, q.p.z); by0 = Math.min(by0, q.p.y); by1 = Math.max(by1, q.p.y); }
@@ -817,21 +819,32 @@ export function buildCeres(def, { world, own, srcMat, renderer }) {
       k++;
     }
   };
-  const fieldRocks = { place, instances, built: false };
+  const fieldRocks = { place, instances, built: false }, rockCells = [];
   const buildField = () => {
     place(lite ? 380 : 1100, 4, 70, 1800, 520);
     place(lite ? 170 : 700, 1.6, 9, 0, 0, true);
     place(lite ? 70 : 180, 60, 260, 6000, 1100);
+    // Por celdas de 2.600 m, cada una con su versión cercana (720 triángulos por roca) y lejana (320): la cámara descarta
+    // las celdas fuera de cuadro y fx.update elige la versión por distancia. Antes eran 5 mallas con las ~2.000 rocas a
+    // detalle completo dibujadas siempre (1,4 M de triángulos en cada fotograma, se vieran o no).
+    const CELL = lite ? 1e9 : 2600, m4 = new THREE.Matrix4(), sc = new THREE.Vector3();   // móvil: sin trocear (cada celda es una llamada más)
+    const wrap = (base, spin) => { const gg = new THREE.BufferGeometry(); gg.setIndex(base.index); for (const [n, at] of Object.entries(base.attributes)) gg.setAttribute(n, at); gg.setAttribute('aSpin', new THREE.InstancedBufferAttribute(spin, 4)); own.push(gg); return gg; };
+    const make = (base, list, spin) => {
+      const im = new THREE.InstancedMesh(wrap(base, spin), instRock, list.length);
+      list.forEach((it, i) => { m4.compose(it.p, it.q, sc.set(it.rad, it.rad, it.rad)); im.setMatrixAt(i, m4); });
+      im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.castShadow = false; im.receiveShadow = !lite; world.add(im); return im;
+    };
     shapes.forEach((g, k) => {
-      const list = instances[k]; if (!list.length) return;
-      const im = new THREE.InstancedMesh(g, instRock, list.length);
-      const spin = new Float32Array(list.length * 4), m4 = new THREE.Matrix4();
-      list.forEach((it, i) => { m4.compose(it.p, it.q, new THREE.Vector3(it.rad, it.rad, it.rad)); im.setMatrixAt(i, m4); spin.set([it.axis.x, it.axis.y, it.axis.z, it.spin], i * 4); });
-      g.setAttribute('aSpin', new THREE.InstancedBufferAttribute(spin, 4));
-      im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = !lite;
-      world.add(im);
+      const cells = new Map();
+      for (const it of instances[k]) { const key = `${Math.floor(it.p.x / CELL)},${Math.floor(it.p.y / CELL)},${Math.floor(it.p.z / CELL)}`; let a = cells.get(key); if (!a) cells.set(key, a = []); a.push(it); }
+      for (const list of cells.values()) {
+        const spin = new Float32Array(list.length * 4); list.forEach((it, i) => spin.set([it.axis.x, it.axis.y, it.axis.z, it.spin], i * 4));
+        const hi = make(g, list, spin); if (lite) hi.frustumCulled = false;
+        const lo = shapesLo[k] === g ? null : make(shapesLo[k], list, spin);
+        if (lo) { lo.visible = false; rockCells.push({ c: hi.boundingSphere.center.clone(), r: hi.boundingSphere.radius, hi, lo }); }
+      }
     });
-    fieldRocks.built = true;
+    fieldRocks.built = true; fieldRocks.cells = rockCells.length;
   };
 
   // ── Cielo del cinturón: banda de polvo y rocas lejanas, estrellas, Ceres ──
@@ -919,8 +932,9 @@ export function buildCeres(def, { world, own, srcMat, renderer }) {
   let lastT = 0;
   const fx = {
     t: 0, gates: [], zones, lane, tunnels, meteors,
-    update(dt) {
+    update(dt, cam) {
       this.t += dt; uni.uT.value = this.t; cm.uniforms.uT.value = this.t;
+      if (cam) for (const rc of rockCells) { const near = cam.position.distanceTo(rc.c) - rc.r < 420; rc.hi.visible = near; rc.lo.visible = !near; }
       core.rotation.y += dt * 0.06;
       if (gas) gas.rotation.set(0, 0, 0);
       for (const m of meteors) {
