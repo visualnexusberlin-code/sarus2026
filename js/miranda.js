@@ -291,6 +291,7 @@ export function uranusMaterial(center, sun, axis) {
         float limb = pow(max(0.0, dot(n, V)), 0.45);
         vec3 c = col * (0.006 + 1.4 * day * (0.2 + 0.8 * max(lam, 0.0))) * (0.6 + 0.4 * limb);
         c += vec3(0.03, 0.022, 0.03) * (1.0 - day);                                   // lado nocturno apenas violáceo
+        c += col * vec3(0.55, 0.78, 0.88) * 0.065 * (1.0 - day);                         // y se lee como planeta, no como un agujero negro (luz de los anillos y de las lunas)
         c += vec3(0.5, 0.8, 0.85) * pow(max(1.0 - max(0.0, dot(n, V)), 0.0), 3.0) * 0.5 * smoothstep(-0.35, 0.2, lam);   // halo del limbo a contraluz
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
