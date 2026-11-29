@@ -289,6 +289,7 @@ Medido con `renderer.info` en carrera, calidad completa, sin GPU (órdenes de di
 ## AKO v2: la cabina es el bloque superior (29 de noviembre de 2026, petición de Dear)
 - Se retira la cabina tándem (cristal negro, tres bandas y dos raíles). El bloque superior central se prolonga hacia delante hasta donde empezaba la cabina (x = −0,625 en coordenadas del modelo) con su misma altura de techo (0,30) y laterales algo inclinados; su cara frontal inclinada es el visor de la tripulación (cristal negro sobre marco grafito). Laterales con franja amarillo azufre y zócalo grafito; textura propia de paneles, registros y tornillería (`tools/ako_v2_cabina.py`, `tools/ako_v2_textura.py`, sobre `work/ako_research.glb`).
 - Integrado con `addship` (S = 2,3), `lod.mjs ONLY=AKO_23`, `mid.mjs` (completa y ligera) y `addlite`. `lite.mjs` ya no procesa `MIDS`.
+- **v2b, cabina escalonada (Dear: la arista frontal se veía tosca):** el tramo delantero baja un escalón hasta la altura de la franja amarilla (techo 0,216), es un 10 % más estrecho y su visor arranca algo más atrás (pie en x = −0,585, arista en −0,405); una cara de escalón en grafito (−0,245 a −0,205) sube al bloque trasero, que conserva la altura de 0,30. Franja amarilla propia en el tramo bajo (0,168–0,184). Las texturas repetidas que dejaba `addship` se unifican con `dedup` de texturas.
 - Pendiente según la prueba de Dear: visores laterales.
 
 ## Mallas ligeras en la parrilla y halo de los anillos (29 de noviembre de 2026, tras la prueba de Dear)
