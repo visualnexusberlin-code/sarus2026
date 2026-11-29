@@ -698,7 +698,9 @@ export function buildTriton(def, { world, own, srcMat }) {
     const pos = [], uv = [], idx = []; let m = 0;
     for (let i = 0; i < NG; i++) {
       const g = G6[i], prof = profFn(g); m = prof.length;
-      prof.forEach(([x, h, u]) => { pos.push(g.p.x + g.rH.x * x, g.p.y + h, g.p.z + g.rH.z * x); uv.push(u ?? 0, g.q); });
+      // junto a la boca de salida, muros y techo del pozo no asoman por encima del hielo recortado
+      const clip = track.delta(g.q, sOut) < 160;
+      prof.forEach(([x, h, u]) => { const X = g.p.x + g.rH.x * x, Z = g.p.z + g.rH.z * x; let Y = g.p.y + h; if (clip) Y = Math.min(Y, terrain(X, Z) - 0.6); pos.push(X, Y, Z); uv.push(u ?? 0, g.q); });
     }
     for (let r = 0; r < NG - 1; r++) for (let k = 0; k < m - 1; k++) { const a = r * m + k, b = a + 1, c = a + m, d = c + 1; idx.push(a, c, b, b, c, d); }
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setIndex(idx); gg.computeVertexNormals();
@@ -723,7 +725,9 @@ export function buildTriton(def, { world, own, srcMat }) {
     for (const x of [-hw - 10, hw + 10]) hbox(g, x, 1.5, 6, 3, 10.6, arch.hazard);
     for (const sd of [-1, 1]) for (const k of [0, 1]) hbox(g, sd * (hw + 16 + k * 14), top * 0.35, 4, top * 0.7, 26, arch.slab, sd * -0.18);
   };
-  portal(sIn, 1); portal(sOut, -1);
+  // solo el portal de entrada. El de salida quedaba al fondo del hoyo de la rampa de 55°: sus losas (hasta ~50 m, medidas
+  // desde la cota natural) asomaban en ángulos raros sobre la nieve junto al salto de la grieta (Dear lo vio en la intro, 29-11)
+  portal(sIn, 1);
 
   // ── Vestido: pilares colosales en la sima, pórticos y celosías sobre el tablero, pasarelas, haces de luz ──
   const beamsC = [], beamsW = [];

@@ -2165,7 +2165,7 @@ const NEAR_FULL = LITE ? 22 : 34, NEAR_EXTRA = LITE ? 4 : 7;   // sin nivel inte
 // · el regulador de rendimiento y la intro ahorran pasando naves de completa a intermedia, no a malla ligera.
 // (La primera versión, del 27, recortaba con un tope de 14 naves, MID_D = 55 m y el regulador: en la parrilla y con el
 // regulador activo salían mallas ligeras a pocos metros. Dear lo vio el 28.)  ?nomid vuelve al sistema de dos niveles.
-const MID_R = LITE ? 12 : 18, FAR_D = LITE ? 60 : 100, MAX_DRAWN = LITE ? 12 : 40;
+const MID_R = LITE ? 12 : 18, INTRO_FULL_R = LITE ? 18 : 32, INTRO_FAR_D = LITE ? 80 : 150, FAR_D = LITE ? 60 : 100, MAX_DRAWN = LITE ? 12 : 40;
 const FX_FAR = LITE ? 260 : 420, SHADOW_FULL = 28, _camDir = new THREE.Vector3(), _rel = new THREE.Vector3();
 const INTRO_LOD = +(new URLSearchParams(location.search).get('ilod') || (LITE ? 0.7 : 0.45));
 function updateLods(inCircuit) {
@@ -2173,13 +2173,16 @@ function updateLods(inCircuit) {
   const intro = G.state === 'intro';
   // dos niveles (naves sin intermedia o ?nomid): en la intro la cámara llega a la parrilla con todas en cuadro, umbral más corto
   const D2 = perf.low ? LOD_LOW : LOD_D * perf.lodK * (intro ? INTRO_LOD : 1);
-  const D3 = FAR_D * (perf.low ? 0.8 : 1);
+  const D3 = (intro ? INTRO_FAR_D : FAR_D) * (perf.low ? 0.8 : 1);   // intro: la parrilla entera en cuadro, intermedias hasta más lejos
   camera.getWorldDirection(_camDir);
   _near.length = 0;
   for (const sh of G.ships) {
     if (!inCircuit || sh === G.ship) { sh.setFar(false); sh.setMid(false); sh.setFx(2); sh.setShadowProxy(false); continue; }
     _rel.subVectors(sh.root.position, cp);
-    const real = _rel.length(), d = real / zoom;
+    // distancia equivalente en tamaño de pantalla (a 70° de campo): con teleobjetivo la nave se ve más grande, así que cuenta
+    // como más cercana. Antes se dividía por el zoom (al revés): en los planos cerrados de las intros (40–55°) las naves a
+    // 60–75 m pasaban a malla ligera ocupando 60–70 px de alto (Dear, 29-11).
+    const real = _rel.length(), d = real * zoom;
     sh._d = d; sh._real = real; sh._ahead = _rel.dot(_camDir);
     const D = sh.midMeshes && sh.midMeshes.length ? D3 : D2;
     if (sh.far ? d <= D * 0.88 : d <= D * 1.12) _near.push(sh); else sh.setFar(true);
@@ -2189,7 +2192,9 @@ function updateLods(inCircuit) {
   const K = perf.low ? 2 : perf.lodK < 1 ? MAX_FULL_LOW : MAX_FULL;
   if (_near.length > 1) _near.sort((a, b) => a._d * (a.far || a.mid ? 1.15 : 1) - b._d * (b.far || b.mid ? 1.15 : 1));
   const nearR = NEAR_FULL * (perf.low ? 0.6 : 1);
-  const fullR = MID_R * (perf.low ? 0.6 : perf.lodK < 1 ? 0.8 : 1) * (intro ? 0.7 : 1);
+  // intro: la cámara pasa a 15–30 m de la parrilla en primer plano; ahí la intermedia se notaba (hasta el 60 % del alto de
+  // pantalla). Radio de nave completa más largo, con el mismo tope de naves completas (K).
+  const fullR = (intro ? INTRO_FULL_R : MID_R) * (perf.low ? 0.6 : perf.lodK < 1 ? 0.8 : 1);
   const fullN = intro ? K : K + NEAR_EXTRA;
   _near.forEach((sh, i) => {
     if (sh.midMeshes && sh.midMeshes.length) {
