@@ -128,6 +128,7 @@ export class AIDriver {
     // ── Boost en rectas ──
     this.boostHold = Math.max(0, this.boostHold - dt);
     if (straight && sh.boost > 0.45 && Math.random() < dt * 3 * skill * skill && this.cruise === 1 && this.boostHold === 0 && Math.sin(this.t * 0.9 + this.seed * 9) > 1 - this.aggression * 1.6) this.boostHold = (1.2 + this.aggression * 1.5) * (0.4 + 0.6 * skill);
+    if (this.boostHold > 0 && inp.throttle === 0) this.boostHold = 0;   // ya va por encima de su ritmo: corta el boost en vez de encenderlo y apagarlo en cada fotograma (llamas que parpadeaban)
     inp.boost = this.boostHold > 0 && straight;
 
     // ── Disparo: con cohete y un rival a tiro delante ──

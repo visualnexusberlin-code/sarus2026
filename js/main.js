@@ -2038,7 +2038,7 @@ const _np = new THREE.Vector3(), _nv = new THREE.Vector3();
 function emitIon(dt) {
   if (G.state === 'title' || G.state === 'select') return;
   for (const sh of G.ships) {
-    const pw = sh.power || 0;
+    const pw = sh.powerVis ?? sh.power ?? 0;
     if (pw < 0.3) continue;
     const near = sh.root.position.distanceToSquared(camera.position) < 250 * 250;
     if (!near) continue;

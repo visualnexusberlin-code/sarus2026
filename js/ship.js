@@ -771,13 +771,19 @@ export class Ship {
 
   updateEngine(dt, power, boostOn = false) {
     const u = this.exhaustMat.uniforms;
+    this.power = power;
+    // La llama sigue a la potencia con inercia. Los rivales alternan acelerador (1 / 0,35 / 0) y con él el boost, a veces en
+    // fotogramas seguidos: la potencia saltaba de 1,1 a 0,4 y vuelta, y las llamas que el jugador lleva delante (rivales
+    // a los que sigue sin boost) se alargaban y encogían como cilindros que parpadean.
+    if (this.powerVis === undefined || dt <= 0) this.powerVis = power;
+    else this.powerVis += (power - this.powerVis) * Math.min(1, dt * (power > this.powerVis ? 7 : 5));
+    power = this.powerVis;
     u.uPower.value = power;
     u.uTime.value = this.t;
-    u.uBoost.value += ((boostOn ? 1 : 0) - u.uBoost.value) * Math.min(1, dt * 6);
-    this.power = power;
+    u.uBoost.value += ((boostOn ? 1 : 0) - u.uBoost.value) * Math.min(1, dt * (boostOn ? 6 : 3));
     const p2 = this.plumeMat.uniforms;
     p2.uPower.value = power; p2.uTime.value = this.t; p2.uBoost.value = u.uBoost.value;
-    const len = (0.5 + power * 1.3 + (boostOn ? 1.0 : 0)) * (this.def.ventral ? 0.55 : 1);   // ventrales: llama corta, no atraviesa el tablero
+    const len = (0.5 + power * 1.3 + u.uBoost.value) * (this.def.ventral ? 0.55 : 1);   // ventrales: llama corta, no atraviesa el tablero
     // vibración suave (antes aleatoria en cada fotograma: a 30 fps en el móvil se veía como un parpadeo)
     const flick = 0.97 + 0.03 * Math.sin(this.t * 13.0 + (this.seedFl ??= Math.random() * 6.28)) * Math.sin(this.t * 7.3);
     for (const e of this.exhausts) { const r = e.userData.r * (0.85 + power * 0.25); e.scale.set(r, r, len); }
