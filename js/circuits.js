@@ -550,6 +550,8 @@ CIRCUITS.push({
   sub: L('Mercurio · cuenca Caloris', 'Mercury · Caloris basin'),
   blurb: L('Mercurio · del pozo al sol a las galerías sin fin · columnas y prensas que cuestan blindaje', 'Mercury · from the sunlit shaft into endless galleries · columns and presses that cost armor'),
   generated: 'mercury',
+  // aviso antes de la salida (main.js, endIntro): es la cuarta fase y la primera que castiga de verdad los choques
+  warn: [L('Fase de dificultad alta', 'High-difficulty stage'), L('Columnas y prensas cuestan blindaje', 'Columns and presses cost armour')],
   wet: { k: 0.5 },                 // mundo polvoriento: asfalto menos pulido
   music: 'theorbo',              // Theorbo in Motion (Dear, con Gemini)
   motes: false,

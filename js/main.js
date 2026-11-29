@@ -1549,6 +1549,7 @@ function endIntro() {
   G.race.countdown = 3.6;
   G.hud.show(true);
   G.chase.snap(G.ship);
+  if (G.circuit?.warn) { G.hud.banner(G.circuit.warn[0], G.circuit.warn[1], false, 4.2); audio.chime(true); }   // CALORIS: aviso de dificultad
 }
 
 function introCards() {
