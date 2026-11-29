@@ -308,6 +308,29 @@ export function buildCassini(def, { world, own, srcMat }) {
   const satC = centroid.clone().addScaledVector(SAT_DIR, SAT_D).setY(RING_Y - 8);
   const { tex: rTex, r0: rr0, r1: rr1 } = ringTexture();
   const ringMat = new THREE.MeshBasicMaterial({ map: rTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, color: 0xc9c3b6, fog: false });
+  // sombra de Saturno sobre los anillos y cara en contraluz más oscura (antes la lámina era un plano de un solo tono,
+  // como un suelo de cartón): rayo hacia el sol contra la esfera del planeta, y si la cámara mira la cara no iluminada,
+  // el anillo denso se oscurece y el tenue brilla un poco (luz que lo atraviesa)
+  {
+    const sunD = cassiniSunDir();
+    ringMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uSatC = { value: satC }; sh.uniforms.uSun = { value: sunD };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRW; uniform vec3 uSatC; uniform vec3 uSun;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          {
+            vec3 toC = uSatC - vRW; float t = dot(toC, uSun);
+            float d = sqrt(max(dot(toC, toC) - t * t, 0.0));
+            float shadow = t > 0.0 ? 1.0 - smoothstep(${(SAT_R * 0.97).toFixed(1)}, ${(SAT_R * 1.03).toFixed(1)}, d) : 0.0;
+            float lit = (cameraPosition.y - uSatC.y) * uSun.y >= 0.0 ? 1.0 : 0.0;                 // misma cara que el sol
+            float a = diffuseColor.a;
+            vec3 back = diffuseColor.rgb * (0.42 + 0.9 * (1.0 - a));                                // contraluz: el denso se apaga, el tenue brilla
+            diffuseColor.rgb = mix(back, diffuseColor.rgb, lit) * (1.0 - 0.82 * shadow);
+            diffuseColor.a = a * 0.92;
+          }`);
+    };
+    ringMat.customProgramCacheKey = () => 'cassiniRing';
+  }
   own.push(ringMat, rTex);
   {
     const RS = 12, AS = 720, pos = [], uv = [], idx = [];   // lámina plana: u es lineal en el radio, no hacen falta anillos intermedios
