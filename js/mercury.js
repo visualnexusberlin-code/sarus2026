@@ -677,17 +677,20 @@ export function buildMercury(def, { world, own, srcMat }) {
     sweepHall(a, b, (g) => [[-g.W + 6, g.H], [-g.W * 0.35, g.H + 4], [g.W * 0.35, g.H + 4], [g.W - 6, g.H]], CC, true);
     sweepHall(a, b, (g) => [[-g.W, -g.D], [g.W, -g.D]], CF, false);
   }
-  // ── Relieve de las placas en los muros altos de la INFINITE GALLERY ──
+  // ── Relieve de las placas en los muros de todas las naves y galerías (hall/tunnel) ──
   // Cada placa de 12 × 9 m del hormigón (la misma rejilla que dibuja el shader: juntas cada 12 m de recorrido y 9 m de
   // altura desde el fondo) sale del muro hacia la pista una profundidad irregular. Solo se crean las caras frontales
   // de las placas que salen y los cantos donde dos placas vecinas no están a la misma profundidad: pocos polígonos.
   {
-    const PZ = [0, 0, 0.18, 0.36, 0.55, 0.8, 1.05];                  // m hacia la pista (0: a haces del muro)
+    const PZ = [0, 0, 0.35, 0.7, 1.1, 1.6, 2.1];                  // m hacia la pista (0: a haces del muro)
+    const ON = (g) => g.kind === 'hall' || g.kind === 'tunnel';
+    const TOP = lite ? 48 : 90, DEEP = 40;                            // banda con relieve: de 40 m bajo el tablero a 90 m sobre él (ligera: 48)
     const PIPE = (u, g) => Math.abs(u - (g.D - g.D * 0.3)) < 6 || Math.abs(u - (g.D + g.H * 0.38 + 1.5)) < 7;   // filas con tuberías delante
     const depth = (i, k, sd, g) => {
       if (i < 0 || k < 0) return 0;
-      const gg = G6[(i + NG) % NG], g2 = G6[(i + 2 + NG) % NG]; if (!gg.inf || !g2.inf || i % 2) return 0;
-      if (9 * (k + 1) > gg.H - 6 + gg.D) return 0;
+      const gg = G6[(i + NG) % NG], g2 = G6[(i + 2 + NG) % NG]; if (!ON(gg) || !ON(g2) || i % 2) return 0;
+      if (9 * (k + 1) > Math.min(gg.H - 6, g2.H - 6, TOP) + Math.min(gg.D, g2.D)) return 0;
+      if (9 * k < Math.max(gg.D, g2.D) - DEEP) return 0;
       const big = h2(Math.floor(i / 6) + sd * 31, Math.floor(k / 3) + 7);          // manchas de varias placas: el relieve no es ruido
       let d = PZ[Math.min(PZ.length - 1, Math.floor((0.55 * h2(i + sd * 17, k * 1.37) + 0.45 * big) * PZ.length))];
       if (PIPE(9 * k + 4.5, g || gg)) d = Math.min(d, 0.55);
@@ -698,19 +701,19 @@ export function buildMercury(def, { world, own, srcMat }) {
     const quad = (v, t) => { const b = pos.length / 3; v.forEach((p, n) => { pos.push(...p); uv.push(...t[n]); low.push(0); }); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); };
     let nP = 0;
     for (let i = 0; i < NG; i += 2) {
-      const g0 = G6[i], g1 = G6[(i + 2) % NG]; if (!g0.inf || !g1.inf) continue;
+      const g0 = G6[i], g1 = G6[(i + 2) % NG]; if (!ON(g0) || !ON(g1)) continue;
       const s0 = i * STEP, s1 = (i + 2) * STEP;
       for (const sd of [1, -1]) for (let k = 0; ; k++) {
-        if (9 * (k + 1) > g0.H - 6 + g0.D) break;
+        if (9 * (k + 1) > Math.min(g0.H - 6, g1.H - 6, TOP) + Math.min(g0.D, g1.D)) break;
         const d = depth(i, k, sd); if (d <= 0) continue;
-        const u0 = 9 * k, u1 = u0 + 9, h0 = u0 - g0.D, h1 = u1 - g0.D;
-        quad([P(g0, sd, d, h0), P(g1, sd, d, h0), P(g1, sd, d, h1), P(g0, sd, d, h1)], [[u0, s0], [u0, s1], [u1, s1], [u1, s0]]); nP++;
+        const u0 = 9 * k, u1 = u0 + 9, h0 = u0 - g0.D, h1 = u1 - g0.D, e0 = u0 - g1.D, e1 = u1 - g1.D;   // cotas por muestra: el fondo D cambia entre naves
+        quad([P(g0, sd, d, h0), P(g1, sd, d, e0), P(g1, sd, d, e1), P(g0, sd, d, h1)], [[u0, s0], [u0, s1], [u1, s1], [u1, s0]]); nP++;
         // cantos: solo desde la placa que sobresale más (sin caras duplicadas)
         const dn = [depth(i, k - 1, sd), depth(i, k + 1, sd), depth(i - 2, k, sd), depth(i + 2, k, sd)];
-        if (dn[0] < d) quad([P(g0, sd, dn[0], h0), P(g1, sd, dn[0], h0), P(g1, sd, d, h0), P(g0, sd, d, h0)], [[u0, s0], [u0, s1], [u0, s1], [u0, s0]]);
-        if (dn[1] < d) quad([P(g0, sd, d, h1), P(g1, sd, d, h1), P(g1, sd, dn[1], h1), P(g0, sd, dn[1], h1)], [[u1, s0], [u1, s1], [u1, s1], [u1, s0]]);
+        if (dn[0] < d) quad([P(g0, sd, dn[0], h0), P(g1, sd, dn[0], e0), P(g1, sd, d, e0), P(g0, sd, d, h0)], [[u0, s0], [u0, s1], [u0, s1], [u0, s0]]);
+        if (dn[1] < d) quad([P(g0, sd, d, h1), P(g1, sd, d, e1), P(g1, sd, dn[1], e1), P(g0, sd, dn[1], h1)], [[u1, s0], [u1, s1], [u1, s1], [u1, s0]]);
         if (dn[2] < d) quad([P(g0, sd, dn[2], h0), P(g0, sd, d, h0), P(g0, sd, d, h1), P(g0, sd, dn[2], h1)], [[u0, s0], [u0, s0], [u1, s0], [u1, s0]]);
-        if (dn[3] < d) quad([P(g1, sd, d, h0), P(g1, sd, dn[3], h0), P(g1, sd, dn[3], h1), P(g1, sd, d, h1)], [[u0, s1], [u0, s1], [u1, s1], [u1, s1]]);
+        if (dn[3] < d) quad([P(g1, sd, d, e0), P(g1, sd, dn[3], e0), P(g1, sd, dn[3], e1), P(g1, sd, d, e1)], [[u0, s1], [u0, s1], [u1, s1], [u1, s1]]);
       }
     }
     if (pos.length) {
@@ -808,7 +811,7 @@ export function buildMercury(def, { world, own, srcMat }) {
       const q = new THREE.PlaneGeometry(w, hh); const uv = q.attributes.uv;
       for (let j = 0; j < uv.count; j++) uv.setXY(j, (col + uv.getX(j)) / 2, 1 - (row + 1 - uv.getY(j)) / 6);
       q.applyMatrix4(new THREE.Matrix4().makeBasis(g.tH.clone().multiplyScalar(-sd), new THREE.Vector3(0, 1, 0), g.rH.clone().multiplyScalar(-sd)));
-      const off = g.inf ? 1.2 : 0.3;   // en la galería infinita, por delante del relieve de las placas
+      const off = 2.3;   // por delante del relieve de las placas
       q.translate(g.p.x + g.rH.x * sd * (g.W - off), g.p.y + h, g.p.z + g.rH.z * sd * (g.W - off)); quads.push(q);
     });
     if (quads.length) { const gg = mergeGeometries(quads, false); quads.forEach((q) => q.dispose()); const m = new THREE.Mesh(gg, sm); m.renderOrder = 2; world.add(m); own.push(gg); }

@@ -40,6 +40,7 @@ import { buildTiphares, tipharesSunDir } from './tiphares.js';
 import { buildEuropa, europaSunDir } from './europa.js';
 import { buildIo, ioSunDir } from './io.js';
 import { buildMiranda, mirandaSunDir } from './miranda.js';
+import { buildSkyline } from './skyline.js';
 import { buildPhobos, phobosSunDir } from './phobos.js';
 import { buildCeres, ceresSunDir } from './ceres.js';
 import { buildEnceladus, enceladusSunDir } from './enceladus.js';
@@ -815,6 +816,7 @@ function buildGenerated(def, own, t0) {
   const track = G.track = r.track;
   trackUniforms.uLen.value = track.length;
   scene.add(world);
+  if (def.skyline) buildSkyline(world, track, r.ground, def.skyline, own);   // siluetas industriales lejanas (skyline.js)
   const own_tube = def.generated === 'itaka' || !!r.ownTunnel;          // NUEVA-ITAKA trae su propio tubo continuo: sin túnel ni puentes añadidos
   G.structures = buildStructures(world, track, def.structures, { tunnel: own_tube ? false : (r.tunnel || false), bridges: own_tube ? 0 : (r.bridges ?? 2), ground: r.ground, rock: true });
   if (own_tube) G.structures.tunnel = r.tunnel;

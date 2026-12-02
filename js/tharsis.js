@@ -152,6 +152,26 @@ function plazaMaterial(track, city) {
   return m;
 }
 
+// Cristal de los recintos de público (dic. 2026): vidrio tintado y reflectante con perfilería oscura dibujada por UV.
+// div: [divisiones por unidad de uv.x, por unidad de uv.y] · w: grosor del perfil en fracción de celda
+function glassMaterial(div, w = [0.04, 0.04]) {
+  const m = new THREE.MeshStandardMaterial({ color: 0x8fa3ae, roughness: 0.06, metalness: 0.92, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 1.5 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGu;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGu = uv;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGu; float gFrame = 0.0;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec2 g = vGu * vec2(${div[0].toFixed(3)}, ${div[1].toFixed(3)}); vec2 f = min(fract(g), 1.0 - fract(g));
+          vec2 fw = fwidth(g) * 0.8;
+          gFrame = max(1.0 - smoothstep(${w[0].toFixed(3)}, ${w[0].toFixed(3)} + fw.x, f.x), 1.0 - smoothstep(${w[1].toFixed(3)}, ${w[1].toFixed(3)} + fw.y, f.y));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.045, 0.045), gFrame);
+          diffuseColor.a = mix(diffuseColor.a, 1.0, gFrame); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.45, gFrame);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.6, gFrame);');
+  };
+  m.customProgramCacheKey = () => 'thGlass' + div.join(',') + w.join(',');
+  return m;
+}
+
 // Público: rectángulos con silueta (cabeza, hombros, brazos que se levantan), saltos y oleadas
 function crowdMaterial(uniforms) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
@@ -408,6 +428,7 @@ export function buildTharsis(def, { world, own, srcMat }) {
     teal: new THREE.MeshStandardMaterial({ color: 0x0c2a2c, emissive: 0x3fd6cf, emissiveIntensity: 1.6 }),
     crowd: crowdMaterial(uni),
     seats: (() => { const m = seatsMaterial(uni); m.side = THREE.DoubleSide; return m; })(),
+    glass: glassMaterial([2, 1 / 6], [0.03, 0.025]),   // montantes cada 6 m, travesaño a media altura
   };
   Object.values(SM).forEach((m) => own.push(m));
   const fAt = (f) => ((f % 1) + 1) % 1 * L;
@@ -422,7 +443,7 @@ export function buildTharsis(def, { world, own, srcMat }) {
     [corner.vip - 0.03, corner.vip + 0.02, 'out', 16],
     [corner.karts - 0.02, corner.karts + 0.03, 'out', 12],
   ];
-  const standParts = { stand: [], seats: [], standDark: [], roof: [], glow: [], teal: [] };
+  const standParts = { stand: [], seats: [], standDark: [], roof: [], glow: [], teal: [], glass: [] };
   // distancia a otros tramos de la pista (excluye el propio, ±160 m de recorrido)
   const trackS = []; for (let s = 0; s < L; s += 12) { track.sample(s, F); trackS.push([F.pos.x, F.pos.z, s]); }
   const clearOther = (x, z, s) => { let d = Infinity; for (const [px, pz, ps] of trackS) { if (Math.abs(track.delta(s, ps)) < 160) continue; d = Math.min(d, (px - x) ** 2 + (pz - z) ** 2); } return Math.sqrt(d); };
@@ -455,6 +476,8 @@ export function buildTharsis(def, { world, own, srcMat }) {
       const rh0 = hb + 9, rh1 = hb + 13;
       standParts.roof.push(sweepSeg(s0, s1, 4, [[x0 - 9, rh0], [x0 - 9, rh0 + 0.7], [xb + 4, rh1 + 1.2], [xb + 4, rh1]], true, 20, sd));
       standParts.glow.push(sweepSeg(s0, s1, 4, [[x0 - 8.7, rh0 - 0.25], [x0 - 7.2, rh0 - 0.1]], false, 20, sd));
+      // fachada acristalada: la tribuna queda cerrada (pretil → alero); los extremos ya los cierran las torres
+      standParts.glass.push(sweepSeg(s0 + 2, s1 - 2, 4, [[x0 - 1.55, h0 + 2.3], [x0 - 8.55, rh0 - 0.2]], false, 1, sd));
       standParts.teal.push(sweepSeg(s0, s1, 4, [[x0 - 1.62, h0 + 2.0], [x0 - 1.62, h0 + 2.2]], false, 20, sd));
       // torres de escalera en los extremos: cierran la tribuna hasta el suelo y sostienen el voladizo
       const frameAt = (s) => { track.sample(((s % L) + L) % L, F); return { m: new THREE.Matrix4().makeBasis(F.right, F.up, F.tan), p: F.pos.clone(), w: track.wAt(((s % L) + L) % L) }; };
@@ -509,7 +532,7 @@ export function buildTharsis(def, { world, own, srcMat }) {
   for (const [k, list] of Object.entries(standParts)) {
     if (!list.length) continue;
     const mg = mergeGeometries(norm(list), false); list.forEach((gg) => gg.dispose());
-    const mesh = new THREE.Mesh(mg, SM[k]); mesh.castShadow = k === 'roof' || k === 'stand' || k === 'seats'; mesh.receiveShadow = true; world.add(mesh);
+    const mesh = new THREE.Mesh(mg, SM[k]); mesh.castShadow = k === 'roof' || k === 'stand' || k === 'seats'; mesh.receiveShadow = k !== 'glass'; if (k === 'glass') mesh.renderOrder = 3; world.add(mesh);
   }
   const personGeo = new THREE.PlaneGeometry(0.72, 1.25); personGeo.translate(0, 0.1, 0); own.push(personGeo);
   const placeCrowd = (list, parent) => {
@@ -532,7 +555,8 @@ export function buildTharsis(def, { world, own, srcMat }) {
   // ── Plataformas flotantes de espectadores (platillos con barandilla luminosa y público) ──
   const platMat = new THREE.MeshStandardMaterial({ color: 0xd8cfc2, roughness: 0.35, metalness: 0.35 });
   const platDark = new THREE.MeshStandardMaterial({ color: 0x1d1a1b, roughness: 0.5, metalness: 0.5 });
-  own.push(platMat, platDark);
+  const domeMat = glassMaterial([24, 5], [0.035, 0.03]);   // meridianos y paralelos
+  own.push(platMat, platDark, domeMat);
   const platforms = [];
   const platAt = [[0.3, 1], [corner.loopLow + 0.012, -1], [0.43, 1], [corner.top + 0.045, 1], [0.6, -1], [0.72, 1], [corner.karts + 0.05, -1], [0.93, -1]];
   for (const [f, sgn] of platAt) {
@@ -546,6 +570,8 @@ export function buildTharsis(def, { world, own, srcMat }) {
     const prof = [[0, -4.6], [R * 0.35, -4.2], [R * 0.85, -1.6], [R, -0.2], [R * 1.04, 0.3], [R, 0.6], [R * 0.97, 0.4], [0, 0.4]].map(([a, b]) => new THREE.Vector2(a, b));
     const hull = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), platMat); hull.castShadow = true; hull.receiveShadow = true; grp.add(hull);
     const rail = new THREE.Mesh(new THREE.TorusGeometry(R * 0.985, 0.12, 6, 64), SM.glow); rail.rotation.x = Math.PI / 2; rail.position.y = 1.4; grp.add(rail);
+    const domeG = new THREE.SphereGeometry(R * 1.0, 48, 12, 0, Math.PI * 2, 0, Math.PI / 2); domeG.scale(1, 0.42, 1); own.push(domeG);
+    const dome = new THREE.Mesh(domeG, domeMat); dome.position.y = 0.45; dome.renderOrder = 3; grp.add(dome);   // cúpula acristalada sobre el público
     const belly = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.22, R * 0.3, 1.6, 24), platDark); belly.position.y = -5; grp.add(belly);
     const lamp = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.16, R * 0.16, 0.2, 24), SM.teal); lamp.position.y = -5.85; grp.add(lamp);
     const toTrack = F.pos.clone().sub(c).setY(0).normalize();
@@ -563,6 +589,7 @@ export function buildTharsis(def, { world, own, srcMat }) {
 
   // ── Nave-palco suspendida sobre la recta de meta ──
   const liner = new THREE.Group();
+  const linerGlass = glassMaterial([14, 3], [0.03, 0.04]); own.push(linerGlass);
   {
     track.sample(fAt(0.04), F);
     const a = F.pos.clone(); track.sample(fAt(corner.straightEnd - 0.04), F); const b = F.pos.clone();
@@ -583,6 +610,7 @@ export function buildTharsis(def, { world, own, srcMat }) {
     const tRail = new THREE.Mesh(new THREE.BoxGeometry(36.4, 0.25, 92.4), SM.glow); tRail.position.set(0, -13.0, 10); liner.add(tRail);
     const pc = []; for (let k = 0; k < 520; k++) pc.push([new THREE.Vector3((rnd() - 0.5) * 33, -13.4, -34 + rnd() * 88), new THREE.Vector3(side, 0, 0), CROWD_COLS[Math.floor(rnd() * CROWD_COLS.length)]]);
     placeCrowd(pc, liner);
+    const encl = new THREE.Mesh(new THREE.BoxGeometry(36.6, 5.6, 92.6), linerGlass); encl.position.set(0, -11.15, 10); encl.renderOrder = 3; liner.add(encl);   // terraza cerrada
     world.add(liner);
   }
 
