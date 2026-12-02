@@ -384,14 +384,16 @@ export function buildMars(def, { world, own, srcMat }) {
   // ── Viento: velos de polvo y remolinos ──
   const dust = new MarsDust(world, track, ground, nOut);
 
-  // Intro: sube desde el abismo de la caldera, asoma al borde y vuela sobre el trazado
+  // Intro (dic. 2026): empieza muy alto, en la atmósfera sobre la caldera — se lee la montaña más alta del sistema solar,
+  // el cráter entero y el flanco cayendo hacia el horizonte — y desciende en espiral hasta asomar al borde de la pista.
+  // (Antes subía desde el abismo de la caldera y parecía salir de un cráter.)
   const nIn = nOut.clone().negate();
   const introKeys = (at) => [
-    // (mira hacia el borde y el cielo: antes los primeros segundos eran una pared parda sin referencia)
-    [0.0, kMid.clone().addScaledVector(nOut, 2900).setY(-1650), kMid.clone().setY(900), 48],
-    [4.2, kMid.clone().addScaledVector(nOut, 1500).setY(-520), kMid.clone().setY(420), 52],
-    [7.4, kMid.clone().addScaledVector(nOut, 260).setY(340), kMid.clone().addScaledVector(kDir, -700).setY(40), 58],
-    [9.5, centroid.clone().add(new THREE.Vector3(0, 720, 0)).addScaledVector(nIn, 600), S[0].clone().setY(y[0]), 60],
+    [0.0, C.clone().addScaledVector(nOut, 20000).addScaledVector(kDir, -6000).setY(14000), C.clone().addScaledVector(nIn, 6000).setY(1800), 46],
+    [3.8, C.clone().addScaledVector(nOut, 7000).addScaledVector(kDir, -3000).setY(7000), kMid.clone().setY(-300), 50],
+    [7.0, C.clone().addScaledVector(nIn, 4000).addScaledVector(kDir, -1500).setY(2400), kMid.clone().addScaledVector(kDir, 400).setY(0), 55],
+    [9.4, kMid.clone().addScaledVector(nOut, 260).setY(340), kMid.clone().addScaledVector(kDir, -700).setY(40), 58],
+    [11.4, centroid.clone().add(new THREE.Vector3(0, 720, 0)).addScaledVector(nIn, 600), S[0].clone().setY(y[0]), 60],
   ];
 
   console.info(`[SRS] OLYMPUS-3: ${track.length.toFixed(0)} m · cota ${Math.min(...y).toFixed(0)}…${Math.max(...y).toFixed(0)} m · túnel ${tunnel ? tunnel.len.toFixed(0) + ' m' : 'no'} · saltos ${track.gaps.length} · ${(performance.now() - T0).toFixed(0)} ms`);

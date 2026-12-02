@@ -1536,6 +1536,7 @@ function startIntro() {
   audio.music(true, G.circuit?.music || 'perimeter');   // la intro del tema abre cada fase (Marte: Obsidian Pursuit)
   audio.setEngines(true);
   resetRace();
+  G.fogBase = scene.fog.density;
   G.state = 'intro';
   document.body.classList.add('cine');
   G.hud.show(false);
@@ -1545,6 +1546,7 @@ function startIntro() {
 }
 
 function endIntro() {
+  if (G.fogBase != null) { scene.fog.density = G.fogBase; G.fogBase = null; }
   document.body.classList.remove('cine');
   G.hud.card('', '');
   G.state = 'countdown';
@@ -1567,6 +1569,8 @@ function introCards() {
 
 function updateIntro(dt) {
   const t = G.intro.update(dt);
+  // intro desde muy alto (OLYMPUS): la bruma es de las capas bajas; arriba el aire marciano es fino y se ve lejos
+  if (G.circuit?.introHigh && G.fogBase != null) scene.fog.density = G.fogBase / (1 + Math.max(0, camera.position.y - 300) / G.circuit.introHigh);
   let shown = false;
   for (const [a, b, small, big] of introCards()) {
     if (t >= a && t < b) {

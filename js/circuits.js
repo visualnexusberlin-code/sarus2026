@@ -122,6 +122,7 @@ CIRCUITS.push({
   far: 300000,
   rockets: false,
   sunFrom: 'mars',
+  introHigh: 1200,                 // la intro arranca a 14 km: la niebla se aclara con la altura de la cámara (main.js)
   // Bruma industrial saturada de luz (referencias de Dear, dic. 2026): horizonte dorado, cielo alto pálido,
   // sol que quema la bruma y siluetas de torres a contraluz (skyline.js)
   atmosphere: {
