@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 //  SARUS · TRAINING / PILOT TEST
-//  Tramo guiado en ARCADIA con PRIME-EX: seis pasos que esperan a que el piloto haga cada cosa,
+//  Tramo guiado en ARCADIA con PRIME-X: seis pasos que esperan a que el piloto haga cada cosa,
 //  con un instante de cámara lenta al presentar cada esfera. Obligatorio solo en el primer inicio.
 // ─────────────────────────────────────────────────────────────
 import { L } from './i18n.js';

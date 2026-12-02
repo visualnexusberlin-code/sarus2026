@@ -17,7 +17,7 @@ export const FLEET = [
   { num: '04', node: 'LUDOX_4', hull: 5, flame: [1.0, 0.45, 0.08], name: 'CALIBUR', logo: 'LUDOX', tag: L('Tanque. Apenas se inmuta con los golpes y sus aerofrenos clavan la nave.', 'A tank. Barely flinches at hits, and its air brakes pin the ship down.'),
     V: 4, A: 3, M: 5,
     style: { response: 5.5, grip: 7.2, gripAB: 11, ab: 1.3, mass: 1.45, lean: 0.2, bob: 0.025, bobHz: 1.3, drift: 0.12, pitch: 0.4 } },
-  { num: '05', node: 'PRIMEX_5', hull: 4, flame: [1.0, 0.16, 0.05], name: 'PRIME-EX', tag: L('La referencia. Neutra, predecible y rápida en manos finas.', 'The benchmark. Neutral, predictable and quick in skilled hands.'),
+  { num: '05', node: 'PRIMEX_5', hull: 4, flame: [1.0, 0.16, 0.05], name: 'PRIME-X', tag: L('La referencia. Neutra, predecible y rápida en manos finas.', 'The benchmark. Neutral, predictable and quick in skilled hands.'),
     V: 4, A: 4, M: 4,
     style: { response: 7.5, grip: 5.2, gripAB: 7.5, ab: 0.95, mass: 1.0, lean: 0.42, bob: 0.06, bobHz: 2.4, drift: 0.3, pitch: 1.0 } },
   { num: '06', node: 'WOLFEN_6', hull: 3, flame: [0.55, 1.0, 0.12], name: 'WOLFEN', tag: L('Salvaje. Derrapa de lado en cada curva y su boost es brutal.', 'Wild. Slides sideways through every corner, and its boost is brutal.'),
@@ -47,7 +47,7 @@ export const FLEET = [
   { num: '14', node: 'RAMA_14', hull: 4, flame: [0.55, 0.92, 1.0], name: 'RAMA', tag: L('Escultura de nácar. La más fina en el aire: punta altísima y trazada limpia, pero castiga cada golpe.', 'Nacre sculpture. The finest in the air: very high top speed and clean lines, but every hit hurts.'),
     V: 5, A: 3, M: 4,
     style: { response: 9, grip: 6.8, gripAB: 8.8, ab: 1.0, mass: 0.95, lean: 0.36, bob: 0.04, bobHz: 2.2, drift: 0.2, pitch: 0.8, wallLoss: 1.15 } },
-  { num: '15', node: 'UBIK_15', hull: 5, flame: [1.0, 0.14, 0.1], name: 'UBIK', tag: L('Obsidiana silenciosa. Cuatro motores, equilibrio total y un blindaje que aguanta como ninguno.', 'Silent obsidian. Four engines, total balance and armor that holds like no other.'),
+  { num: '15', node: 'UBIK_15', hull: 5, flame: [1.0, 0.14, 0.1], name: 'CENTAURO', tag: L('Obsidiana silenciosa. Cuatro motores, equilibrio total y un blindaje que aguanta como ninguno.', 'Silent obsidian. Four engines, total balance and armor that holds like no other.'),
     V: 4, A: 4, M: 4,
     style: { response: 7.6, grip: 6.4, gripAB: 8.4, ab: 1.0, mass: 1.18, lean: 0.3, bob: 0.04, bobHz: 1.8, drift: 0.2, pitch: 0.7 } },
   { num: '16', node: 'ALTAIR_16', hull: 3, flame: [1.0, 0.8, 0.38], name: 'ALTAIR', tag: L('El águila. Pico de rapaz, alas en flecha y dos góndolas con franja roja; cabina en gota sobre el lomo: velocísima en recta y fina en curva rápida, pero frágil.', 'The eagle. A raptor beak, swept wings and two red-banded nacelles, with a teardrop canopy on the spine: blazing on straights and sharp in fast corners, but fragile.'),
@@ -87,7 +87,7 @@ for (const d of FLEET) Object.assign(d, SHIP_LORE[d.node] || {});
 
 // hull: impactos de cohete que aguanta (las más rápidas, menos: 3 · 4 · 5)
 // flame: color de la propulsión (los colores de cada escudería)
-export const DEFAULT_SHIP = 4; // PRIME-EX
+export const DEFAULT_SHIP = 4; // PRIME-X
 
 // Rasgos para el hangar (1–5): velocidad, aceleración, manejo y blindaje (los que cambian la conducción)
 export function traits(d) {
@@ -99,7 +99,7 @@ export function statsFor(d) {
   const m = s.mass ?? 1;
   const cl = (v, a, b) => Math.min(b, Math.max(a, v));
   // Físicas v2 (nov. 2026): V, A y M separan más las naves y la MASA pasa a mandar en todo lo que es inercia.
-  // PRIME-EX (4·4·4, masa 1) es la referencia y queda igual que antes; las demás se alejan de ella.
+  // PRIME-X (4·4·4, masa 1) es la referencia y queda igual que antes; las demás se alejan de ella.
   const vmax = (131 + d.V * 5.2) * 1.12;  // 164 – 176 m/s (590 – 633 km/h); antes 166 – 174
   return {
     vmax,

@@ -19,7 +19,7 @@ const CORNERS = [[1, 'first', 'FIRST TURN'], [2, 't2', 'FIRST TURN'], [3, 's3', 
 const RIM = [[-1800, 1150], [-700, 780], [-150, 690], [-10, 656], [60, 640], [200, 612], [350, 591], [470, 575], [560, 560], [605, 522], [628, 462], [640, 402], [648, 352], [662, 300], [705, 262], [780, 228], [855, 202], [880, 130], [886, 40], [876, -60], [910, -500], [1150, -2600]];
 const K = 2.5;
 const FLOOR = -4200;                 // fondo del corte
-const FAR = 900;                     // meseta del otro lado
+const FAR = -350;                    // meseta del otro lado, por debajo de la pista (antes +900, un muro que tapaba Urano): desde el camino solo se ve el vacío
 const URA_DIR = new THREE.Vector3(-0.6 * MX, 0, 0.8).normalize();
 const URA_D = 190000, URA_R = 70000, URA_EL = Math.tan(13 * Math.PI / 180);
 // Sol detrás y a la izquierda de Urano (visto desde la pista): Urano en creciente ancho y el terreno a contraluz, con filos brillantes
@@ -145,9 +145,11 @@ function rockMaterial(tex) {
           vec3 tang = normalize(vec3(-hn.y, 0.0, hn.x));
           // derivadas fuera de las ramas (las lecturas con mipmap dentro usan textureGrad)
           vec2 dPx = dFdx(p.xz), dPy = dFdy(p.xz);
-          float a = dot(p.xz, vec2(-hn.y, hn.x));
-          vec2 wuv = vec2((a + p.y * 0.3) / 520.0, p.y / 2100.0);
-          vec2 dWx = dFdx(wuv), dWy = dFdy(wuv);
+          // paredes en triplanar (x-y y z-y): la coordenada «a lo largo» ya no depende de la normal, que en las paredes
+          // rugosas cambia de golpe y arremolinaba la textura en vetas (la pared lejana de Verona Rupes parecía mármol)
+          vec2 wuvA = vec2(p.x / 520.0, p.y / 2100.0), wuvB = vec2(p.z / 520.0 + 0.37, p.y / 2100.0 + 0.21);
+          vec2 dAx = dFdx(wuvA), dAy = dFdy(wuvA), dBx = dFdx(wuvB), dBy = dFdy(wuvB);
+          vec2 tw = pow(abs(n.zx) + 1e-3, vec2(4.0)); tw /= tw.x + tw.y;
           if (rSteep < 0.99) {
           vec2 uv = p.xz / ${TILE.toFixed(1)};
           float e = 1.2 / ${TILE.toFixed(1)};
@@ -164,10 +166,11 @@ function rockMaterial(tex) {
           }
           if (rSteep > 0.01) {
           // paredes: patrón horneado (canal A) en coordenadas de pared (a lo largo, altura)
-          float W = textureGrad(uRock, wuv, dWx, dWy).a, Wd = textureGrad(uRock, wuv + vec2(1.6 / 520.0, 0.0), dWx, dWy).a;
+          #define WT(UV, S, O, C) (tw.x * textureGrad(uRock, wuvA * S + O + UV, dAx * S, dAy * S).C + tw.y * textureGrad(uRock, wuvB * S + O + UV, dBx * S, dBy * S).C)
+          float W = WT(vec2(0.0), 1.0, 0.0, a), Wd = WT(vec2(1.6 / 520.0, 0.0), 1.0, 0.0, a);
           float nearW = 1.0 - smoothstep(60.0, 400.0, camD);
-          float W2 = nearW > 0.0 ? textureGrad(uRock, wuv * 5.3 + 0.37, dWx * 5.3, dWy * 5.3).a : 0.5;
-          float Wg = textureGrad(uRock, wuv * 0.37 + 0.11, dWx * 0.37, dWy * 0.37).g;
+          float W2 = nearW > 0.0 ? WT(vec2(0.0), 5.3, 0.37, a) : 0.5;
+          float Wg = WT(vec2(0.0), 0.37, 0.11, g);
           face = mix(vec3(0.13, 0.16, 0.18), vec3(0.62, 0.76, 0.82), smoothstep(0.25, 0.85, W)) * (0.85 + 0.3 * (W2 - 0.5) * nearW) * (0.8 + 0.35 * Wg);
           float frost = smoothstep(0.62, 0.78, W * 0.6 + Wg * 0.5) * (0.35 + 0.65 * smoothstep(-1200.0, 0.0, p.y));
           face = mix(face, vec3(0.82, 0.92, 0.96), frost * 0.55);
@@ -184,7 +187,7 @@ function rockMaterial(tex) {
           float lit = max(dot(rNw, uSunR), 0.0);
           totalEmissiveRadiance += vec3(0.42, 0.72, 0.82) * fr * lit * 0.55 * diffuseColor.rgb * 2.0; }`);
   };
-  m.customProgramCacheKey = () => 'mirRock6';
+  m.customProgramCacheKey = () => 'mirRock7';
   return m;
 }
 
@@ -349,7 +352,12 @@ export function buildMiranda(def, { world, own, renderer }) {
   let rcx = 0, rcz = 0, rn = 0; for (const [x, z] of rim) if (Math.hypot(x - centroid.x, z - centroid.z) < 3500) { rcx += x; rcz += z; rn++; }
   rcx /= rn; rcz /= rn;
   const outDir = new THREE.Vector2(rcx - centroid.x, rcz - centroid.z).normalize();
-  const CF = { x: rcx + outDir.x * 4600, z: rcz + outDir.y * 4600 }, RF = 7600;
+  // círculo del vacío: debe contener todo el borde cercano a la pista con 2,5 km de margen. Antes (centro a 4,6 km, radio
+  // fijo de 7,6 km) los extremos del borde junto a la recta de salida quedaban fuera, y allí el terreno del vacío saltaba
+  // a la meseta del otro lado: un muro de 900 m pegado al arcén que tapaba Urano
+  const CF = { x: rcx + outDir.x * 9000, z: rcz + outDir.y * 9000 };
+  let RF = 7600;
+  for (const [x, z] of rim) { let dm = Infinity; for (let i = 0; i < N; i += 4) dm = Math.min(dm, Math.hypot(S[i].x - x, S[i].z - z)); if (dm < 3000) RF = Math.max(RF, Math.hypot(x - CF.x, z - CF.z) + 2500); }
 
   // ── Terreno natural: ondulación, surcos geométricos, cráteres, garganta alzada alrededor de las eses ──
   const craters = [];
@@ -430,6 +438,8 @@ export function buildMiranda(def, { world, own, renderer }) {
   const plateauY = (x, z) => graded(x, z, natural(x, z) + gorgeFn(x, z));
 
   // ── Altura final con el corte: se pegan al borde los vértices de la celda vecina (pared vertical) ──
+  const TN = []; for (let i = 0; i < N; i += 3) TN.push(S[i]);
+  const trackNear = (x, z) => { let d = Infinity; for (const p of TN) d = Math.min(d, (p.x - x) ** 2 + (p.z - z) ** 2); return Math.sqrt(d); };
   const heightAt = (x, z, cell) => {
     const rq = rimQ(x, z), dF = Math.hypot(x - CF.x, z - CF.z);
     if (rq.sd <= 0) {
@@ -442,6 +452,9 @@ export function buildMiranda(def, { world, own, renderer }) {
       if (dF > RF - cell) { const k = RF / dF; return [CF.x + (x - CF.x) * k, FLOOR, CF.z + (z - CF.z) * k]; }
       return [x, FLOOR + 120 * (fbm(x / 1500, z / 1500, 3) - 0.5) + 300 * sstep(RF * 0.75, RF, dF), z];
     }
+    // fuera del círculo pero a menos de 2,5 km de la pista (más allá de los extremos del borde): sigue siendo vacío.
+    // Antes aquí empezaba la meseta del otro lado y levantaba un muro pegado a la recta de salida
+    if (trackNear(x, z) < 2500) return [x, FLOOR + 120 * (fbm(x / 1500, z / 1500, 3) - 0.5), z];
     if (dF < RF + cell) { const k = RF / dF; return [CF.x + (x - CF.x) * k, FAR, CF.z + (z - CF.z) * k]; }
     if (rq.sd < cell) return [rq.x, FAR, rq.z];
     return [x, FAR + 80 * (fbm(x / 2500, z / 2500, 3) - 0.5), z];
@@ -546,7 +559,7 @@ export function buildMiranda(def, { world, own, renderer }) {
     const line = [];
     for (let a = 0; a < Math.PI * 2; a += 50 / RF) {
       const x = CF.x + Math.cos(a) * RF, z = CF.z + Math.sin(a) * RF;
-      if (rimQ(x, z).sd < 60) continue;
+      if (rimQ(x, z).sd < 60 || trackNear(x, z) < 2500) continue;
       line.push([x, z, -Math.cos(a), -Math.sin(a), FAR]);
     }
     const disp = (c, t) => 4 + 70 * Math.pow(fbm(c / 7, t * 5, 3), 1.5) * (1 + 2 * t) + 40 * Math.pow(1 - Math.abs(2 * fbm(c / 2.5, t * 2, 2) - 1), 3) + 1500 * Math.pow(Math.max(0, (t - 0.7) / 0.3), 1.8);

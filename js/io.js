@@ -567,21 +567,38 @@ function buildCaldera(world, own, track, branches, S) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying float vLY; varying vec3 vWP; varying vec3 vWN;
       float ih(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float in2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ih(i), ih(i + vec2(1, 0)), f.x), mix(ih(i + vec2(0, 1)), ih(i + vec2(1, 1)), f.x), f.y); }`)
+      float in2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ih(i), ih(i + vec2(1, 0)), f.x), mix(ih(i + vec2(0, 1)), ih(i + vec2(1, 1)), f.x), f.y); }
+      float ifb(vec2 p){ float a = 0.0, w = 0.5; for (int i = 0; i < 5; i++) { a += in2(p) * w; p = mat2(0.8, 0.6, -0.6, 0.8) * p * 2.03 + vec2(1.7, 9.2); w *= 0.5; } return a; }`)
       // paredes: estratos de basalto (bandas horizontales irregulares), columnas verticales y vetas de azufre
       .replace('#include <color_fragment>', `#include <color_fragment>
+        // suelo por píxel (antes, color por vértice cada ~40 m: manchas grandes, lisas y repetidas)
+        {
+          vec2 q = vWP.xz; float fl = normalize(vWN).y;
+          vec2 wq = q + 180.0 * vec2(ifb(q * 0.0025 + 3.1), ifb(q * 0.0025 - 7.4));          // deformación: sin manchas redondas
+          float n = ifb(wq * 0.012), n2 = ifb(wq * 0.05 + 3.0), nf = ifb(q * 0.35), nm = ifb(q * 0.06 + 11.0);
+          vec3 c = vec3(0.075, 0.06, 0.05) + vec3(0.04, 0.03, 0.02) * n2;
+          float sulf = smoothstep(0.6, 0.88, fl) * smoothstep(0.55, 0.8, n + (nm - 0.5) * 0.25) * 0.85;
+          c = mix(c, vec3(0.66, 0.5, 0.1) * (0.8 + 0.35 * nm), sulf);
+          float ochre = smoothstep(0.5, 0.8, fl) * smoothstep(0.6, 0.76, n2) * (1.0 - sulf); c += ochre * vec3(0.3, 0.15, 0.0);
+          float frost = smoothstep(0.7, 0.95, fl) * smoothstep(0.76, 0.86, ifb(q * 0.02 + vec2(-9.0, 4.0))); c = mix(c, vec3(0.82, 0.86, 0.78), frost);
+          // grano cercano: polvo, guijarros y grietas finas
+          float crack = smoothstep(0.035, 0.0, abs(in2(q * 0.11 + nf * 1.5) - 0.5)) * 0.35;
+          c *= (0.78 + 0.44 * nf) * (1.0 - crack);
+          diffuseColor.rgb = c;
+        }
         float steep = 1.0 - smoothstep(0.45, 0.8, normalize(vWN).y);
-        float along = vWP.x * 0.7 + vWP.z * 0.7;
-        float band = in2(vec2(along * 0.004, vLY * 0.09 + in2(vec2(along * 0.01, vLY * 0.02)) * 2.0));
-        float cols = in2(vec2(along * 0.18, vLY * 0.004));
-        float vein = smoothstep(0.8, 0.9, in2(vec2(along * 0.03, vLY * 0.25)));
+        vec3 wn = normalize(vWN); float wz = smoothstep(0.35, 0.65, abs(wn.x) / (abs(wn.x) + abs(wn.z) + 1e-4));
+        float along = mix(vWP.x, vWP.z, wz);   // proyección según hacia dónde mira la pared: sin manchas estiradas
+        float band = ifb(vec2(along * 0.004, vLY * 0.09 + in2(vec2(along * 0.01, vLY * 0.02)) * 2.0));
+        float cols = in2(vec2(along * 0.18, vLY * 0.004)) * (0.7 + 0.6 * in2(vec2(along * 0.9, vLY * 0.05)));
+        float vein = smoothstep(0.035, 0.0, abs(ifb(vec2(along * 0.012, vLY * 0.05)) - 0.5)) * smoothstep(0.55, 0.75, in2(vec2(along * 0.004, vLY * 0.01)));   // vetas finas de azufre, no manchas
         vec3 wall = vec3(0.12, 0.09, 0.075) * (0.45 + 1.1 * band) * (0.75 + 0.5 * cols);
-        wall = mix(wall, vec3(0.55, 0.42, 0.08), vein * 0.8);
+        wall = mix(wall, vec3(0.55, 0.42, 0.08), vein * 0.7);
         diffuseColor.rgb = mix(diffuseColor.rgb, wall, steep);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * 1.3 * pow(1.0 - smoothstep(${LAVA_Y.toFixed(1)}, ${(LAVA_Y + 70).toFixed(1)}, vLY), 2.0);`);
   };
-  mat.customProgramCacheKey = () => 'ioCaldera';
+  mat.customProgramCacheKey = () => 'ioCaldera2';
   own.push(geo, mat);
   const ground = new THREE.Mesh(geo, mat); ground.receiveShadow = true; world.add(ground);
   {

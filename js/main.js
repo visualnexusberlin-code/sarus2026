@@ -1360,7 +1360,7 @@ $('mapAll').addEventListener('click', () => { audio.beep(false); $('mapCard').hi
   });
 }
 
-// ── Training: tramo guiado en ARCADIA con PRIME-EX ──
+// ── Training: tramo guiado en ARCADIA con PRIME-X ──
 const trainEl = { box: $('train'), num: $('trNum'), title: $('trTitle'), text: $('trText'), hint: $('trHint') };
 function startTraining(then) {
   if (G.training) stopTraining();

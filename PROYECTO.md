@@ -236,6 +236,15 @@ Diseño, decisiones y estado en `IO-LOKI.md`. Lo nuevo del motor son los **ramal
 **THARSIS · recintos acristalados.** El público queda tras cristal: fachada del pretil al alero en las tribunas (`glassMaterial`, montantes cada 6 m), cúpulas en las plataformas flotantes y galería cerrada en la terraza de la nave-palco. Vidrio reflectante tintado con perfilería dibujada por UV.
 **CALORIS · relieve en todas las naves.** El relieve de placas vale ya para toda muestra `hall`/`tunnel`, profundidad 0–2,1 m (pedido: el doble), en la banda de 40 m bajo el tablero a 90 m sobre él (ligera: 48 m); ≈60.000 triángulos.
 
+**Ronda del 2 de diciembre (tarde).**
+- **UBIK → CENTAURO** (CENTAURO INDUSTRIES; los centauros, cuerpos helados entre Júpiter y Neptuno). `tools/renombra.mjs` repinta solo el recuadro de la nave en el atlas de placas y quita el «UBIK» modelado («UBIK | Silver stencils»). Nodo interno sigue `UBIK_15`. Pendiente: la lámina del piloto lleva «UBIK» en el traje y el logo es una U.
+- **PRIME-EX → PRIME-X** (textos, placa con `tools/renombra.mjs`, nodo `PRIMEX_5`).
+- **MIRANDA:** junto a la recta de salida el terreno del vacío saltaba a la meseta del otro lado (cota +900) y levantaba un muro con vetas que tapaba Urano. Ahora: a menos de 2,5 km de la pista el vacío sigue siendo vacío, la pared lejana no se tiende ahí, el círculo del vacío se calcula para contener el borde cercano y la meseta lejana queda a −350 m (bajo la pista). Paredes de roca en triplanar (sin remolinos).
+- **ÍO:** suelo por píxel (antes, color por vértice cada ~40 m: manchas grandes repetidas) y vetas finas de azufre en las paredes, con proyección según la orientación del muro.
+- **Cristales de cabina:** tabla `GLASS` en `ship.js` (oscuridad, tinte, opacidad, rugosidad, metal) por nave; los cristales ya no entran en la paleta de la versión ligera (salían opacos y claros).
+- **NEXUS:** junta negra continua alrededor de la cúpula (`tools/nexus_gasket.mjs`, contorno buscado con rayos).
+- **WOLFEN:** espolón rompehielos facetado en el morro (`tools/wolfen_ram.mjs`): funda ceñida al casco por rayos, nervios, espina y quilla en cuchilla, punta +0,38 m; acero con arañazos y golpes (+ desgaste de WOLFEN). Largo total 6,46 m.
+
 **Comprobación de reconstrucción (2 de diciembre).** Los 16 circuitos construidos dos veces en la misma sesión, en orden inverso, dan el mismo trazado (puntos, longitud, centroide). El desplazamiento que vio Dear en MIRANDA no sale de reconstruir el circuito; queda abierto.
 
 ## Físicas v2 y cohete de doble impacto (16 de noviembre de 2026)

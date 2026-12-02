@@ -12,7 +12,7 @@ const _v = new THREE.Vector3();
 const ION_RE = /_Ion|Reactor red/i;
 const QT = 0.5;
 // Desgaste de carrera en el shader (espacio del modelo): mugre, regueros hacia atrás, desconchones, arañazos y hollín trasero.
-const WEAR = { UBIK: 0.3, RAMA: 0.25, VEGA: 0.4, LUDOX: 0.85, CALIBUR: 0.85, PHANTOM: 0.2, ANTARES: 0.15, 'PRIME-EX': 0.8, WOLFEN: 0.6, ADAX: 0.8, X3LEE: 0.45, NEXUS: 0.3, ILION: 0.35, MANTA: 0.35, 'HUE-MING': 0.3 };
+const WEAR = { CENTAURO: 0.3, RAMA: 0.25, VEGA: 0.4, LUDOX: 0.85, CALIBUR: 0.85, PHANTOM: 0.2, ANTARES: 0.15, 'PRIME-X': 0.8, WOLFEN: 0.6, ADAX: 0.8, X3LEE: 0.45, NEXUS: 0.3, ILION: 0.35, MANTA: 0.35, 'HUE-MING': 0.3 };
 // Pulido: normales suavizadas por ángulo (quita el aspecto abollado de mallas generadas)
 const POLISH = {};
 // cabinas en gota (cristal propio, no recortado del casco): transparencia normal con esta opacidad
@@ -98,6 +98,7 @@ function palettable(mat) {
   if (NOPAL || !mat || !mat.isMeshStandardMaterial) return false;
   if (ION_RE.test(mat.name) || /_Hover/.test(mat.name) || CANOPY_ALPHA[mat.name]) return false;
   if (mat.userData.canopyCut || mat.userData.canopyGlass) return false;
+  if (mat.transmission > 0 || /canopy|cockpit|glass/i.test(mat.name)) return false;   // cristales de cabina: nunca a la paleta (en ligera salían opacos y claros)
   if (mat.transparent || mat.opacity < 1 || mat.alphaTest > 0 || mat.vertexColors) return false;
   for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'bumpMap', 'alphaMap', 'lightMap', 'displacementMap']) if (mat[k]) return false;
   if (mat.isMeshPhysicalMaterial && !LITE && (mat.clearcoat > 0 || mat.transmission > 0 || mat.sheen > 0 || mat.iridescence > 0)) return false;   // completa: conserva el barniz
@@ -133,11 +134,31 @@ function paintGeo(g, mat) {
   return g;
 }
 
-function toStandard(src) {
+// Cristal de cabina por nave (dic. 2026): sin transmisión, las cabinas salían casi blancas (color claro al 82 % de
+// opacidad + barniz) y se veían anticuadas. Ahora cada escudería tiene su grado de oscuridad, su tinte y su acabado:
+// k (cuánto se conserva del color original: menor = más oscuro), op (opacidad), r (rugosidad: 0,04 espejo, 0,3 satinado),
+// m (metalizado: reflejo de espejo), tint (tinte RGB). El piloto se intuye detrás de los reflejos, como en las láminas.
+const GLASS = {
+  CENTAURO: { k: 0.05, op: 0.92, r: 0.04, tint: [0.75, 0.95, 1.0] },    // obsidiana: negro petróleo, pulido
+  NEXUS: { k: 0.1, op: 0.86, r: 0.04, tint: [0.7, 0.85, 1.2] },          // azul profundo, brillante
+  WOLFEN: { k: 0.06, op: 0.94, r: 0.32 },                                // casi negro, satinado: agresivo
+  RAMA: { k: 0.1, op: 0.9, r: 0.05, m: 0.5, tint: [1.2, 0.95, 0.68] },   // bronce oscuro espejado
+  VEGA: { k: 0.1, op: 0.9, r: 0.22 },                                    // grafito satinado
+  ILION: { k: 0.1, op: 0.86, r: 0.07, tint: [1.25, 0.9, 0.6] },          // ámbar de forja
+  'PRIME-X': { k: 0.08, op: 0.86, r: 0.05 },                             // ahumado neutro, la referencia
+};
+function smokeGlass(m, ship) {
+  const g = GLASS[ship] || { k: 0.14, op: 0.82, r: 0.05 };
+  m.color.multiplyScalar(g.k); if (g.tint) m.color.multiply(new THREE.Color(...g.tint));
+  m.transparent = true; m.opacity = g.op; m.depthWrite = true; m.roughness = g.r; if (g.m) m.metalness = g.m;
+  return m;
+}
+
+function toStandard(src, ship) {
   const m = new THREE.MeshStandardMaterial();
   THREE.MeshStandardMaterial.prototype.copy.call(m, src);
   m.name = src.name; m.userData = { ...src.userData };
-  if (src.transmission > 0) { m.transparent = true; m.opacity = Math.min(m.opacity, 0.82); m.depthWrite = true; }
+  if (src.transmission > 0 && !src.userData.canopyGlass) smokeGlass(m, ship);
   return m;
 }
 
@@ -227,13 +248,13 @@ export class Ship {
     }
     for (let [mat, geos] of groups) {
       let geo = mergeGeometries(geos, false);
-      if (LITE && mat.isMeshPhysicalMaterial) mat = toStandard(mat);   // móvil: sin transmisión/clearcoat (la transmisión obliga a dibujar la escena dos veces)
+      if (LITE && mat.isMeshPhysicalMaterial) mat = toStandard(mat, this.name);   // móvil: sin transmisión/clearcoat (la transmisión obliga a dibujar la escena dos veces)
       else if (mat.isMeshPhysicalMaterial && mat.transmission > 0) {
         // completa: tampoco transmisión. Con una sola cabina transmisiva en pantalla three.js vuelve a dibujar TODA la escena
         // opaca en una textura aparte en cada fotograma: era el doble de coste (y los tirones) cada vez que una de las 12
         // naves con cabina de cristal transmisivo iba cerca, también la del jugador. Cristal ahumado con barniz y reflejos.
         mat = mat.clone(); mat.transmission = 0;
-        if (!mat.userData.canopyGlass) { mat.transparent = true; mat.opacity = Math.min(mat.opacity, 0.82); mat.depthWrite = true; }   // las de máscara siguen opacas (cristal ahumado)
+        if (!mat.userData.canopyGlass) smokeGlass(mat, this.name);   // las de máscara siguen opacas (cristal ahumado)
         mat.clearcoat = Math.max(mat.clearcoat, 1); mat.clearcoatRoughness = Math.min(mat.clearcoatRoughness ?? 0.05, 0.05);
       }
       if (POLISH[this.name] && /Meshy/.test(mat.name)) { geo = toCreasedNormals(geo, POLISH[this.name] * Math.PI / 180); geo.setIndex([...Array(geo.attributes.position.count).keys()]); }
