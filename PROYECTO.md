@@ -228,6 +228,8 @@ Diseño, decisiones y estado en `IO-LOKI.md`. Lo nuevo del motor son los **ramal
 
 **SEILATOR VANGUARD.** La escudería de Plutón pasa a llamarse SEILATOR (nombre corto) / SEILATOR VANGUARD (escudería). El identificador interno sigue siendo `SAILETOR_22` (nodo del GLB, láminas, preferencias guardadas).
 
+**SENATOR (2 de diciembre de 2026).** SEILATOR pasa a SENATOR / SENATOR VANGUARD (`fleet.js`, `lore.js`; el nodo sigue siendo `SAILETOR_22`). Librea sobria con `tools/senator.mjs`, aplicada sobre la flota ya montada (no necesita el modelo original): acentos naranja → negro satinado; el cromo oscuro pasa a grafito satinado (metal × 0,4, rugosidad ≥ 0,59, barniz 0,3); un 45 % de las celdas 3D alargadas (0,26 × 0,11 × 0,11) vuelven negro mate los paneles blancos, con bordes duros; líneas discontinuas longitudinales (|z| 0,135 y 0,3) y transversales (x −0,3 y 0,38) que invierten el color de debajo; los hombros traseros llevan una lámina nueva solo en grafito (bloques escalonados, discontinuas, dorsal 22); en el atlas de placas solo se repinta el recuadro de esta nave. `SEED=` cambia el reparto aleatorio. Pendiente: lámina del piloto (el traje dice SAILETOR) y logo (anillo naranja).
+
 ## Físicas v2 y cohete de doble impacto (16 de noviembre de 2026)
 
 **Por qué.** Las naves ya tenían estilo propio (respuesta, agarre, masa, inclinación), pero la masa solo afectaba a la flotación y a los choques, y V/A/M movían la punta, el empuje y el giro en márgenes del 4–13 %. Al volante se parecían demasiado.
