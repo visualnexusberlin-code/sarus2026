@@ -26,13 +26,14 @@ export const CIRCUITS = [
       exposure: 0.92, saturation: 0.62, redKeep: 1,
       bloom: { strength: 0.34, radius: 0.5, threshold: 0.9 },
       sky: {
-        horizon: [0.03, 0.032, 0.037], zenith: [0.003, 0.004, 0.006], below: [0.018, 0.018, 0.02], zLow: 0.0, zHigh: 0.32,
+        horizon: [0.085, 0.09, 0.1], zenith: [0.003, 0.004, 0.006], below: [0.03, 0.031, 0.034], zLow: 0.0, zHigh: 0.14,   // banda clara de polvo en suspensión sobre el horizonte (dic. 2026): lo lejano se funde en gris, no en negro
         glow: [0.55, 0.55, 0.58], glowK: 0.025, glowExp: 6, haloCol: [1.0, 0.97, 0.92], halo: 0.06, haloExp: 80,
         sun: [1.0, 0.98, 0.95], corona: 0.3, coronaExp: 2400, disc: 7.0, discExp: 140000,
       },
       stars: 1,
       clouds: null,
     },
+    skyline: { n: 40, near: 900, far: 7000, sunBias: 0.5, h: [180, 700], color: 0x6a6c70, rough: 0.9, lamp: 0xff6a1a, seed: 5 },   // complejo minero lunar a lo lejos
     light: { sun: 0xfff6ec, sunI: 3.4, hemiSky: 0x5a6e92, hemiGround: 0x1c1d22, hemiI: 0.8, env: 0.7 },   // luz de Tierra: relleno azulado que deja leer el suelo y las torres en sombra
     grade: { tint: [1.0, 1.0, 1.02], vignette: 0.46, grain: 0.04, contrast: 0.3 },
     // pintura de pista (uniforms de dressing.js)
@@ -56,15 +57,16 @@ export const CIRCUITS = [
     hoverMax: 8,                     // en las crestas se despega más
     atmosphere: {
       sunDir: new THREE.Vector3(0.52, 0.55, -0.65).normalize(),
-      baseDensity: 0.00006, heightDensity: 0.0001, heightFalloff: 0.0032, fogMax: 0.82,
+      baseDensity: 0.00011, heightDensity: 0.00016, heightFalloff: 0.0025, fogMax: 0.86,   // perspectiva aérea de costa (dic. 2026)
       exposure: 0.84, saturation: 1.06,
       bloom: { strength: 0.22, radius: 0.5, threshold: 0.97 },
       sky: {
-        horizon: [0.60, 0.74, 0.86], zenith: [0.10, 0.28, 0.64], below: [0.16, 0.34, 0.46], zLow: -0.02, zHigh: 0.5,
+        horizon: [0.72, 0.80, 0.88], zenith: [0.10, 0.28, 0.64], below: [0.16, 0.34, 0.46], zLow: -0.02, zHigh: 0.5,
         glow: [1.0, 0.86, 0.62], glowK: 0.14, sun: [1.0, 0.95, 0.84], halo: 0.16, corona: 0.42, disc: 2.2,
       },
       clouds: { scale: 1.15, cover: 0.5, opacity: 0.92, light: [1.02, 1.0, 0.97], shadow: [0.56, 0.62, 0.72] },
     },
+    skyline: { n: 40, near: 1500, far: 9000, sunBias: 0.4, h: [250, 900], color: 0x7d8a99, rough: 0.8, lamp: 0xfff2d0, seed: 3 },   // megaestructuras de la costa en la bruma
     light: { sun: 0xfff0d8, sunI: 3.3, hemiSky: 0xb8d4f5, hemiGround: 0x5d6b35, hemiI: 0.82, env: 1.0 },
     grade: { tint: [1.02, 1.0, 0.97], vignette: 0.26, grain: 0.02, contrast: 0.22 },
     paint: {
@@ -167,16 +169,17 @@ CIRCUITS.push({
   rockets: false,
   atmosphere: {
     sunDir: new THREE.Vector3(-0.62, 0.36, -0.7).normalize(),
-    baseDensity: 0.000004, heightDensity: 0.0, heightFalloff: 0.001, fogMax: 0.3,
+    baseDensity: 0.000012, heightDensity: 0.0, heightFalloff: 0.001, fogMax: 0.55,   // resplandor de la Tierra: lo lejano se aleja en azul (dic. 2026)
     exposure: 0.95, saturation: 0.9,
     bloom: { strength: 0.34, radius: 0.55, threshold: 0.86 },
     sky: {
-      horizon: [0.006, 0.008, 0.014], zenith: [0.002, 0.003, 0.006], below: [0.004, 0.005, 0.01], zLow: -0.2, zHigh: 0.6,
+      horizon: [0.03, 0.05, 0.09], zenith: [0.002, 0.003, 0.006], below: [0.012, 0.018, 0.03], zLow: -0.2, zHigh: 0.25,
       glow: [0.9, 0.9, 1.0], glowK: 0.05, glowExp: 60, haloCol: [1.0, 0.97, 0.9], halo: 0.12, haloExp: 900,
       sun: [1.0, 0.98, 0.94], corona: 0.6, coronaExp: 4000, disc: 6.0, discExp: 40000,
     },
     clouds: null,
   },
+  skyline: { n: 30, near: 1500, far: 12000, sunBias: 0.3, h: [300, 1200], drop: 2500, lift: 3000, free: true, color: 0x3c4450, rough: 0.55, metal: 0.6, lamp: 0x4fdcff, seed: 23 },   // muelles y agujas orbitales
   light: { sun: 0xfff6ea, sunI: 3.2, hemiSky: 0xa9c4e4, hemiGround: 0x2c4a2a, hemiI: 0.78, env: 0.7 },   // más relleno: el prado y las copas ya no se empastan en verde oscuro
   grade: { tint: [0.98, 1.0, 1.04], vignette: 0.4, grain: 0.03, contrast: 0.24 },
   paint: {
@@ -409,7 +412,7 @@ CIRCUITS.push({
   sunFrom: 'tiphares',
   atmosphere: {
     sunDir: new THREE.Vector3(0.62, 0.11, 0.78).normalize(),
-    baseDensity: 0.000022, heightDensity: 0.00008, heightFalloff: 0.004, fogMax: 0.82,
+    baseDensity: 0.00009, heightDensity: 0.0003, heightFalloff: 0.0018, fogMax: 0.86,   // bruma de ácido en capas (dic. 2026)
     exposure: 0.74, saturation: 1.05, redKeep: 0.85,
     bloom: { strength: 0.55, radius: 0.7, threshold: 0.8 },
     sky: {
@@ -420,6 +423,7 @@ CIRCUITS.push({
     },
     clouds: { scale: 1.1, cover: 0.55, opacity: 0.75, light: [1.0, 0.76, 0.58], shadow: [0.62, 0.38, 0.42] },
   },
+  skyline: { n: 44, near: 900, far: 8000, sunBias: 0.55, h: [300, 1300], drop: 800, color: 0x8a5a5e, rough: 0.85, lamp: 0xffc080, seed: 19 },   // agujas que salen del mar de nubes
   light: { sun: 0xffc896, sunI: 2.8, hemiSky: 0xf0a890, hemiGround: 0x7a4a48, hemiI: 1.0, env: 0.75 },
   grade: { tint: [1.05, 0.97, 0.94], vignette: 0.46, grain: 0.03, contrast: 0.34 },
   paint: {

@@ -2,7 +2,7 @@
 // repartidas en un anillo lejos del trazado y cargadas hacia el sol, para que se recorten a contraluz en la bruma.
 // Solo cajas fusionadas en una malla (≈200 triángulos por torre); la niebla de altura (atmosphere.js) hace el resto:
 // cuanto más lejos, más se funden con el color del cielo. Se activa por circuito con `skyline` en circuits.js:
-//   skyline: { n, near, far, sunBias, h: [min, max], color, lamp, seed }
+//   skyline: { n, near, far, sunBias, h: [min, max], color, lamp, seed, drop, lift, free, rough, metal }
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from './config.js';
@@ -34,9 +34,11 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
     const r = near + Math.pow(rnd(), 0.8) * (far - near);
     const x = C.x + Math.cos(az) * r, z = C.z + Math.sin(az) * r;
     if (!clearOf(x, z, 600)) continue;
-    let gy = ground ? ground(x, z) : yMin; if (!Number.isFinite(gy)) gy = yMin;
-    const base = gy - 25;
-    const H = hMin + Math.pow(rnd(), 1.6) * (hMax - hMin) * (0.6 + 0.4 * (r - near) / (far - near));   // las lejanas, más altas
+    let gy = ground && !opts.free ? ground(x, z) : yMin; if (!Number.isFinite(gy)) gy = yMin;
+    // `drop`: la torre baja esa altura bajo el suelo (en órbita o sobre un mar de nubes no se le ve el pie)
+    const drop = opts.drop ? opts.drop * (0.6 + 0.8 * rnd()) : 0, lift = opts.lift ? (rnd() - 0.3) * opts.lift : 0;
+    const base = gy - 25 - drop + lift;
+    const H = drop + hMin + Math.pow(rnd(), 1.6) * (hMax - hMin) * (0.6 + 0.4 * (r - near) / (far - near));   // las lejanas, más altas
     const rot = Math.atan2(C.x - x, C.z - z) + (rnd() - 0.5) * 0.6;
     const ca = Math.cos(rot), sa = Math.sin(rot);
     const at = (lx, lz) => [x + lx * ca + lz * sa, z - lx * sa + lz * ca];
@@ -71,7 +73,7 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
     }
     placed++;
   }
-  const mat = new THREE.MeshStandardMaterial({ color: opts.color ?? 0x1e1714, roughness: 1, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ color: opts.color ?? 0x1e1714, roughness: opts.rough ?? 1, metalness: opts.metal ?? 0 });
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x200805, emissive: opts.lamp ?? 0xff3a1a, emissiveIntensity: 3 });
   own.push(mat, lampMat);
   const out = [];

@@ -796,6 +796,7 @@ function buildCircuit(def) {
   if (!G.fx.rockets) G.fx.rockets = new Rockets(scene, pads);
   else if (!G.fx.rockets.pads.length) G.fx.rockets.pads = pads;
   G.fx.rockets.enabled = def.rockets !== false;
+  if (def.skyline) buildSkyline(world, track, null, def.skyline, own);   // SELENE, ARCADIA: siluetas lejanas también en los circuitos de archivo
   finishCircuit(def, world, track, t0);
 }
 

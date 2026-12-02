@@ -463,6 +463,7 @@ export function buildMiranda(def, { world, own, renderer }) {
   const uni = { uT: { value: 0 } };
   const rockRT = gpuBake(renderer, 1024, BAKE); own.push(rockRT);
   const rock = rockMaterial(rockRT.texture); own.push(rock);
+  rock.side = THREE.DoubleSide;   // los escalones del corte en la rejilla fina dejaban ver a través (caras de pared invertidas)
 
   // malla fina alrededor de la pista (losetas con normales compartidas)
   let ix0 = Infinity, ix1 = -Infinity, iz0 = Infinity, iz1 = -Infinity; for (const q of smp) { ix0 = Math.min(ix0, q.x); ix1 = Math.max(ix1, q.x); iz0 = Math.min(iz0, q.z); iz1 = Math.max(iz1, q.z); }
@@ -536,7 +537,7 @@ export function buildMiranda(def, { world, own, renderer }) {
         if (Math.hypot(x - CF.x, z - CF.z) > RF + 40) continue;
         const dc = Math.hypot(x - centroid.x, z - centroid.z), spacing = dc < 2500 ? 8 : dc < 5000 ? 24 : 60;
         acc += 4; if (acc < spacing) continue; acc = 0;
-        line.push([x, z, nx0, nz0, plateauY(x - nx0 * 0.5, z - nz0 * 0.5)]);
+        line.push([x, z, nx0, nz0, plateauY(x - nx0 * 16, z - nz0 * 16) - 0.4]);   // la cresta entra 16 m bajo la meseta: tapa los escalones de la rejilla fina junto al borde
       }
     }
     // normal hacia el vacío comprobada con la distancia con signo
@@ -549,7 +550,9 @@ export function buildMiranda(def, { world, own, renderer }) {
       const cols = 45 * Math.pow(1 - Math.abs(2 * fbm(u / 80 + d / 900, d / 4000 + 3.3, 3) - 1), 3);   // inclinadas, como las estrías   // columnas y fracturas irregulares
       const ledge = 10 * sstep(0.58, 0.7, fbm(u / 900, d / 120, 2));                        // repisas
       const scree = 900 * Math.pow(Math.max(0, (t - 0.72) / 0.28), 1.7) * (0.6 + 0.6 * fbm(u / 700, 5, 2));
-      return 1.5 + (mass + cols + ledge) * sstep(0, 0.008, t) * (1 + 2.5 * t) + scree;
+      // el vuelo hacia fuera crece a lo largo de ~400 m de caída (antes en 34 m: el borde salía como una repisa casi horizontal
+      // separada de la meseta, con una ranura oscura entre las dos junto a la recta de salida)
+      return -16 + 17.5 * sstep(0, 0.006, t) + (mass + cols + ledge) * sstep(0, 0.09, t) * (1 + 2.5 * t) + scree;
     };
     const gg = ribbon(line, true, 0, FLOOR, rowsT, disp);
     const mesh = new THREE.Mesh(gg, rock); mesh.castShadow = false; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
