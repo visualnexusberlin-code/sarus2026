@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { facadeShader, blinkByPos } from './skyline.js';
 import { trackUniforms } from './dressing.js';
+import { megaCluster } from './megatower.js';
 
 function h2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
 function vn(x, z) { const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz; const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz); const l = (a, b, t) => a + (b - a) * t; return l(l(h2(ix, iz), h2(ix + 1, iz), ux), l(h2(ix, iz + 1), h2(ix + 1, iz + 1), ux), uz); }
@@ -76,6 +77,20 @@ export function buildBelial(world, own, pos, face, { lite = false, R = 560 } = {
     box(L.warm, x, y - h / 2 + 2, FZ + 7, w * 0.9, 2.2, 1.2);
     for (let k = 0; k < 5; k++) box(L.cold, x - w / 2 + 6 + k * (w - 12) / 4, y + h / 2 + 6, FZ + 7, 2, 2, 1);
   }
+    // ciudad-colmena: torres que brotan de la cima y otras que cuelgan bajo el pedrusco, hacia el plano del anillo
+    {
+      let sd = 91; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+      const ML = { core: L.steel, drum: L.hab, deck: L.steel, lamp: L.warm, cable: L.steel, blink: L.blink };
+      const m4 = new THREE.Matrix4(), kk = R / 240;
+      for (const [x, z, n, h] of lite ? [[-0.42, -0.05, 2, [220, 360]]] : [[-0.42, -0.05, 3, [260, 420]], [0.44, -0.12, 3, [200, 360]], [0.1, -0.45, 2, [180, 300]]]) {
+        m4.makeRotationY(rnd() * 6.28).setPosition(x * R, R * SQ * 0.55, z * R);
+        megaCluster(ML, m4, { rnd, n, h, down: 120, rc: [7, 11], spread: 60, k: kk });
+      }
+      if (!lite) for (const [x, z] of [[-0.22, 0.05], [0.3, -0.1]]) {
+        m4.makeRotationX(Math.PI).premultiply(new THREE.Matrix4().makeRotationY(rnd() * 6.28)).setPosition(x * R, -R * SQ * 0.5, z * R);
+        megaCluster(ML, m4, { rnd, n: 3, h: [220, 380], down: 120, rc: [6, 9], spread: 55, k: kk });
+      }
+    }
     // luces de posición sobre la roca: anillo de balizas alrededor del corte
   for (let k = 0; k < 28; k++) {
     const a = k / 28 * Math.PI * 2, rx = 300, ry = 210;

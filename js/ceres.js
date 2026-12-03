@@ -14,6 +14,9 @@ import { Track } from './track.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { gpuBake } from './miranda.js';
 import { QUALITY } from './quality.js';
+import { facadeShader, blinkByPos } from './skyline.js';
+import { trackUniforms } from './dressing.js';
+import { megaCluster } from './megatower.js';
 
 // ── Planta por tramos: ['S', recta] · ['A', radio, grados (+ antihorario)] · ['M', marca] ──
 // Cerrada numéricamente (rectas y ángulos de unión resueltos para que el lazo cierre sin quiebro).
@@ -608,9 +611,16 @@ export function buildCeres(def, { world, own, srcMat, renderer }) {
     hull: new THREE.MeshStandardMaterial({ color: 0x4a443d, roughness: 0.62, metalness: 0.45 }),
     amber: new THREE.MeshStandardMaterial({ color: 0x2a1405, emissive: 0xffa040, emissiveIntensity: 3.0 }),
     white: new THREE.MeshStandardMaterial({ color: 0x303030, emissive: 0xfff4e4, emissiveIntensity: 3.2 }),
+    drum: new THREE.MeshStandardMaterial({ color: 0x24282c, roughness: 0.55, metalness: 0.6, emissive: 0x05070a }),
+    deck: new THREE.MeshStandardMaterial({ color: 0x33373b, roughness: 0.5, metalness: 0.7 }),
+    cable: new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.7, metalness: 0.5 }),
+    blink: new THREE.MeshStandardMaterial({ color: 0x200a00, emissive: 0xff5020, emissiveIntensity: 3.0 }),
+    lamp: new THREE.MeshStandardMaterial({ color: 0x1a0c03, emissive: 0xffa040, emissiveIntensity: 1.1 }),
   };
+  facadeShader(SM.drum, { windows: { color: 0xffb060, density: 0.38, k: 1.9, cell: [2.6, 3.0], scan: 90 }, streak: [0.7, 0.74, 0.8] });
+  blinkByPos(SM.blink, trackUniforms.uTime, 'ceresBlink');
   Object.values(SM).forEach((m) => own.push(m));
-  const arch = { metal: [], salt: [], hull: [], amber: [], white: [] };
+  const arch = { metal: [], salt: [], hull: [], amber: [], white: [], drum: [], deck: [], cable: [], blink: [], lamp: [] };
   // anillo en el marco de la pista (polígono de n lados), con fondo 'depth'
   const ring = (q, list, rad, n, depth, th, hc = TC, lit = null, arc = null) => {
     const pos = [], idx = [];
@@ -692,6 +702,25 @@ export function buildCeres(def, { world, own, srcMat, renderer }) {
         module(p.x, p.y - 2.2, p.z, yaw + (side > 0 ? Math.PI : 0), 14 + rnd() * 10, 10 + rnd() * 16, 9 + rnd() * 5);
       }
       if (Math.round(q / 34) % 3 === 0) for (const side of [-1, 1]) { const p = F.pos.clone().addScaledVector(F.right, side * 30); const mast = new THREE.CylinderGeometry(0.5, 0.7, 26, 8); mast.translate(p.x, p.y + 11, p.z); arch.metal.push(mast); const lmp = new THREE.BoxGeometry(3.2, 0.8, 1.6); lmp.translate(p.x, p.y + 24, p.z); arch.white.push(lmp); }
+    }
+    // ciudad-colmena: torres que suben del vacío a ambos lados de la parrilla y se pierden hacia abajo
+    {
+      const ML = { core: arch.metal, drum: arch.drum, deck: arch.deck, lamp: arch.lamp, cable: arch.cable, blink: arch.blink };
+      const step = lite ? 190 : 120, m4 = new THREE.Matrix4(), v = new THREE.Vector3();
+      let side = 1;
+      for (let q = a + 30; q < b; q += step) {
+        side = -side;
+        for (const sd of lite ? [side] : [side, -side]) {
+          track.sample(q, F);
+          const off = 130 + rnd() * 170, p = F.pos.clone().addScaledVector(F.right, sd * off).addScaledVector(F.tan, (rnd() - 0.5) * 60);
+          // lejos de la cara de Alfa (comprobado a varias alturas)
+          let ok = true;
+          for (const hy of [-150, 0, 150, 300]) { v.copy(p).y += hy; const dv = v.clone().sub(alfa.c); if (dv.length() < alfa.r(dv.normalize()) + 90) ok = false; }
+          if (!ok) continue;
+          m4.makeRotationY(rnd() * 6.28).setPosition(p.x, p.y - 20 - rnd() * 60, p.z);
+          megaCluster(ML, m4, { rnd, n: 2 + Math.floor(rnd() * 2), h: [160, 460], down: 260, rc: [5, 10], spread: 65 });
+        }
+      }
     }
     // cables de anclaje hacia la cara de Alfa
     for (const [q, side] of [[a + 60, -1], [a + 60, 1], [b - 40, -1], [b - 40, 1], [(a + b) / 2, -1], [(a + b) / 2, 1]]) {
