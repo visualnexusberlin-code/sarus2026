@@ -361,32 +361,40 @@ export function buildItaka(def, { world, own, srcMat }) {
 
   // bosques: pinos y frondosos
   {
-    // árboles con volumen (antes tres planos cruzados con la silueta pintada): pino de tres conos y frondoso de dos copas,
-    // facetados, con tronco; color por vértice (copa y tronco) y un verde distinto por árbol. ~40 triángulos cada uno.
-    const paint = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-    const solid = (parts) => { const gs = parts.map((g) => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; }); const m = mergeGeometries(gs, false); gs.forEach((g) => g.dispose()); m.computeVertexNormals(); return m; };
-    const pine = () => solid([
-      paint(new THREE.CylinderGeometry(0.45, 0.6, 5, 5, 1, true).translate(0, 2.5, 0), [0.32, 0.23, 0.15]),
-      paint(new THREE.ConeGeometry(4.2, 8.5, 7, 1, true).translate(0, 7.2, 0), [0.13, 0.27, 0.13]),
-      paint(new THREE.ConeGeometry(3.3, 7.0, 7, 1, true).translate(0, 11.4, 0), [0.15, 0.3, 0.14]),
-      paint(new THREE.ConeGeometry(2.2, 5.5, 7, 1, true).translate(0, 15.4, 0), [0.17, 0.33, 0.15]),
-    ]);
-    const broad = () => solid([
-      paint(new THREE.CylinderGeometry(0.55, 0.8, 6, 5, 1, true).translate(0, 3, 0), [0.34, 0.25, 0.16]),
-      paint(new THREE.IcosahedronGeometry(5.4, 0).scale(1, 0.82, 1).translate(0, 9.2, 0), [0.24, 0.38, 0.15]),
-      paint(new THREE.IcosahedronGeometry(3.8, 0).scale(1, 0.85, 1).translate(1.8, 11.6, -1.2), [0.28, 0.42, 0.17]),
-    ]);
+    // siluetas pintadas en tres planos cruzados (de lejos dibujan paisaje; los sólidos facetados parecían juguetes).
+    // Cuatro variantes por especie en un atlas; cada instancia elige la suya (aVar). Normales en abanico: luz de copa.
+    const cross = (w, h, cfg) => {
+      const gs = [];
+      for (let k = 0; k < 3; k++) {
+        const g = new THREE.PlaneGeometry(w, h, 1, 2); g.translate(0, h / 2, 0); g.rotateY(k * Math.PI / 3);
+        const nn = g.attributes.normal, pp = g.attributes.position;
+        for (let i = 0; i < nn.count; i++) { const x = pp.getX(i), z = pp.getZ(i), y = pp.getY(i) / h, l = Math.hypot(x, z) || 1; const v = new THREE.Vector3(x / l * 0.5, 0.45 + 0.6 * y, z / l * 0.5).normalize(); nn.setXYZ(i, v.x, v.y, v.z); }
+        gs.push(g);
+      }
+      // copa vista desde arriba: un plano horizontal con la parte más densa de la misma silueta
+      const top = new THREE.PlaneGeometry(w * 0.95, w * 0.95); top.rotateX(-Math.PI / 2); top.translate(0, h * (cfg.topY), 0);
+      const uv = top.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.18 + uv.getX(i) * 0.64, cfg.v0 + uv.getY(i) * (cfg.v1 - cfg.v0));
+      const tn = top.attributes.normal; for (let i = 0; i < tn.count; i++) tn.setXYZ(i, 0, 1, 0);
+      gs.push(top);
+      const m = mergeGeometries(gs, false); gs.forEach((g) => g.dispose()); return m;
+    };
     const kinds = [
-      { geo: pine(), n: 3600 },
-      { geo: broad(), n: 1600 },
+      { geo: cross(9, 20, { topY: 0.42, v0: 0.3, v1: 0.6 }), map: treeAtlas('pine'), n: 3600 },
+      { geo: cross(13, 14, { topY: 0.66, v0: 0.45, v1: 0.85 }), map: treeAtlas('broad'), n: 1600 },
     ];
     const lc = {}, ps = new THREE.Vector3(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
     const feet = [], tint = new THREE.Color();   // pie de cada árbol: para la sombra de contacto
     for (const kd of kinds) {
-      own.push(kd.geo);
-      const tm = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.88, metalness: 0 }); own.push(tm);
-      tm.color.setRGB(1.0, 1.0, 0.96);
-      tm.emissive.setRGB(0.02, 0.035, 0.018);   // relleno: se lee el verde también a contraluz
+      own.push(kd.geo, kd.map);
+      const tm = new THREE.MeshStandardMaterial({ map: kd.map, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 }); own.push(tm);
+      tm.color.setRGB(2.1, 2.1, 1.95);   // las copas salían casi negras bajo la cúpula
+      tm.emissive.setRGB(1, 1, 1); tm.emissiveMap = kd.map; tm.emissiveIntensity = 0.32;   // relleno propio a contraluz
+      tm.alphaToCoverage = true;   // borde suave con MSAA en lugar de dientes
+      tm.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\n float aVar = floor(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453) * 4.0);\n vMapUv.x = (vMapUv.x + aVar) * 0.25;\n #ifdef USE_EMISSIVEMAP\n vEmissiveMapUv.x = (vEmissiveMapUv.x + aVar) * 0.25;\n #endif');
+      };
+      tm.customProgramCacheKey = () => 'treeAtlas4';
       const im = new THREE.InstancedMesh(kd.geo, tm, kd.n);
       let k = 0, tries = 0;
       while (k < kd.n && tries < kd.n * 10) {
@@ -619,4 +627,45 @@ class Space {
     this.earthM = earthM;
   }
   update(dt) { this.t += dt; this.earthM.uniforms.uTime.value = this.t; this.earth.rotation.y += dt * 0.004; }
+}
+
+// Atlas de cuatro árboles pintados por especie: masa con luz de arriba y del lado del sol, sombra interior,
+// huecos entre ramas y borde irregular (no recortables de juguete). Lienzo pequeño: 4 × 128 px de ancho.
+function treeAtlas(kind) {
+  const CW = 128, H = kind === 'pine' ? 256 : 176, c = document.createElement('canvas'); c.width = CW * 4; c.height = H; const g = c.getContext('2d');
+  let seed = kind === 'pine' ? 3 : 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const col = (r, gg, b, k) => `rgb(${Math.min(255, r * k) | 0},${Math.min(255, gg * k) | 0},${Math.min(255, b * k) | 0})`;
+  for (let v = 0; v < 4; v++) {
+    const ox = v * CW, cx = ox + CW / 2;
+    g.save(); g.beginPath(); g.rect(ox + 1, 0, CW - 2, H); g.clip();
+    if (kind === 'pine') {
+      const top = H * (0.03 + rnd() * 0.08), base = H * (0.74 + rnd() * 0.06), wMax = CW * (0.36 + rnd() * 0.1), lean = (rnd() - 0.5) * 6;
+      g.fillStyle = 'rgb(54,40,28)'; g.fillRect(cx - 2.5, base - 10, 5, H - base + 10);
+      const tiers = 9 + Math.floor(rnd() * 5);
+      for (let pass = 0; pass < 2; pass++) for (let i = 0; i < tiers; i++) {
+        const t = i / (tiers - 1), y0 = top + t * (base - top) * 0.92, w = 9 + wMax * Math.pow(t, 0.85) * (0.8 + rnd() * 0.35), hgt = (base - top) / tiers * 1.9;
+        for (let k = 0; k < (pass ? 120 : 60); k++) {
+          const u = Math.pow(rnd(), 0.7), side = rnd() < 0.5 ? -1 : 1, x = cx + lean * (1 - t) + side * u * w, y = y0 + hgt * (0.25 + u * 0.75) + (rnd() - 0.5) * 5;
+          const sun = side > 0 ? 1.18 : 0.78, depth = pass ? 1.0 : 0.55, up = 1.15 - 0.35 * t;
+          g.fillStyle = col(26 + rnd() * 10, 56 + rnd() * 16, 30 + rnd() * 8, sun * depth * up);
+          g.beginPath(); g.moveTo(cx + lean * (1 - t), y0); g.lineTo(x, y); g.lineTo(x - side * (6 + rnd() * 9), y + 4 + rnd() * 7); g.closePath(); g.fill();
+        }
+      }
+    } else {
+      const cy = H * (0.36 + rnd() * 0.06), rx = CW * (0.36 + rnd() * 0.08), ry = H * (0.28 + rnd() * 0.06);
+      g.strokeStyle = 'rgb(58,44,32)'; g.lineWidth = 5; g.beginPath(); g.moveTo(cx, H); g.lineTo(cx + (rnd() - 0.5) * 6, cy); g.stroke();
+      g.lineWidth = 2; for (let b = 0; b < 5; b++) { g.beginPath(); g.moveTo(cx, cy + ry * 0.5); g.lineTo(cx + (rnd() - 0.5) * rx * 1.4, cy - ry * (0.2 + rnd() * 0.6)); g.stroke(); }
+      const lobes = 5 + Math.floor(rnd() * 4), L = [];
+      for (let i = 0; i < lobes; i++) { const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 0.75; L.push([cx + Math.cos(a) * rx * r, cy + Math.sin(a) * ry * r * 0.85, (0.35 + rnd() * 0.35)]); }
+      for (let pass = 0; pass < 3; pass++) for (const [lx, ly, lr] of L) for (let k = 0; k < 40; k++) {
+        const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * lr, x = lx + Math.cos(a) * r * rx, y = ly + Math.sin(a) * r * ry;
+        const light = 0.62 + 0.55 * Math.max(0, (x - cx) / rx * 0.4 + (cy - y) / ry * 0.6) , depth = [0.55, 0.85, 1.05][pass];
+        g.fillStyle = col(50 + rnd() * 14, 82 + rnd() * 20, 34 + rnd() * 10, light * depth);
+        g.beginPath(); g.arc(x, y, 3 + rnd() * (pass === 2 ? 5 : 8), 0, Math.PI * 2); g.fill();
+      }
+    }
+    g.restore();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true;
+  return t;
 }
