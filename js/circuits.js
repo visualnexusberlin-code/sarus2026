@@ -346,6 +346,9 @@ CIRCUITS.push({
   },
   light: { sun: 0xfff2e2, sunI: 3.0, hemiSky: 0x8a8578, hemiGround: 0x2a2724, hemiI: 0.35, env: 0.4 },
   grade: { tint: [1.02, 1.0, 0.97], vignette: 0.45, grain: 0.035, contrast: 0.3 },
+  // agujas de la colonia de los anillos: ancladas a fragmentos, flotando sobre y bajo la lámina; ventanas, balizas, haces
+  skyline: { n: 26, near: 1400, far: 9000, sunBias: 0.35, h: [260, 900], drop: 1600, lift: 2600, free: true, color: 0x4c4842, rough: 0.6, metal: 0.55, lamp: 0xffa040, seed: 37,
+    windows: { color: 0xffc078, density: 0.18, k: 2.2 }, streak: [0.62, 0.6, 0.56], blink: true, beam: { n: 2, color: 0x58e2ff, len: 5000 } },
   paint: {
     edge: [1.0, 0.86, 0.6], chev: [0.95, 0.55, 0.2], lane: [0.88, 0.86, 0.82],
     kerbA: [0.92, 0.9, 0.86], kerbB: [0.85, 0.62, 0.3], edgeGlow: 0.45, chevGlow: 0.3, kerbGlow: 0.15,

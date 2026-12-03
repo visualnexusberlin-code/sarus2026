@@ -326,10 +326,24 @@ export function buildCassini(def, { world, own, srcMat }) {
             float a = diffuseColor.a;
             vec3 back = diffuseColor.rgb * (0.42 + 0.9 * (1.0 - a));                                // contraluz: el denso se apaga, el tenue brilla
             diffuseColor.rgb = mix(back, diffuseColor.rgb, lit) * (1.0 - 0.82 * shadow);
-            diffuseColor.a = a * 0.92;
+            // De cerca la lámina no es un suelo: se deshace en granos de hielo sobre un velo muy tenue y en
+            // miles de anillitos finos; solo de lejos se funde en la banda continua.
+            float camD = length(cameraPosition - vRW);
+            float rr = length(vRW.xz - uSatC.xz);
+            float ringlet = 0.7 + 0.3 * sin(rr / 23.0 + 3.0 * sin(rr / 310.0)) * sin(rr / 61.0 + 1.3);
+            vec2 g = vRW.xz / 14.0, gi = floor(g), gf = fract(g) - 0.5;
+            float h = fract(sin(dot(gi, vec2(127.1, 311.7))) * 43758.5453);
+            vec2 off = vec2(fract(h * 13.7), fract(h * 71.3)) - 0.5;
+            float grain = (1.0 - smoothstep(0.05 + 0.12 * h, 0.1 + 0.18 * h, length(gf - off * 0.6))) * step(0.35, h);
+            float clump = 0.5 + 0.5 * sin(vRW.x / 170.0 + sin(vRW.z / 230.0) * 2.0) * sin(vRW.z / 140.0 + sin(vRW.x / 260.0) * 2.0);
+            float aaG = clamp(1.0 - fwidth(g.x) * 2.5, 0.0, 1.0);
+            float near = 1.0 - smoothstep(1500.0, 12000.0, camD);
+            float aNear = 0.05 + mix(0.12, grain * 0.95, aaG) * (0.35 + 0.65 * clump);
+            diffuseColor.rgb *= 1.0 + near * grain * aaG * 0.6 * lit;                                // destello de los granos al sol
+            diffuseColor.a = mix(a * 0.92, a * aNear * 1.6, near) * mix(1.0, ringlet, 0.5 + 0.5 * near);
           }`);
     };
-    ringMat.customProgramCacheKey = () => 'cassiniRing';
+    ringMat.customProgramCacheKey = () => 'cassiniRing2';
   }
   own.push(ringMat, rTex);
   {
