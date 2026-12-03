@@ -9,6 +9,7 @@ const MX = mx('cassini');                      // trazado en espejo (reshape.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Track } from './track.js';
 import { QUALITY } from './quality.js';
+import { buildBelial } from './belial.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 
 const RAW = [[390, 385], [560, 282], [750, 172], [900, 84], [1000, 40], [1070, 25], [1122, 42], [1140, 100], [1145, 200], [1135, 300], [1110, 370], [1070, 430], [1010, 470], [950, 470], [915, 440], [905, 390], [930, 330], [965, 280], [960, 230], [920, 200], [860, 205], [800, 240], [760, 290], [730, 350], [715, 420], [700, 480], [670, 540], [620, 550], [570, 520], [545, 450], [535, 420], [510, 420], [495, 450], [495, 520], [495, 600], [485, 680], [440, 740], [370, 780], [270, 795], [170, 790], [100, 760], [70, 700], [90, 620], [150, 560], [250, 480], [330, 420]];
@@ -334,16 +335,16 @@ export function buildCassini(def, { world, own, srcMat }) {
             vec2 g = vRW.xz / 14.0, gi = floor(g), gf = fract(g) - 0.5;
             float h = fract(sin(dot(gi, vec2(127.1, 311.7))) * 43758.5453);
             vec2 off = vec2(fract(h * 13.7), fract(h * 71.3)) - 0.5;
-            float grain = (1.0 - smoothstep(0.05 + 0.12 * h, 0.1 + 0.18 * h, length(gf - off * 0.6))) * step(0.35, h);
+            float grain = (1.0 - smoothstep(0.03 + 0.07 * h, 0.07 + 0.1 * h, length(gf - off * 0.6))) * step(0.35, h);
             float clump = 0.5 + 0.5 * sin(vRW.x / 170.0 + sin(vRW.z / 230.0) * 2.0) * sin(vRW.z / 140.0 + sin(vRW.x / 260.0) * 2.0);
             float aaG = clamp(1.0 - fwidth(g.x) * 2.5, 0.0, 1.0);
             float near = 1.0 - smoothstep(1500.0, 12000.0, camD);
             float aNear = 0.05 + mix(0.12, grain * 0.95, aaG) * (0.35 + 0.65 * clump);
             diffuseColor.rgb *= 1.0 + near * grain * aaG * 0.6 * lit;                                // destello de los granos al sol
-            diffuseColor.a = mix(a * 0.92, a * aNear * 1.6, near) * mix(1.0, ringlet, 0.5 + 0.5 * near);
+            diffuseColor.a = mix(a * 0.92, a * aNear * 1.0, near) * mix(1.0, ringlet, 0.5 + 0.5 * near);
           }`);
     };
-    ringMat.customProgramCacheKey = () => 'cassiniRing2';
+    ringMat.customProgramCacheKey = () => 'cassiniRing3';
   }
   own.push(ringMat, rTex);
   {
@@ -355,6 +356,22 @@ export function buildCassini(def, { world, own, srcMat }) {
     for (let i = 0; i < RS; i++) for (let j = 0; j < AS; j++) { const a = i * (AS + 1) + j, b = a + 1, c = a + AS + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setIndex(idx);
     const ring = new THREE.Mesh(gg, ringMat); ring.frustumCulled = false; ring.renderOrder = -1; world.add(ring); own.push(gg);
+  }
+  // ── BELIAL: la base empotrada en un pedrusco del anillo, entre la pista y Saturno, mirando a la pista ──
+  let belialPos = null;
+  {
+    const side0 = new THREE.Vector3(-SAT_DIR.z, 0, SAT_DIR.x);
+    let best = null;
+    for (const lat of [0, 0.35, -0.35, 0.7, -0.7]) for (const dd of [1100, 1400, 1800]) {
+      const p = centroid.clone().addScaledVector(SAT_DIR, rMax * 0.6 + dd).addScaledVector(side0, rMax * lat); p.y = RING_Y + 60;
+      const [d] = nearTrack(p.x, p.z);
+      if (d > 760) { best = p; break; }
+    }
+    if (best) {
+      const face = centroid.clone().sub(best).setY(0).normalize();
+      buildBelial(world, own, best, face, { lite: QUALITY.lite });
+      belialPos = best;
+    }
   }
   // Saturno
   const satTex = saturnTexture(); own.push(satTex);
