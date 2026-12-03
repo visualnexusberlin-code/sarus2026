@@ -1648,7 +1648,7 @@ function updateRace(dt) {
     }
     if (race.countdown < 0.9 && race.countdown > 0.6 && inp.throttle) race.perfect = true;
     if (race.countdown <= 0.6) {
-      G.state = 'race';
+      G.state = 'race'; G.lodGrace = 5;   // bloqueo de versión: 5 s más tras la salida
       if (race.perfect) { ship.boostKick = 1.4; hud.banner(tr('Salida perfecta', 'Perfect start'), '', false, 1.4, true); }
       // los rivales también tienen reflejos (unos mejores que otros)
       for (const [sh, ai] of G.ai) if (Math.random() < ai.skill - 0.5) sh.boostKick = 0.6 + Math.random() * 0.6;
@@ -2202,7 +2202,23 @@ const NEAR_FULL = LITE ? 22 : 34, NEAR_EXTRA = LITE ? 4 : 7;   // sin nivel inte
 const MID_R = LITE ? 12 : 18, INTRO_FULL_R = LITE ? 18 : 32, INTRO_FAR_D = LITE ? 80 : 150, FAR_D = LITE ? 60 : 100, MAX_DRAWN = LITE ? 12 : 40;
 const FX_FAR = LITE ? 260 : 420, SHADOW_FULL = 28, _camDir = new THREE.Vector3(), _rel = new THREE.Vector3();
 const INTRO_LOD = +(new URLSearchParams(location.search).get('ilod') || (LITE ? 0.7 : 0.45));
-function updateLods(inCircuit) {
+// Bloqueo de versión en la salida (Dear, 3-12): desde la intro hasta que arranca la carrera, una nave que está en cuadro
+// nunca baja de nivel (completa → intermedia → ligera); solo sube. Bajar se permite cuando sale de cuadro.
+// Así el corte intro → cuenta atrás (radio de nave completa 32 → 18 m) y el regulador de fluidez no la cambian a la vista.
+const LOCK_R = LITE ? 70 : 110;   // más allá, la nave ya es pequeña en pantalla y el cambio no se nota
+const _lodFr = new THREE.Frustum(), _lodPV = new THREE.Matrix4(), _lodS = new THREE.Sphere();
+const lodLevel = (sh) => (sh.far ? 0 : sh.mid ? 1 : 2);
+const setLodLevel = (sh, l) => { if (l === 2) { sh.setFar(false); sh.setMid(false); } else if (l === 1) { sh.setFar(false); sh.setMid(true); } else sh.setFar(true); };
+function updateLods(inCircuit, lodDt = 1 / 60) {
+  if (G.state === 'race' && G.lodGrace > 0) G.lodGrace -= lodDt;
+  const lock = inCircuit && (G.state === 'intro' || G.state === 'countdown' || (G.state === 'race' && G.lodGrace > 0));
+  if (lock) {
+    camera.updateMatrixWorld(); _lodPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _lodFr.setFromProjectionMatrix(_lodPV);
+    for (const sh of G.ships) sh._lvl0 = lodLevel(sh);
+  }
+  updateLodsInner(inCircuit, lock);
+}
+function updateLodsInner(inCircuit, lock) {
   const cp = camera.position, zoom = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(35));
   const intro = G.state === 'intro';
   // dos niveles (naves sin intermedia o ?nomid): en la intro la cámara llega a la parrilla con todas en cuadro, umbral más corto
@@ -2242,6 +2258,11 @@ function updateLods(inCircuit) {
       sh.setFar(!(i < K || (close && i < K + NEAR_EXTRA)));
     }
   });
+  // bloqueo: deshace cualquier bajada de nivel de una nave en cuadro (antes de decidir llamas y sombras)
+  if (lock) for (const sh of G.ships) {
+    if (sh === G.ship || sh._lvl0 === undefined) continue;
+    if (lodLevel(sh) < sh._lvl0 && sh._real < LOCK_R && _lodFr.intersectsSphere(_lodS.set(sh.root.position, 9))) setLodLevel(sh, sh._lvl0);
+  }
   for (const sh of G.ships) {
     if (!inCircuit || sh === G.ship) continue;
     // llamas, halos y estelas de los rivales: completas cerca; solo el destello lejos; nada si quedan detrás de la cámara o muy lejos
@@ -2359,7 +2380,7 @@ function tick(dt) {
   grade.uniforms.uAberr.value += ((sp * sp * 0.006 + (boostOn ? 0.008 : 0) + (inCircuit && G.ship.mega > 0 ? 0.008 : 0)) - grade.uniforms.uAberr.value) * Math.min(1, dt * 4);
   grade.uniforms.uBlur.value += ((Math.max(boostOn ? sp : 0, inCircuit && G.circuit?.cine !== false ? 0.5 * sp * sp : 0)) - grade.uniforms.uBlur.value) * Math.min(1, dt * 4);
 
-  updateLods(inCircuit);
+  updateLods(inCircuit, dt);
   if (!G.noRender) { if (CONFIG.post) composer.render(dt); else renderer.render(renderPass.scene, renderPass.camera); }
   input.endFrame();
 
