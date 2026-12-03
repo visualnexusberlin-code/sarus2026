@@ -14,6 +14,7 @@ import { Track } from './track.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { buildRaceRings } from './rings.js';
 import { QUALITY } from './quality.js';
+import { facadeShader, blinkByPos } from './skyline.js';
 
 // Planta en el sentido de carrera (x este, z sur), en metros antes de escalar. Cada punto lleva su cota (m, antes de YS).
 // 0 = línea de meta, en la recta de boxes (hacia el este)
@@ -255,8 +256,8 @@ function plumeMaterial(uni) {
         float core = pow(abs(dot(normalize(vN), normalize(vV))), 1.2);
         float y = vUv.x;                                   // 0 en la boca, 1 en la punta (TubeGeometry: u a lo largo)
         float tb = tF(vec2(vUv.y * 5.0, y * 14.0 - uT * 0.35)) * 0.7 + tF(vec2(vUv.y * 13.0 + 2.0, y * 40.0 - uT * 0.8)) * 0.3;
-        float a = core * smoothstep(0.0, 0.03, y) * pow(max(1.0 - y, 0.0), 1.3) * (0.25 + 1.1 * tb * tb) * 0.55;
-        vec3 c = mix(vec3(0.82, 0.86, 0.9), vec3(0.42, 0.42, 0.44), smoothstep(0.35, 0.9, y));
+        float a = pow(core, 1.8) * smoothstep(0.0, 0.03, y) * pow(max(1.0 - y, 0.0), 1.5) * (0.12 + 1.2 * smoothstep(0.35, 0.8, tb) * tb) * 0.42;
+        vec3 c = mix(vec3(0.6, 0.63, 0.67), vec3(0.24, 0.24, 0.26), smoothstep(0.2, 0.75, y));   // columna gris oscura que se vuelve hollín
         gl_FragColor = vec4(c, clamp(a, 0.0, 0.85));
       }`,
   });
@@ -636,7 +637,15 @@ export function buildTriton(def, { world, own, srcMat }) {
     cold: new THREE.MeshStandardMaterial({ color: 0x0a1626, emissive: 0x7fc4ff, emissiveIntensity: 3.2 }),
     white: new THREE.MeshStandardMaterial({ color: 0x101418, emissive: 0xe6f2ff, emissiveIntensity: 3.0 }),
     red: new THREE.MeshStandardMaterial({ color: 0x2a0505, emissive: 0xff2a14, emissiveIntensity: 3.4 }),
+    // complejo de boxes: hormigón claro escarchado con ventanas por plantas, interiores cálidos, vidrio frío, balizas
+    hab: new THREE.MeshStandardMaterial({ color: 0x5c646c, roughness: 0.78, metalness: 0.15, emissive: 0x070a0d }),
+    warm: new THREE.MeshStandardMaterial({ color: 0x1a0f06, emissive: 0xffa458, emissiveIntensity: 1.6 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x0a1016, roughness: 0.18, metalness: 0.6, emissive: 0x0a1a28, emissiveIntensity: 0.4 }),
+    blink: new THREE.MeshStandardMaterial({ color: 0x200404, emissive: 0xff3a1a, emissiveIntensity: 4.0 }),
   };
+  facadeShader(SM.hab, { windows: { color: 0xbfe2ff, density: 0.3, k: 1.8, cell: [3.0, 3.4], scan: 40 }, streak: [1.3, 1.34, 1.4] });   // chorreones de escarcha
+  facadeShader(SM.glass, { windows: { color: 0x9fd4ff, density: 0.55, k: 1.1, cell: [2.4, 2.8], scan: 30 } });   // sala de control: montantes y puestos encendidos
+  blinkByPos(SM.blink, uni.uT, 'triBlink');
   own.push(...Object.values(SM));
   const arch = Object.fromEntries(Object.keys(SM).map((k) => [k, []]));
   const cyl = (a, b, r, list, seg = 10, r2 = r) => {
@@ -830,12 +839,48 @@ export function buildTriton(def, { world, own, srcMat }) {
   // ── Superficie: boxes y tribuna en la recta de boxes, pilotes bajo el tablero alzado, mástiles de luz ──
   {
     const sA = L - 520, sB = L - 120;
-    for (let q = sA; q < sB; q += 40) {
+    // caja con desplazamiento a lo largo de la recta (z) y giro opcional alrededor de la tangente
+    const hb = (g, x, y, z, w, hh, d, list, rotZ = 0) => {
+      const bx = new THREE.BoxGeometry(w, hh, d); if (rotZ) bx.rotateZ(rotZ);
+      bx.applyMatrix4(new THREE.Matrix4().makeBasis(g.rH, new THREE.Vector3(0, 1, 0), g.tH));
+      bx.translate(g.p.x + g.rH.x * x + g.tH.x * z, g.p.y + y, g.p.z + g.rH.z * x + g.tH.z * z); list.push(bx); return bx;
+    };
+    // boxes: garajes abajo (interior cálido, puertas a medio subir), voladizo, planta de control con vidrio inclinado, radiadores
+    let mi = 0;
+    for (let q = sA; q < sB; q += 40, mi++) {
       const g = hframe(q);
-      hbox(g, -44, 7, 22, 18, 40.5, arch.slab); hbox(g, -32.9, 8, 0.3, 4, 36, arch.cold); hbox(g, -44, 16.6, 24, 1.2, 41, arch.steel);
-      if (Math.round(q / 40) % 3 === 0) { hbox(g, -44, 34, 3, 36, 3, arch.steel); hbox(g, -44, 52.5, 5, 1.5, 5, arch.white); }
+      hb(g, -47, 4, 0, 16, 10, 40.5, arch.slab);                                   // masa trasera de la planta baja
+      for (const zb of [-13.4, 0, 13.4]) {
+        hb(g, -38.85, 3.6, zb, 0.2, 6.4, 11, arch.warm);                           // fondo del garaje encendido
+        const up = 0.35 + 0.5 * h2(q, zb);                                          // puerta subida a distintas alturas
+        hb(g, -34.2, 8.6 - up * 2.4, zb, 0.4, 2.8 + (1 - up) * 3.2, 12.2, arch.grey);
+        hb(g, -33.45, 9.55, zb, 0.15, 0.35, 9, arch.cold);                          // rótulo de la escudería
+      }
+      for (const zc of [-20, -6.7, 6.7, 20]) hb(g, -33.7, 4.5, zc, 1.4, 11, 1.6, arch.steel);
+      hb(g, -42, 10.4, 0, 26, 1.2, 40.5, arch.steel);                               // voladizo sobre el carril de boxes
+      hb(g, -45.5, 15, 0, 17, 8, 40.5, arch.hab);                                   // planta de control
+      hb(g, -36.4, 15, 0, 0.5, 8.4, 40.5, arch.glass, -0.28);                       // vidrio inclinado hacia la pista
+      hb(g, -35.6, 11.3, 0, 0.3, 0.3, 40, arch.cold);
+      hb(g, -45.5, 19.6, 0, 18.5, 1.2, 41, arch.steel);
+      if (mi % 2 === 0) for (let k = 0; k < 5; k++) hb(g, -52 + k * 3, 23.4, -8, 0.3, 6.4, 16, arch.pale);   // radiadores
+      if (mi % 3 === 1) { hb(g, -50, 31, 12, 0.6, 22, 0.6, arch.steel); hb(g, -50, 42.6, 12, 1.2, 1.2, 1.2, arch.blink); }
+      if (mi % 4 === 2) { hb(g, -54.6, 10, -19, 3.4, 20, 3.4, arch.hab); hb(g, -54.6, 20.5, -19, 3.8, 1, 3.8, arch.hazard); }   // torre de escalera
     }
-    for (let q = sA + 80; q < sB - 40; q += 40) { const g = hframe(q); for (let k = 0; k < 6; k++) hbox(g, 34 + k * 3.5, 1.5 + k * 2.2, 3.5, 3 + k * 4.4, 40.5, arch.pale); hbox(g, 46, 18, 22, 1, 40.5, arch.steel); }
+    // torre de control junto a la meta, tras los boxes
+    { const g = hframe(L - 150);
+      hb(g, -64, 30, 0, 10, 62, 10, arch.hab);
+      hb(g, -60, 64, 0, 24, 8, 18, arch.glass); hb(g, -60, 68.6, 0, 26, 1.4, 20, arch.steel); hb(g, -60, 59.7, 0, 25, 0.6, 19, arch.steel);
+      hb(g, -64, 76, 0, 0.8, 14, 0.8, arch.steel); hb(g, -64, 83.6, 0, 1.6, 1.6, 1.6, arch.blink);
+      hb(g, -52, 61, 0, 2, 3.4, 22, arch.hazard); }
+    // tribuna enfrente: gradas con filas de luz, marquesina volada sobre pilares con banda fría y faja de aviso
+    for (let q = sA + 80; q < sB - 40; q += 40) {
+      const g = hframe(q);
+      for (let k = 0; k < 6; k++) { hb(g, 34 + k * 3.5, 1.5 + k * 2.2, 0, 3.5, 3 + k * 4.4, 40.5, arch.pale); if (k % 2 === 0) hb(g, 32.3 + k * 3.5, 2.8 + 4.4 * k, 0, 0.2, 0.25, 39, arch.warm); }
+      for (const zc of [-18, 18]) hb(g, 56.5, 17, zc, 1.4, 34, 1.4, arch.steel);
+      hb(g, 44.5, 33.5, 0, 25, 1, 40.5, arch.steel, -0.1);
+      hb(g, 32.4, 32.1, 0, 0.4, 1.6, 40.5, arch.hazard);
+      hb(g, 57.6, 13, 0, 1, 26, 40.5, arch.hab);                                    // muro trasero
+    }
     for (let q = 10; q < L; q += 30) {
       if (ug(q)) continue;
       for (const sd of [-1, 1]) { const top = P3(q, sd * 9, -1.6), gy = terrain(top.x, top.z) - 3; if (top.y - gy < 4) continue; cyl(new THREE.Vector3(top.x, gy, top.z), top, 1.1, arch.slab, 8, 0.8); }
@@ -905,7 +950,7 @@ export function buildTriton(def, { world, own, srcMat }) {
     if (!list.length) continue;
     const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!['position', 'normal'].includes(a)) q.deleteAttribute(a); if (q.index === null) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
     list.forEach((q) => q.dispose()); gg.computeVertexNormals();
-    const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = ['steel', 'slab', 'grey', 'pale'].includes(k) && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
+    const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = ['steel', 'slab', 'grey', 'pale', 'hab'].includes(k) && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
   }
 
   // ── Anillo de cohetes en el fondo de la sima ──

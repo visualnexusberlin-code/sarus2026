@@ -215,3 +215,14 @@ function blinkShader(m) {
   const base = m.customProgramCacheKey.bind(m);
   m.customProgramCacheKey = () => base() + '|skyBlink';
 }
+
+// Baliza intermitente por posición de mundo (fase fija por celda de 6 m): sin atributos, sobrevive a la fusión de geometrías.
+export function blinkByPos(m, uT, key = 'blinkPos') {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = uT;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBkW;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vBkW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBkW; uniform float uT;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float h = fract(sin(dot(floor(vBkW / 6.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453); float ph = fract(uT * (0.5 + h * 0.4) + h * 13.0); totalEmissiveRadiance *= 0.08 + 1.7 * exp(-ph * 8.0); }');
+  };
+  m.customProgramCacheKey = () => key;
+}
