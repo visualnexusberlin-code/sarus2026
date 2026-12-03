@@ -8,7 +8,7 @@ import { L } from './i18n.js';
 
 export const SARUS = { name: 'SARUS', full: 'Solar Advanced Racing Union Series', origin: 'Speed Advanced Racing Über Skies' };
 
-// ── Ruta del campeonato: trece nodos en el orden del Solar Map ──
+// ── Ruta del campeonato: trece nodos del Solar Map que agrupan las dieciséis fases ──
 // circuits: ids internos de circuits.js (Marte tiene dos). belt: aún sin circuito.
 export const NODES = [
   { n: 1, id: 'earth', label: L('TIERRA', 'EARTH'), title: 'ARCADIA', system: L('TIERRA', 'EARTH'), place: L('COSTA DE ARCADIA', 'ARCADIA COAST'), circuits: ['arcadia'] },

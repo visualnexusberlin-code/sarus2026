@@ -704,7 +704,7 @@ CIRCUITS.forEach((c, i) => {
   const nd = NODES.find((n) => n.circuits.includes(c.id));
   c.mapNode = nd;
   c.lore = CIRCUIT_LORE[c.id];
-  c.num = String(nd.n).padStart(2, '0') + (nd.circuits.length > 1 ? '·' + 'AB'[nd.circuits.indexOf(c.id)] : '');
+  c.num = String(i + 1).padStart(2, '0');   // número de fase 01–16 (el nodo del mapa puede agrupar dos)
   c.cards = [`${c.num} · ${nd.system}`, c.name];
 });
 

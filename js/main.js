@@ -958,8 +958,9 @@ function showMenu() {
   $('menu').hidden = false;
   const c = lastUnlocked();
   $('menuRaceSub').textContent = G.resume ? `${tr('Continuar', 'Continue')} · ${circuitById(G.resume.pick).name}` : `${c.num} · ${c.name}`;
-  const open = NODES.filter((n) => n.circuits.some((id) => G.unlocked.has(id))).length;
-  $('menuMapSub').textContent = `${open} / ${NODES.length} ${tr('nodos abiertos', 'nodes open')}`;
+  // se cuentan fases (circuitos), no nodos del mapa: Marte, Júpiter y Saturno tienen dos
+  const open = CIRCUITS.filter((x) => G.unlocked.has(x.id)).length;
+  $('menuMapSub').textContent = `${open} / ${CIRCUITS.length} ${tr('fases abiertas', 'phases open')}`;
   if (!IS_TOUCH) document.querySelector('.mbtn.primary')?.focus();
 }
 
@@ -1277,8 +1278,8 @@ function goMap() {
   const st = G.map.nodes.map((nd) => ({ status: nodeStatus(nd) }));
   G.map.setState(st);
   G.map.nodes.forEach((nd, i) => { nd.el.className = `mnode ${st[i].status}`; });
-  const done = G.map.nodes.filter((nd) => nodeStatus(nd) === 'done').length;
-  $('mapProg').textContent = `${tr('Ruta del campeonato', 'Championship route')} · ${done} / ${NODES.filter((n) => n.circuits.length).length} ${tr('completados', 'completed')}`;
+  const done = CIRCUITS.filter((x) => G.done.has(x.id)).length;
+  $('mapProg').textContent = `${tr('Ruta del campeonato', 'Championship route')} · ${done} / ${CIRCUITS.length} ${tr('fases completadas', 'phases completed')}`;
   G.map.controls.enabled = true;
   $('map').hidden = false;
   mapLook();
@@ -1308,7 +1309,7 @@ function selectNode(nd, circId) {
   const card = $('mapCard');
   card.innerHTML = `
     <button class="mc-close" type="button" aria-label="${tr('Cerrar', 'Close')}">×</button>
-    <div class="mc-num"><span class="num">${c ? c.num : String(nd.n).padStart(2, '0')} / ${String(NODES.length).padStart(2, '0')}</span><span class="st ${cs}">${STATUS_TXT[cs]}</span></div>
+    <div class="mc-num"><span class="num">${c ? c.num : String(nd.n).padStart(2, '0')} / ${String(CIRCUITS.length).padStart(2, "0")}</span><span class="st ${cs}">${STATUS_TXT[cs]}</span></div>
     <h2>${c ? c.name : nd.title}</h2>
     <span class="mc-loc">${nd.system} · ${nd.place}</span>
     ${ids.length > 1 ? `<div class="mc-tabs">${ids.map((x) => { const k = circuitById(x); return `<button class="chip" type="button" data-tab="${x}" aria-pressed="${x === id}">${k.num} ${k.name}</button>`; }).join('')}</div>` : ''}
