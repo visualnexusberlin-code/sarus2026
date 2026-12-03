@@ -427,9 +427,10 @@ CIRCUITS.push({
     },
     clouds: { scale: 1.1, cover: 0.55, opacity: 0.75, light: [1.0, 0.76, 0.52], shadow: [0.62, 0.4, 0.32] },
   },
+  // (sin la corona lejana: a más de ~3 km la bruma las dejaba en recortes planos que no se entendían)
   // aerostatos de la colonia: torres-colmena colgadas de globos, comidas por el ácido, con ventanas en barrido
   // (señal GENS), balizas rojas, láseres de navegación y un solo haz cian como acento (dic. 2026, mood board)
-  skyline: { n: 56, near: 450, far: 7000, sunBias: 0.55, h: [300, 1300], drop: 800, color: 0x5e3a34, rough: 0.85, lamp: 0xff4a24, seed: 19,
+  skyline: { n: 30, near: 450, far: 2600, sunBias: 0.55, h: [300, 1100], drop: 800, color: 0x5e3a34, rough: 0.85, lamp: 0xff4a24, seed: 19,
     windows: { color: 0xffb064, density: 0.34, k: 3.2 }, streak: [0.55, 0.62, 0.4], blink: true,
     float: { color: 0x9a7066, k: 0.45 }, beam: { n: 3, color: 0x58e2ff, len: 6000 }, lasers: { n: 9, color: 0xff2a14 } },
   light: { sun: 0xffc896, sunI: 2.8, hemiSky: 0xf0b080, hemiGround: 0x7a4a3a, hemiI: 1.0, env: 0.75 },
