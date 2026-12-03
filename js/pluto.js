@@ -14,6 +14,8 @@ import { Track } from './track.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { buildRaceRings } from './rings.js';
 import { QUALITY } from './quality.js';
+import { facadeShader, blinkByPos } from './skyline.js';
+import { buildPitComplex } from './pitcomplex.js';
 
 // Planta en el sentido de carrera (x este, z sur), en metros antes de escalar, con la cota de cada punto.
 // 0 = línea de meta, en la recta de Belton (hacia el oeste)
@@ -147,6 +149,14 @@ function groundMaterial(EL) {
           vec3 ice = mix(vec3(0.82, 0.8, 0.76), vec3(0.55, 0.68, 0.86), smoothstep(0.5, 0.8, mix(tF(p / 900.0 + 4.0), tF(pw / 900.0 + 4.0), wW)));
           ice *= 0.85 + 0.2 * c;
           col = mix(col, ice, gIce * 0.85);
+          // estratos en las paredes: bancos de tolinas oscuras y hielo claro por altura, con cornisas escarchadas;
+          // rompen la «tela» lisa de las paredes de la fosa vistas desde la pista
+          { float hh = vGW.y + 7.0 * tF(pw / 120.0 + 11.0) + 2.0 * tN(pw / 18.0);
+            float bandS = tF(vec2(hh / 11.0, 0.7)), ledge = smoothstep(0.84, 0.97, fract(hh / 17.0));
+            float aaS = clamp(1.0 - fwidth(hh) / 9.0, 0.0, 1.0) * smoothstep(0.15, 0.5, 1.0 - abs(vGN.y));
+            col *= mix(1.0, 0.55 + 0.6 * bandS, aaS);
+            col = mix(col, vec3(0.78, 0.8, 0.84), ledge * aaS * 0.55);
+            gBump += (bandS * 2.0 + ledge * 3.0) * aaS; }
           // crestas brillantes: grietas heladas finas (como en la referencia)
           vec2 wp = p + (vec2(tF(p / 300.0), tF(p / 300.0 + 5.0)) - 0.5) * 220.0;
           float cr = tVor(wp, 380.0);
@@ -169,7 +179,7 @@ function groundMaterial(EL) {
           normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2)); }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.05, 0.035, 0.04);');
   };
-  m.customProgramCacheKey = () => 'pluGround2';
+  m.customProgramCacheKey = () => 'pluGround4';
   return m;
 }
 
@@ -611,7 +621,15 @@ export function buildPluto(def, { world, own, srcMat }) {
     white: new THREE.MeshStandardMaterial({ color: 0x101418, emissive: 0xfff0dc, emissiveIntensity: 3.0 }),
     cold: new THREE.MeshStandardMaterial({ color: 0x0a1626, emissive: 0x8fc8ff, emissiveIntensity: 3.0 }),
     red: new THREE.MeshStandardMaterial({ color: 0x2a0505, emissive: 0xff2a14, emissiveIntensity: 3.4 }),
+    // complejo de boxes de la colonia minera: hormigón oscuro con chorreones de óxido, interiores ámbar, vidrio, balizas
+    hab: new THREE.MeshStandardMaterial({ color: 0x50463f, roughness: 0.85, metalness: 0.15, emissive: 0x060404 }),
+    bay: new THREE.MeshStandardMaterial({ color: 0x1a0f06, emissive: 0xffa458, emissiveIntensity: 1.6 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x0c0a0a, roughness: 0.18, metalness: 0.6, emissive: 0x1a120c, emissiveIntensity: 0.4 }),
+    blink: new THREE.MeshStandardMaterial({ color: 0x200404, emissive: 0xff3a1a, emissiveIntensity: 4.0 }),
   };
+  facadeShader(SM.hab, { windows: { color: 0xffb070, density: 0.26, k: 1.8, cell: [3.0, 3.4], scan: 40 }, streak: [0.78, 0.55, 0.44] });   // chorreones de óxido
+  facadeShader(SM.glass, { windows: { color: 0xffc890, density: 0.5, k: 1.1, cell: [2.4, 2.8], scan: 30 } });
+  blinkByPos(SM.blink, uni.uT, 'pluBlink');
   own.push(...Object.values(SM));
   const arch = Object.fromEntries(Object.keys(SM).map((k) => [k, []]));
   const cyl = (a, b, r, list, seg = 10, r2 = r) => {
@@ -819,13 +837,7 @@ export function buildPluto(def, { world, own, srcMat }) {
 
   // ── Superficie: boxes y tribuna en la recta, pilotes, mástiles, torres en el borde de Elliot ──
   {
-    const sA = L - 520, sB = L - 120;
-    for (let q = sA; q < sB; q += 40) {
-      const g = hframe(q);
-      hbox(g, -44, 7, 22, 18, 40.5, arch.slab); hbox(g, -32.9, 8, 0.3, 4, 36, arch.warm); hbox(g, -44, 16.6, 24, 1.2, 41, arch.rust);
-      if (Math.round(q / 40) % 3 === 0) { hbox(g, -44, 34, 3, 36, 3, arch.steel); hbox(g, -44, 52.5, 5, 1.5, 5, arch.white); }
-    }
-    for (let q = sA + 80; q < sB - 40; q += 40) { const g = hframe(q); for (let k = 0; k < 6; k++) hbox(g, 34 + k * 3.5, 1.5 + k * 2.2, 3.5, 3 + k * 4.4, 40.5, arch.grey); hbox(g, 46, 18, 22, 1, 40.5, arch.rust); }
+    buildPitComplex(hframe, L, { mass: arch.slab, bay: arch.bay, door: arch.grey, sign: arch.cold, steel: arch.steel, hab: arch.hab, glass: arch.glass, rad: arch.rust, blink: arch.blink, hazard: arch.hazard, step: arch.grey, seat: arch.bay });
     for (let q = 10; q < L; q += 30) {
       if (ug(q)) continue;
       for (const sd of [-1, 1]) { const top = P3(q, sd * 9, -1.6), gy = terrain(top.x, top.z) - 3; if (top.y - gy < 4) continue; cyl(new THREE.Vector3(top.x, gy, top.z), top, 1.1, arch.slab, 8, 0.8); }
@@ -879,7 +891,7 @@ export function buildPluto(def, { world, own, srcMat }) {
     if (!list.length) continue;
     const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!['position', 'normal'].includes(a)) q.deleteAttribute(a); if (q.index === null) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
     list.forEach((q) => q.dispose()); gg.computeVertexNormals();
-    const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = ['steel', 'slab', 'grey', 'rust'].includes(k) && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
+    const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = ['steel', 'slab', 'grey', 'rust', 'hab'].includes(k) && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
   }
 
   // ── Anillo de cohetes en lo más hondo de las minas ──

@@ -15,6 +15,7 @@ import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGu
 import { buildRaceRings } from './rings.js';
 import { QUALITY } from './quality.js';
 import { facadeShader, blinkByPos } from './skyline.js';
+import { buildPitComplex } from './pitcomplex.js';
 
 // Planta en el sentido de carrera (x este, z sur), en metros antes de escalar. Cada punto lleva su cota (m, antes de YS).
 // 0 = línea de meta, en la recta de boxes (hacia el este)
@@ -839,48 +840,7 @@ export function buildTriton(def, { world, own, srcMat }) {
   // ── Superficie: boxes y tribuna en la recta de boxes, pilotes bajo el tablero alzado, mástiles de luz ──
   {
     const sA = L - 520, sB = L - 120;
-    // caja con desplazamiento a lo largo de la recta (z) y giro opcional alrededor de la tangente
-    const hb = (g, x, y, z, w, hh, d, list, rotZ = 0) => {
-      const bx = new THREE.BoxGeometry(w, hh, d); if (rotZ) bx.rotateZ(rotZ);
-      bx.applyMatrix4(new THREE.Matrix4().makeBasis(g.rH, new THREE.Vector3(0, 1, 0), g.tH));
-      bx.translate(g.p.x + g.rH.x * x + g.tH.x * z, g.p.y + y, g.p.z + g.rH.z * x + g.tH.z * z); list.push(bx); return bx;
-    };
-    // boxes: garajes abajo (interior cálido, puertas a medio subir), voladizo, planta de control con vidrio inclinado, radiadores
-    let mi = 0;
-    for (let q = sA; q < sB; q += 40, mi++) {
-      const g = hframe(q);
-      hb(g, -47, 4, 0, 16, 10, 40.5, arch.slab);                                   // masa trasera de la planta baja
-      for (const zb of [-13.4, 0, 13.4]) {
-        hb(g, -38.85, 3.6, zb, 0.2, 6.4, 11, arch.warm);                           // fondo del garaje encendido
-        const up = 0.35 + 0.5 * h2(q, zb);                                          // puerta subida a distintas alturas
-        hb(g, -34.2, 8.6 - up * 2.4, zb, 0.4, 2.8 + (1 - up) * 3.2, 12.2, arch.grey);
-        hb(g, -33.45, 9.55, zb, 0.15, 0.35, 9, arch.cold);                          // rótulo de la escudería
-      }
-      for (const zc of [-20, -6.7, 6.7, 20]) hb(g, -33.7, 4.5, zc, 1.4, 11, 1.6, arch.steel);
-      hb(g, -42, 10.4, 0, 26, 1.2, 40.5, arch.steel);                               // voladizo sobre el carril de boxes
-      hb(g, -45.5, 15, 0, 17, 8, 40.5, arch.hab);                                   // planta de control
-      hb(g, -36.4, 15, 0, 0.5, 8.4, 40.5, arch.glass, -0.28);                       // vidrio inclinado hacia la pista
-      hb(g, -35.6, 11.3, 0, 0.3, 0.3, 40, arch.cold);
-      hb(g, -45.5, 19.6, 0, 18.5, 1.2, 41, arch.steel);
-      if (mi % 2 === 0) for (let k = 0; k < 5; k++) hb(g, -52 + k * 3, 23.4, -8, 0.3, 6.4, 16, arch.pale);   // radiadores
-      if (mi % 3 === 1) { hb(g, -50, 31, 12, 0.6, 22, 0.6, arch.steel); hb(g, -50, 42.6, 12, 1.2, 1.2, 1.2, arch.blink); }
-      if (mi % 4 === 2) { hb(g, -54.6, 10, -19, 3.4, 20, 3.4, arch.hab); hb(g, -54.6, 20.5, -19, 3.8, 1, 3.8, arch.hazard); }   // torre de escalera
-    }
-    // torre de control junto a la meta, tras los boxes
-    { const g = hframe(L - 150);
-      hb(g, -64, 30, 0, 10, 62, 10, arch.hab);
-      hb(g, -60, 64, 0, 24, 8, 18, arch.glass); hb(g, -60, 68.6, 0, 26, 1.4, 20, arch.steel); hb(g, -60, 59.7, 0, 25, 0.6, 19, arch.steel);
-      hb(g, -64, 76, 0, 0.8, 14, 0.8, arch.steel); hb(g, -64, 83.6, 0, 1.6, 1.6, 1.6, arch.blink);
-      hb(g, -52, 61, 0, 2, 3.4, 22, arch.hazard); }
-    // tribuna enfrente: gradas con filas de luz, marquesina volada sobre pilares con banda fría y faja de aviso
-    for (let q = sA + 80; q < sB - 40; q += 40) {
-      const g = hframe(q);
-      for (let k = 0; k < 6; k++) { hb(g, 34 + k * 3.5, 1.5 + k * 2.2, 0, 3.5, 3 + k * 4.4, 40.5, arch.pale); if (k % 2 === 0) hb(g, 32.3 + k * 3.5, 2.8 + 4.4 * k, 0, 0.2, 0.25, 39, arch.warm); }
-      for (const zc of [-18, 18]) hb(g, 56.5, 17, zc, 1.4, 34, 1.4, arch.steel);
-      hb(g, 44.5, 33.5, 0, 25, 1, 40.5, arch.steel, -0.1);
-      hb(g, 32.4, 32.1, 0, 0.4, 1.6, 40.5, arch.hazard);
-      hb(g, 57.6, 13, 0, 1, 26, 40.5, arch.hab);                                    // muro trasero
-    }
+    buildPitComplex(hframe, L, { mass: arch.slab, bay: arch.warm, door: arch.grey, sign: arch.cold, steel: arch.steel, hab: arch.hab, glass: arch.glass, rad: arch.pale, blink: arch.blink, hazard: arch.hazard, step: arch.pale, seat: arch.warm });
     for (let q = 10; q < L; q += 30) {
       if (ug(q)) continue;
       for (const sd of [-1, 1]) { const top = P3(q, sd * 9, -1.6), gy = terrain(top.x, top.z) - 3; if (top.y - gy < 4) continue; cyl(new THREE.Vector3(top.x, gy, top.z), top, 1.1, arch.slab, 8, 0.8); }
