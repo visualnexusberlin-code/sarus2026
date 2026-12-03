@@ -164,9 +164,10 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
 
 // Fachadas: ventanas por plantas (con barrido vertical tipo «señal») y chorreones de desgaste, en espacio de mundo.
 // A distancia, la rejilla se funde en su brillo medio (sin centelleo).
-function facadeShader(m, opts) {
+export function facadeShader(m, opts) {
   const W = opts.windows, ST = opts.streak;
   const wc = W ? new THREE.Color(W.color ?? 0xffb070) : null;
+  const [CW, CH] = (W && W.cell) || [9, 7], SP = (W && W.scan) || 420;   // celda de ventana (m) y periodo del barrido
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = trackUniforms.uTime;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkW; varying vec3 vSkN;')
@@ -182,13 +183,13 @@ function facadeShader(m, opts) {
           float aa = clamp(1.0 - length(fwidth(vSkW)) / 6.0, 0.0, 1.0);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(${ST.map((x) => Number(x).toFixed(3)).join(',')}), st * skSide * mix(0.35, 1.0, aa)); }` : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        ${W ? `{ vec2 cell = vec2(skU / 9.0, vSkW.y / 7.0), ci = floor(cell), cf = fract(cell);
+        ${W ? `{ vec2 cell = vec2(skU / ${CW.toFixed(2)}, vSkW.y / ${CH.toFixed(2)}), ci = floor(cell), cf = fract(cell);
           float colH = skH(vec2(ci.x, 1.3));
           float lit = step(skH(ci), ${(W.density ?? 0.32).toFixed(3)});
           float dead = step(0.93, skH(ci + 17.0)) * step(0.5, fract(uTime * (1.5 + colH * 4.0) + colH * 9.0));
           float win = step(0.18, cf.x) * step(cf.x, 0.82) * step(0.3, cf.y) * step(cf.y, 0.75);
           // barrido: una franja que sube por algunas columnas, como una señal que se lee
-          float scan = step(0.82, colH) * smoothstep(0.0, 0.08, fract(vSkW.y / 420.0 - uTime * (0.05 + colH * 0.05) + colH * 7.0)) * (1.0 - smoothstep(0.08, 0.2, fract(vSkW.y / 420.0 - uTime * (0.05 + colH * 0.05) + colH * 7.0)));
+          float scan = step(0.82, colH) * smoothstep(0.0, 0.08, fract(vSkW.y / ${SP.toFixed(1)} - uTime * (0.05 + colH * 0.05) + colH * 7.0)) * (1.0 - smoothstep(0.08, 0.2, fract(vSkW.y / ${SP.toFixed(1)} - uTime * (0.05 + colH * 0.05) + colH * 7.0)));
           float sharp = clamp(1.0 - max(fwidth(cell.x), fwidth(cell.y)) * 1.6, 0.0, 1.0);
           float v = mix(${((W.density ?? 0.32) * 0.26).toFixed(3)}, win * max(lit * (1.0 - dead), scan), sharp) + scan * (1.0 - sharp) * 0.25;
           skWinC = vec3(${wc.r.toFixed(3)}, ${wc.g.toFixed(3)}, ${wc.b.toFixed(3)}) * v * skSide * ${(W.k ?? 1.6).toFixed(3)}; }` : ''}`)
@@ -201,7 +202,7 @@ function facadeShader(m, opts) {
         #endif`);
   };
   const base = m.customProgramCacheKey.bind(m);
-  m.customProgramCacheKey = () => base() + '|skyFacade' + (W ? 'w' + (W.color ?? 0) + (W.density ?? 0) : '') + (ST ? 's' + ST.join() : '');
+  m.customProgramCacheKey = () => base() + '|skyFacade' + (W ? 'w' + (W.color ?? 0) + (W.density ?? 0) + CW + CH + SP : '') + (ST ? 's' + ST.join() : '');
 }
 
 function blinkShader(m) {

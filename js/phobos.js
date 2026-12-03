@@ -15,6 +15,7 @@ import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGu
 import { buildRaceRings } from './rings.js';
 import { TILE, BAKE, gpuBake } from './miranda.js';
 import { QUALITY } from './quality.js';
+import { facadeShader } from './skyline.js';
 
 // Trazado (px del plano). Salida hacia el noreste: primera curva, subida, curva del fondo del cráter,
 // boca A, caverna (entrada, horquilla, salida), túnel largo, boca B, chicane, curva del puerto, última curva
@@ -58,7 +59,7 @@ function layout() {
 }
 
 // ── Materiales ──
-// Roca y regolito: gris pardo (las fotos de la Mars Express), cráteres y estrías horneados; en las paredes,
+// Roca y regolito: gris pardo, cráteres y estrías horneados; en las paredes,
 // estrías y estratos. Arriba se mira con la vertical local del cuerpo (las laderas de la luna se ven como suelo).
 function rockMaterial(tex, center, cave = false) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
@@ -118,7 +119,12 @@ function rockMaterial(tex, center, cave = false) {
             vec4 bx = texture2D(uRock, p.zy / 37.0 + 0.3), by = texture2D(uRock, p.xz / 37.0 + 0.3), bz = texture2D(uRock, p.xy / 37.0 + 0.3);
             float A = ax.a * tw.x + ay.a * tw.y + az.a * tw.z, Gc = ax.g * tw.x + ay.g * tw.y + az.g * tw.z, Bc = bx.g * tw.x + by.g * tw.y + bz.g * tw.z;
             vec3 tri = mix(vec3(0.1, 0.095, 0.09), vec3(0.5, 0.47, 0.44), clamp(A * 0.6 + Gc * 0.5 + (Bc - 0.5) * 0.5 - 0.15, 0.0, 1.0));
-            ${cave ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, tri, smoothstep(0.3, 0.9, rSteep)); rNw = normalize(mix(rNw, n, smoothstep(0.3, 0.9, rSteep)));'} }
+            ${cave ? '' : `{ // estratos y cornisas en las paredes: bandas por altura con ondulación, que rompen el estirado
+              float hh = dot(p, up) + 6.0 * rn(vec2(a / 90.0, 3.0)) + 2.5 * rn(vec2(a / 23.0, 9.0));
+              float band = rn(vec2(hh / 9.0, 1.7)), ledge = smoothstep(0.82, 0.97, fract(hh / 14.0));
+              float aaS = clamp(1.0 - fwidth(hh) / 8.0, 0.0, 1.0);
+              tri *= mix(1.0, (0.78 + 0.34 * band) * (1.0 - 0.35 * ledge), aaS); }`}
+            ${cave ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, tri, smoothstep(0.06, 0.5, rSteep)); rNw = normalize(mix(rNw, n, smoothstep(0.06, 0.5, rSteep)));'} }
           ${cave ? `{ vec3 tw = pow(abs(n), vec3(4.0)); tw /= (tw.x + tw.y + tw.z);
             vec4 ax = texture2D(uRock, p.zy / 230.0), ay = texture2D(uRock, p.xz / 230.0), az = texture2D(uRock, p.xy / 230.0);
             vec4 bx = texture2D(uRock, p.zy / 37.0 + 0.3), by = texture2D(uRock, p.xz / 37.0 + 0.3), bz = texture2D(uRock, p.xy / 37.0 + 0.3);
@@ -136,7 +142,7 @@ function rockMaterial(tex, center, cave = false) {
             acc += lam * r * r / (l2 + r * r * 0.3) * (i % 2 == 0 ? vec3(1.0, 0.72, 0.42) : vec3(0.55, 0.8, 1.0)); }
           totalEmissiveRadiance += diffuseColor.rgb * acc * 0.16; }` : ''}`);
   };
-  m.customProgramCacheKey = () => (cave ? 'phCave' + (cave.lamps || []).length : 'phRock') + '5';
+  m.customProgramCacheKey = () => (cave ? 'phCave' + (cave.lamps || []).length : 'phRock') + '6';
   return m;
 }
 
@@ -302,7 +308,7 @@ export function buildPhobos(def, { world, own, srcMat, renderer }) {
   };
   const inHall = (x, z, k = 1) => (((x - hall.x) / (HALL_R[0] * k)) ** 2 + ((z - hall.z) / (HALL_R[1] * k)) ** 2);
 
-  // ── Cotas: superficie suavizada; dentro, a −150 m con el valle de Le Tunnel; caverna plana ──
+  // ── Cotas: superficie suavizada; dentro, a −150 m con el valle del túnel; caverna plana ──
   const g = (f, c, w) => { let d = Math.abs(f - c); d = Math.min(d, 1 - d); return Math.exp(-((d * total / w) ** 2)); };
   const inInt = (i) => i >= ci.inA && i <= ci.outB;
   let base = S.map((p) => natural(p.x, p.z));
@@ -504,7 +510,21 @@ export function buildPhobos(def, { world, own, srcMat, renderer }) {
   const pale = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.42, metalness: 0.35, emissive: 0x23262c }); own.push(pale);
   const warm = new THREE.MeshStandardMaterial({ color: 0x302010, emissive: 0xffb070, emissiveIntensity: 3.2 }); own.push(warm);
   const cyan = new THREE.MeshStandardMaterial({ color: 0x0a2030, emissive: 0x7fdcff, emissiveIntensity: 3.2 }); own.push(cyan);
-  const arch = { metal: [], pale: [], warm: [], cyan: [] };
+  // hábitat: chapa clara curtida por el polvo, ventanas por plantas con barrido de «señal» y chorreones de regolito
+  const hab = new THREE.MeshStandardMaterial({ color: 0xb4afa6, roughness: 0.62, metalness: 0.3, emissive: 0x141210 }); own.push(hab);
+  facadeShader(hab, { windows: { color: 0xffb070, density: 0.22, k: 1.7, cell: [3.2, 3.6], scan: 60 }, streak: [0.58, 0.54, 0.48] });
+  // paneles solares: vidrio azul negro que refleja las estrellas y el sol
+  const panel = new THREE.MeshStandardMaterial({ color: 0x18202c, roughness: 0.22, metalness: 0.75, emissive: 0x05080c }); own.push(panel);
+  // balizas: parpadeo por posición (fase fija por baliza, sin atributos)
+  const blink = new THREE.MeshStandardMaterial({ color: 0x200404, emissive: 0xff3a1a, emissiveIntensity: 4.0 }); own.push(blink);
+  blink.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = uni.uT;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBkW;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vBkW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBkW; uniform float uT;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float h = fract(sin(dot(floor(vBkW / 6.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453); float ph = fract(uT * (0.5 + h * 0.4) + h * 13.0); totalEmissiveRadiance *= 0.08 + 1.7 * exp(-ph * 8.0); }');
+  };
+  blink.customProgramCacheKey = () => 'phBlink';
+  const arch = { metal: [], pale: [], warm: [], cyan: [], hab: [], panel: [], blink: [] };
   const tube = (s0, s1, mat) => {
     const gg = sweepSeg(s0, s1, 3, octC, false, { noWiden: true, uPer: true });
     const mesh = new THREE.Mesh(gg, mat); mesh.receiveShadow = true; mesh.castShadow = true; world.add(mesh); own.push(gg);
@@ -542,11 +562,14 @@ export function buildPhobos(def, { world, own, srcMat, renderer }) {
   const module = (cx, cy, cz, yaw, w, h, d) => {
     const m4 = new THREE.Matrix4().makeRotationY(yaw).setPosition(cx, cy, cz);
     const add = (list, geo, x, yy, z) => { geo.translate(x, yy, z); geo.applyMatrix4(m4); list.push(geo); };
-    add(arch.pale, new THREE.BoxGeometry(w, h, d), 0, h / 2, 0);
+    add(arch.hab, new THREE.BoxGeometry(w, h, d), 0, h / 2, 0);
     add(arch.metal, new THREE.BoxGeometry(w * 1.04, 1.2, d * 1.06), 0, 0.6, 0);
     add(arch.metal, new THREE.BoxGeometry(w * 1.02, 0.8, d * 1.08), 0, h * 0.62, 0);
     const nW = Math.max(1, Math.floor(w / 4.2));
-    for (let k = 0; k < nW; k++) { const x = -w / 2 + (k + 0.5) * w / nW; add(rnd() < 0.7 ? arch.warm : arch.cyan, new THREE.BoxGeometry(w / nW * 0.62, 1.1, 0.2), x, h * 0.45, d / 2 + 0.05); }
+    for (let k = 0; k < nW; k++) { const x = -w / 2 + (k + 0.5) * w / nW; if (rnd() < 0.35) add(rnd() < 0.7 ? arch.warm : arch.cyan, new THREE.BoxGeometry(w / nW * 0.62, 0.5, 0.2), x, 1.9, d / 2 + 0.05); }
+    // antena de techo con baliza; algunos módulos, una placa de servicio arrancada (hueco oscuro en la fachada)
+    if (rnd() < 0.55) { const ax = (rnd() - 0.5) * w * 0.6, ah = 6 + rnd() * 10; add(arch.metal, new THREE.BoxGeometry(0.45, ah, 0.45), ax, h + ah / 2, -d * 0.25); add(arch.blink, new THREE.BoxGeometry(1.0, 1.0, 1.0), ax, h + ah + 0.5, -d * 0.25); }
+    if (rnd() < 0.4) add(arch.metal, new THREE.BoxGeometry(w * 0.22, h * 0.3, 0.3), (rnd() - 0.5) * w * 0.5, h * (0.3 + rnd() * 0.4), d / 2 + 0.12);
     add(arch.cyan, new THREE.BoxGeometry(w * 0.9, 0.25, 0.2), 0, h * 0.82, d / 2 + 0.05);
     for (const sx of [-1, 1]) add(arch.metal, new THREE.BoxGeometry(1.2, h * 1.05, 1.4), sx * (w / 2 + 0.4), h * 0.52, d / 2 - 0.3);
     if (rnd() < 0.6) { const pc = new THREE.CylinderGeometry(0.7, 0.7, w * 1.1, 10); pc.rotateZ(Math.PI / 2); add(arch.metal, pc, 0, h + 1.2, d * 0.2); }
@@ -612,11 +635,84 @@ export function buildPhobos(def, { world, own, srcMat, renderer }) {
     for (const l of hallLamps) { const lg = new THREE.CylinderGeometry(3.2, 4.2, 1.2, 12); lg.translate(l.x, Y_HALL + HALL_H * 0.86, l.z); arch.warm.push(lg); const c = new THREE.CylinderGeometry(0.25, 0.25, HALL_H * 0.2, 6); c.translate(l.x, Y_HALL + HALL_H * 0.96, l.z); arch.metal.push(c); }
     void placed;
   }
+  // ── Explotación minera al aire, a lo largo de la pista: castilletes de celosía, campos solares, depósitos ──
+  // Orgullo de colonia en un cuerpo hostil: estructuras de pie, remendadas, con balizas. Todo fundido por material.
+  {
+    const sunD = phobosSunDir(), Y = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), qy = new THREE.Quaternion();
+    const frameAt = (x, gy, z, yaw) => {   // base local: vertical del cuerpo en ese punto (Phobos es pequeño: se nota)
+      const up = new THREE.Vector3(x - MC0.x, gy - MC0.y, z - MC0.z).normalize();
+      q.setFromUnitVectors(Y, up); qy.setFromAxisAngle(Y, yaw);
+      return new THREE.Matrix4().compose(new THREE.Vector3(x, gy, z), q.clone().multiply(qy), new THREE.Vector3(1, 1, 1));
+    };
+    const put = (list, geo, m4) => { geo.applyMatrix4(m4); list.push(geo); };
+    const beam = (list, a, b, t, m4) => {   // viga entre dos puntos locales
+      const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+      const g0 = new THREE.BoxGeometry(t, len, t);
+      g0.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, d.clone().normalize()));
+      g0.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); put(list, g0, m4);
+    };
+    const V = (x, y2, z) => new THREE.Vector3(x, y2, z);
+    const derrick = (m4, H) => {
+      const B = 5 + H * 0.05, T = 1.6, lv = Math.max(3, Math.round(H / 12));
+      const at = (i, k) => { const t = k / lv, r = lerp(B, T, t), a = (i + 0.5) * Math.PI / 2; return V(Math.cos(a) * r * 1.41, t * H, Math.sin(a) * r * 1.41); };
+      for (let i = 0; i < 4; i++) beam(arch.metal, at(i, 0), at(i, lv), 0.9, m4);
+      for (let k = 1; k <= lv; k++) for (let i = 0; i < 4; i++) {
+        beam(arch.metal, at(i, k), at((i + 1) % 4, k), 0.4, m4);
+        if (rnd() < 0.9) beam(arch.metal, (k + i) % 2 ? at(i, k - 1) : at(i, k), (k + i) % 2 ? at((i + 1) % 4, k) : at((i + 1) % 4, k - 1), 0.3, m4);   // alguna riostra falta
+      }
+      const top = new THREE.BoxGeometry(T * 3.4, 1.4, T * 3.4); top.translate(0, H + 0.7, 0); put(arch.pale, top, m4);
+      // pluma de grúa y cable hasta el suelo
+      const L2 = H * (0.3 + rnd() * 0.2), ar = rnd() * Math.PI * 2, tip = V(Math.cos(ar) * L2, H + 1, Math.sin(ar) * L2);
+      beam(arch.metal, V(0, H + 1.2, 0), tip, 0.7, m4); beam(arch.metal, tip, V(tip.x, H * (0.25 + rnd() * 0.4), tip.z), 0.12, m4);
+      for (const pnt of [V(0, H + 2.2, 0), tip.clone().setY(H + 1.8)]) { const lb = new THREE.BoxGeometry(1.3, 1.3, 1.3); lb.translate(pnt.x, pnt.y, pnt.z); put(arch.blink, lb, m4); }
+      // caseta al pie, con ventanas
+      const hut = new THREE.BoxGeometry(B * 1.6, 7, B * 1.1); hut.translate(B * 1.6, 3.5, 0); put(arch.hab, hut, m4);
+    };
+    const solar = (x, gy, z) => {
+      const yawS = Math.atan2(sunD.x, sunD.z), m4 = frameAt(x, gy, z, yawS), tilt = Math.max(0.15, Math.acos(Math.min(1, Math.max(0, sunD.y))));
+      const rows = 3 + Math.floor(rnd() * 3), cols = 4 + Math.floor(rnd() * 4);
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        if (rnd() < 0.12) continue;                                   // panel perdido
+        const px = (c - (cols - 1) / 2) * 9.5, pz = (r - (rows - 1) / 2) * 11;
+        const broken = rnd() < 0.08, tl = broken ? tilt * 0.3 + 0.5 : tilt;
+        const pg = new THREE.BoxGeometry(8.6, 0.25, 6); pg.rotateX(-tl); pg.rotateZ(broken ? (rnd() - 0.5) * 0.6 : 0); pg.translate(px, 3.2, pz); put(arch.panel, pg, m4);
+        const post = new THREE.BoxGeometry(0.4, 3.2, 0.4); post.translate(px, 1.6, pz); put(arch.metal, post, m4);
+      }
+      const mast = new THREE.BoxGeometry(0.5, 18, 0.5); mast.translate(-(cols / 2) * 9.5 - 4, 9, 0); put(arch.metal, mast, m4);
+      const lb = new THREE.BoxGeometry(1.1, 1.1, 1.1); lb.translate(-(cols / 2) * 9.5 - 4, 18.6, 0); put(arch.blink, lb, m4);
+    };
+    const tanks = (m4) => {
+      const nT = 2 + Math.floor(rnd() * 3), lie = rnd() < 0.5;
+      for (let k = 0; k < nT; k++) {
+        const r = 5 + rnd() * 4, h = 12 + rnd() * 10, cg = new THREE.CylinderGeometry(r, r, h, 18);
+        if (lie) { cg.rotateZ(Math.PI / 2); cg.translate(0, r + 1.5, k * (r * 2 + 3)); } else cg.translate(k * (r * 2 + 4), h / 2, 0);
+        put(arch.pale, cg, m4);
+        for (const f of [-0.35, 0.35]) { const bd = new THREE.CylinderGeometry(r * 1.03, r * 1.03, 0.8, 18); if (lie) { bd.rotateZ(Math.PI / 2); bd.translate(h * f, r + 1.5, k * (r * 2 + 3)); } else bd.translate(k * (r * 2 + 4), h / 2 + h * f, 0); put(arch.metal, bd, m4); }
+        const lp = new THREE.BoxGeometry(1.2, 0.6, 1.2); if (lie) lp.translate(0, r * 2 + 1.8, k * (r * 2 + 3)); else lp.translate(k * (r * 2 + 4), h + 0.4, 0); put(k % 2 ? arch.warm : arch.blink, lp, m4);
+      }
+    };
+    let nM = 0;
+    const step = QUALITY.lite ? 420 : 280;
+    for (let s0 = 40; s0 < L; s0 += step * (0.75 + rnd() * 0.5)) {
+      if (zone(s0) !== 0 || zone(s0 - 80) !== 0 || zone(s0 + 80) !== 0) continue;
+      track.sample(s0, F);
+      const rt = new THREE.Vector3(F.right.x, 0, F.right.z).normalize(), side = rnd() < 0.5 ? -1 : 1;
+      const off = 17.6 * track.wAt(s0) + 60 + rnd() * 170;
+      const x = F.pos.x + rt.x * side * off, z = F.pos.z + rt.z * side * off;
+      if (clearOf(x, z, 90) < 55) continue;
+      const gy = terrain(x, z) - 0.5, kind = rnd();
+      if (kind < 0.38) derrick(frameAt(x, gy, z, rnd() * Math.PI), 50 + rnd() * 45);
+      else if (kind < 0.7) solar(x, gy, z);
+      else tanks(frameAt(x, gy, z, Math.atan2(rt.x, rt.z) + (rnd() - 0.5) * 0.5));
+      nM++;
+    }
+    console.info('[SRS] PHOBOS: estructuras mineras', nM);
+  }
   for (const [k, list] of Object.entries(arch)) {
     if (!list.length) continue;
     const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!['position', 'normal'].includes(a)) q.deleteAttribute(a); if (!q.index) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
     list.forEach((q) => q.dispose()); gg.computeVertexNormals();
-    const mesh = new THREE.Mesh(gg, { metal, pale, warm, cyan }[k]); mesh.castShadow = k === 'metal' || k === 'pale'; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
+    const mesh = new THREE.Mesh(gg, { metal, pale, warm, cyan, hab, panel, blink }[k]); mesh.castShadow = k === 'metal' || k === 'pale' || k === 'hab' || k === 'panel'; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
   }
 
   // ── Marte, estrellas ──

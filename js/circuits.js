@@ -236,7 +236,7 @@ CIRCUITS.push({
 });
 
 // Sexta fase: PHOBOS, la luna de Marte. Superficie, cráter Stickney, túneles octogonales y una gran caverna
-// con módulos industriales (trazado inspirado en Mónaco 1950; phobos.js)
+// con módulos industriales (trazado propio; phobos.js)
 CIRCUITS.push({
   id: 'phobos',
   name: 'PHOBOS',
