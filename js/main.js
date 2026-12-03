@@ -971,6 +971,7 @@ function hideLayers() {
 }
 
 function showMenu() {
+  if (G.cup?.over) { G.cup = null; try { sessionStorage.removeItem(RESUME_KEY); } catch (e) { /* */ } }
   if (G.training) stopTraining();
   hideLayers();
   G.state = 'menu';
@@ -1043,6 +1044,7 @@ function prewarmHangar() {
 }
 
 function goSelect() {
+  if (G.cup?.over) { G.cup = null; try { sessionStorage.removeItem(RESUME_KEY); } catch (e) { /* */ } }
   if (G.training) stopTraining();
   hideLayers();
   G.state = 'select';
@@ -1284,6 +1286,7 @@ function restoreLook() {
 }
 
 function goMap() {
+  if (G.cup?.over) { G.cup = null; try { sessionStorage.removeItem(RESUME_KEY); } catch (e) { /* */ } }
   if (G.training) stopTraining();
   hideLayers();
   G.state = 'map';
@@ -1921,10 +1924,14 @@ function finish() {
   const cut = cutPreview(), meOut = cut.includes(G.ship);
   $('resCut').hidden = !cut.length;
   $('resCut').className = 'res-cut' + (meOut ? ' me' : '');
+  // la regla es la misma para todas (Dear, 3-12): si tu nave cae en el corte, tu campeonato termina aquí; ya no se puede
+  // repetir la carrera para salvarse (las rivales nunca han podido)
+  if (meOut) G.cup.over = true;
   if (cut.length) $('resCut').textContent = meOut
-    ? tr(`Fuera del campeonato · tu nave queda descalificada · repite la carrera para salvarte`, `Out of the championship · your ship is disqualified · race again to stay in`)
+    ? tr(`Fuera del campeonato · eliminado en la carrera ${G.cup.round + 1} de ${CIRCUITS.length} · el próximo campeonato empieza en ${CIRCUITS[0].name}`, `Out of the championship · eliminated in race ${G.cup.round + 1} of ${CIRCUITS.length} · the next championship starts at ${CIRCUITS[0].name}`)
     : `${tr('Quedan fuera del campeonato', 'Out of the championship')} · ${cut.map((s) => s.name).join(' · ')}`;
   if (meOut) nb.hidden = true;
+  for (const k of ['KeyR', 'KeyV']) { const b = document.querySelector(`#results [data-key="${k}"]`); if (b) b.hidden = !!meOut; }
   $('resUnlock').hidden = !unlocking;
   if (unlocking) $('resUnlock').textContent = `${tr('Desbloqueado', 'Unlocked')} · ${nx.name}`;
   r.resultsTimer = 0;
@@ -2297,9 +2304,10 @@ function tick(dt) {
   else if (G.state === 'intro' && input.hit('Enter', 'Space', 'Escape', 'PadA', 'PadStart')) { G.intro.t = G.intro.duration - 0.01; }
   else if (['countdown', 'race', 'finished'].includes(G.state)) {
     if (input.hit('KeyP', 'Escape', 'PadStart') && G.state !== 'finished') { G.paused = !G.paused; $('pause').hidden = !G.paused; if (G.state !== 'finished') audio.setEngines(!G.paused); }
-    if (input.hit('KeyR', 'PadSelect')) restart(false);
+    const cupOver = G.state === 'finished' && G.cup?.over;   // eliminado del campeonato: ni repetir ni cambiar de nave
+    if (!cupOver && input.hit('KeyR', 'PadSelect')) restart(false);
     if (G.paused && input.hit('KeyI')) restart(true);
-    if ((G.paused || G.state === 'finished') && input.hit('KeyV')) goSelect();
+    if (!cupOver && (G.paused || G.state === 'finished') && input.hit('KeyV')) goSelect();
     if (G.state === 'finished' && input.hit('KeyN')) goNext();
     if (input.hit('KeyH')) setAssist(!G.assistOn);
   }
