@@ -33,6 +33,10 @@ export const MER = {
   TR: 22, TC: 8,                       // tubo de las horquillas (apotema y altura del eje)
 };
 
+// Tramos de las galerías (dic. 2026, mood «orgullo y desgaste»): fundición (colada naranja en el abismo, hollín arriba,
+// luces ámbar) y servicio (luces cian). Tramos de 720 m: F S F F S … (misma regla en el shader, aritmética entera).
+export const MER_ZONE = 720;
+const isFoundry = (s) => { const z = ((Math.floor(s / MER_ZONE) % 5) + 5) % 5; return z === 0 || z === 2 || z === 3; };
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 function h2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
@@ -160,10 +164,10 @@ function concreteMaterial(uni, opts = {}) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uT = uni.uT;
     sh.uniforms.uHoles = { value: [...m.userData.holes, ...Array(NH * 3).fill(0).map(() => new THREE.Vector4(0, 0, 0, -1))].slice(0, NH * 3) };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCu; varying vec3 vCW; attribute float aLow; varying float vLow;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vCu = uv; vCW = (modelMatrix * vec4(transformed, 1.0)).xyz; vLow = aLow;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCu; varying vec3 vCW; attribute float aLow; varying float vLow; attribute float aDk; varying float vDk;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vCu = uv; vCW = (modelMatrix * vec4(transformed, 1.0)).xyz; vLow = aLow; vDk = aDk;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vCu; varying vec3 vCW; varying float vLow; uniform float uT; uniform vec4 uHoles[${NH * 3}];
+      varying vec2 vCu; varying vec3 vCW; varying float vLow; varying float vDk; uniform float uT; uniform vec4 uHoles[${NH * 3}];
       ${NOISE}`)
       .replace('void main() {', 'void main() {\n  vec3 cGlow = vec3(0.0); float cSeam = 0.0;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
@@ -179,6 +183,12 @@ function concreteMaterial(uni, opts = {}) {
           float e = min(min(f.x, 1.0 - f.x) * 12.0, min(f.y, 1.0 - f.y) * 9.0);
           cSeam = (1.0 - smoothstep(0.04, 0.16, e)) * aa;
           float pv = mH(cell);
+          float zn = mod(floor(s / ${MER_ZONE.toFixed(1)}), 5.0);
+          float fz = (zn < 0.5 || (zn > 1.5 && zn < 3.5)) ? 1.0 : 0.0;   // tramo de fundición
+          // la entrada y salida de cada tramo se funden en 60 m
+          float zf = fract(s / ${MER_ZONE.toFixed(1)}) * ${MER_ZONE.toFixed(1)};
+          float zEdge = smoothstep(0.0, 60.0, zf) * smoothstep(${MER_ZONE.toFixed(1)}, ${(MER_ZONE - 60).toFixed(1)}, zf);
+          vec3 lampC = mix(vec3(0.25, 0.8, 1.0), vec3(1.0, 0.62, 0.26), fz);
           vec3 col = vec3(${opts.ceil ? '0.16, 0.157, 0.152' : opts.floor ? '0.08, 0.078, 0.076' : '0.34, 0.33, 0.315'}) * (0.82 + 0.3 * pv);
           // regueros verticales (la lluvia de polvo y aceite de siglos) y manchas
           float streak = mN(vec2(s * 0.45, u * 0.012 + pv * 7.0)) * mN(vec2(s * 0.08 + 3.0, u * 0.05));
@@ -188,6 +198,9 @@ function concreteMaterial(uni, opts = {}) {
           vec2 g = fract(q * vec2(3.0, 2.0)) - 0.5;
           float tie = (1.0 - smoothstep(0.035, 0.06, length(g * vec2(4.0, 4.5) / vec2(3.0, 2.0)))) * aa * aa;
           col *= 1.0 - 0.55 * tie - 0.5 * cSeam;
+          // fundición: hollín que sube por los muros y techos; metal y hormigón tostados
+          col *= 1.0 - fz * (${'0.45' } * smoothstep(30.0, 110.0, u) ${''}) * (0.7 + 0.3 * mF(vec2(s, u) / 25.0));
+          col *= mix(vec3(1.0), vec3(1.06, 0.97, 0.88), fz);
           ${opts.ceil || opts.floor ? '' : `
           // franja de peligro en el zócalo de algunos tramos
           float hz = mix(0.5, step(0.5, fract((u + s) / 2.2)), aa);
@@ -203,7 +216,12 @@ function concreteMaterial(uni, opts = {}) {
           float dots = 1.0 - smoothstep(0.45, 0.6, abs(fract(s / 4.0) - 0.5) * 4.0);
           float dot1 = lband * mix(dots, 0.33, farK);
           float lit = step(0.18, mH(vec2(floor(s / 60.0), row)));
-          cGlow += vec3(0.85, 0.92, 1.0) * dot1 * onRow * lit * 2.6;
+          cGlow += lampC * dot1 * onRow * lit * 2.6;
+          // fundición: resplandor de la colada que sube desde el abismo (u: altura desde el fondo)
+          // (aDk: cota del tablero + 10000; sin ella, sin resplandor). Sólo bajo el tablero: fuerte en el abismo, se apaga al llegar al tablero
+          float hd = vCW.y - (vDk - 10000.0);
+          float up = step(1.0, vDk) * (1.0 - smoothstep(-30.0, 3.0, hd)) * (0.35 + 0.65 * smoothstep(-10.0, -120.0, hd));
+          cGlow += vec3(1.0, 0.36, 0.05) * fz * zEdge * up * (0.75 + 0.25 * sin(uT * 0.9 + s * 0.01)) * 0.7;
           // placas retroiluminadas sueltas (como las de la referencia): luz blanca difusa muy baja
           float bl = step(0.986, mH(cell + 31.0));
           cGlow += vec3(0.8, 0.84, 0.88) * bl * (0.2 + 0.1 * mN(vec2(s, u) / 3.0)) * (1.0 - cSeam);
@@ -213,7 +231,15 @@ function concreteMaterial(uni, opts = {}) {
           ${opts.floor ? `
           // el fondo: luces sueltas muy abajo (escala)
           float sp = step(0.992, mH(floor(vec2(s, u) / 6.0)));
-          cGlow += mix(vec3(1.0, 0.55, 0.2), vec3(0.6, 0.85, 1.0), mH(floor(vec2(s, u) / 6.0) + 2.0)) * sp * 2.0;` : ''}
+          cGlow += mix(vec3(1.0, 0.55, 0.2), vec3(0.6, 0.85, 1.0), mH(floor(vec2(s, u) / 6.0) + 2.0)) * sp * 2.0;
+          // fundición: canales de colada que corren despacio por el fondo
+          {
+            float lv = mF(vec2(s * 0.02 - uT * 0.03, u * 0.05)) * 0.6 + mF(vec2(s * 0.07 + uT * 0.05, u * 0.15)) * 0.4;
+            float vein = smoothstep(0.52, 0.6, lv) * (1.0 - smoothstep(0.66, 0.8, lv));
+            float pool = smoothstep(0.7, 0.85, lv);
+            cGlow += vec3(1.0, 0.42, 0.08) * fz * zEdge * (vein * 2.4 + pool * 1.2) * (0.85 + 0.15 * sin(uT * 1.7 + s * 0.03));
+            col = mix(col, vec3(0.05, 0.03, 0.02), fz * 0.6);
+          }` : ''}
           ${opts.ceil ? `
           // rejillas del techo con luz fría de vez en cuando
           // (no en techos bajos: en el túnel de las bocas una rejilla de 12 × 9 m a pocos metros parecía una losa o un trozo de pilar suelto)
@@ -236,7 +262,7 @@ function concreteMaterial(uni, opts = {}) {
 }
 
 // Haces de luz en la bruma (rejillas del techo, el sol que entra por el pozo)
-function beamMaterial(uni, col, k = 0.08) {
+function beamMaterial(uni, col, k = 0.08, dust = false) {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
     uniforms: { uT: uni.uT, uCol: { value: new THREE.Vector3(...col) }, uK: { value: k } },
@@ -259,6 +285,11 @@ function beamMaterial(uni, col, k = 0.08) {
         float along = smoothstep(0.0, 0.05, y) * pow(max(1.0 - y, 0.0), 1.4);
         along *= 0.8 + 0.2 * sin(vUv.x * 40.0 + y * 9.0 + uT * 0.4);
         float near = smoothstep(8.0, 70.0, vD);
+        ${dust ? `// polvo en suspensión que cae despacio dentro del haz
+        vec2 dq = vec2(vUv.x * 90.0, vUv.y * 260.0 + uT * 1.2); vec2 di = floor(dq), df = fract(dq) - 0.5;
+        float dh = fract(sin(dot(di, vec2(12.9898, 78.233))) * 43758.5453);
+        float mote = step(0.965, dh) * (1.0 - smoothstep(0.08, 0.22, length(df))) * (0.6 + 0.4 * sin(uT * 3.0 + dh * 40.0));
+        along *= 1.0 + mote * 9.0 * smoothstep(0.02, 0.2, y);` : ''}
         gl_FragColor = vec4(uCol * core * along * uK * near, 1.0);
       }`,
   });
@@ -555,6 +586,51 @@ export function buildMercury(def, { world, own, srcMat }) {
       const sp = new THREE.Sprite(mat); sp.position.copy(sunC); sp.scale.setScalar(SUN_R * sc); sp.renderOrder = -2; sp.frustumCulled = false; world.add(sp); own.push(mat);
     }
   }
+  // parasoles del pozo (dic. 2026): placas enormes sobre mástiles en el borde, encaradas al sol y deformadas por el
+  // calor, algunas rotas. Se recortan contra el sol y dan escala y tiempo al pozo.
+  {
+    const plates = [], masts = [], up = new THREE.Vector3(0, 1, 0), NPS = lite ? 4 : 6;
+    for (let k = 0; k < NPS; k++) {
+      const a = k / NPS * Math.PI * 2 + 0.4 + (h2(k, 51) - 0.5) * 0.5;
+      const r = MER.RR + 30 + 40 * h2(k, 52), hgt = 150 + 90 * h2(k, 53);
+      const base = new THREE.Vector3(Cc.x + Math.cos(a) * r, MER.RIM - 6, Cc.z + Math.sin(a) * r);
+      const W = 200 + 90 * h2(k, 54), H = 70 + 30 * h2(k, 55);
+      // placa subdividida, combada y caída por un borde
+      const pg = new THREE.PlaneGeometry(W, H, 18, 7), pp = pg.attributes.position;
+      for (let j = 0; j < pp.count; j++) {
+        const x = pp.getX(j) / W, y = pp.getY(j) / H;
+        const sag = (0.5 - y) * (0.5 - y) * 30 * h2(k, 56) + Math.max(0, x - 0.1) ** 2 * 90 * h2(k, 57) + Math.sin(x * 9 + k) * 2.5 + vn(x * 6 + k, y * 4) * 6;
+        pp.setZ(j, -sag); pp.setY(j, pp.getY(j) - Math.max(0, x - 0.25) ** 2 * 60 * h2(k, 58));
+      }
+      // jirones: faltan celdas en un borde
+      const keep = [], ix = pg.index.array; for (let t = 0; t < ix.length; t += 6) { const cx = pp.getX(ix[t]) / W, cy = pp.getY(ix[t]) / H; if (!(cx > 0.3 && h2(Math.floor(cx * 18) + k * 7, Math.floor(cy * 7)) > 0.82)) keep.push(...ix.slice(t, t + 6)); }
+      pg.setIndex(keep); pg.computeVertexNormals();
+      const face = SUN.clone(); face.y = Math.max(face.y, 0.35); face.normalize();
+      pg.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), face));
+      const top = base.clone().add(new THREE.Vector3(0, hgt, 0)); pg.translate(top.x, top.y, top.z); plates.push(pg);
+      for (const off of [-W * 0.28, W * 0.28]) {
+        const side = new THREE.Vector3().crossVectors(face, up).normalize().multiplyScalar(off);
+        const a0 = base.clone().add(side), a1 = top.clone().add(side).addScaledVector(face, -6);
+        const d = a1.clone().sub(a0), len = d.length(), c = new THREE.CylinderGeometry(2.2, 3.4, len, 8); c.translate(0, len / 2, 0);
+        c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d.normalize())); c.translate(a0.x, a0.y, a0.z); masts.push(c);
+      }
+    }
+    const pm = new THREE.MeshStandardMaterial({ color: 0x2c2a2e, roughness: 0.42, metalness: 0.85, emissive: 0x1a0c04, side: THREE.DoubleSide });
+    pm.onBeforeCompile = (sh) => {    // metal azulado por el calor, con quemaduras
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPW;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vPW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vPW;\n${NOISE}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          { float n = mF(vPW.xz / 18.0 + vPW.y / 30.0); diffuseColor.rgb = mix(vec3(0.16, 0.2, 0.3), vec3(0.42, 0.3, 0.2), smoothstep(0.35, 0.7, n));
+            diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.2, 0.5, mF(vPW.xz / 5.0)); }`);
+    };
+    pm.customProgramCacheKey = () => 'merParasol';
+    own.push(pm);
+    for (const list of [plates, masts]) {
+      const gg = mergeGeometries(list.map((q) => { if (!q.index) q.setIndex([...Array(q.attributes.position.count).keys()]); for (const at of Object.keys(q.attributes)) if (!['position', 'normal'].includes(at)) q.deleteAttribute(at); return q; }), false);
+      list.forEach((q) => q.dispose());
+      const mesh = new THREE.Mesh(gg, pm); mesh.name = 'CALORIS | parasols'; mesh.castShadow = !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
+    }
+  }
   // estrellas (pocas: el sol lo apaga todo)
   {
     const n = 2600, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
@@ -659,15 +735,15 @@ export function buildMercury(def, { world, own, srcMat }) {
   // une el último tramo con el primero si la vuelta los conecta
   if (runs.length > 1 && runs[0][0] === 0 && runs[runs.length - 1][1] === NG - 1) { const last = runs.pop(); runs[0] = [last[0] - NG, runs[0][1]]; }
   const sweepHall = (i0, i1, profFn, mat, shadow) => {
-    const pos = [], uv = [], low = [], idx = []; let m = 0;
+    const pos = [], uv = [], low = [], dk = [], idx = []; let m = 0;
     for (let i = i0; i <= i1; i++) {
       const g = G6[(i + NG) % NG], prof = profFn(g); m = prof.length;
       let per = 0; const lo = 1 - sstep(32, 52, g.H);   // techo bajo (túnel de las bocas): sin rejillas de luz
-      prof.forEach(([x, h], k) => { pos.push(g.p.x + g.rH.x * x, g.p.y + h, g.p.z + g.rH.z * x); if (k) per += Math.hypot(prof[k][0] - prof[k - 1][0], prof[k][1] - prof[k - 1][1]); uv.push(per, i * STEP); low.push(lo); });
+      prof.forEach(([x, h], k) => { pos.push(g.p.x + g.rH.x * x, g.p.y + h, g.p.z + g.rH.z * x); if (k) per += Math.hypot(prof[k][0] - prof[k - 1][0], prof[k][1] - prof[k - 1][1]); uv.push(per, i * STEP); low.push(lo); dk.push(g.p.y + 10000); });
     }
     const rows = i1 - i0;
     for (let r = 0; r < rows; r++) for (let k = 0; k < m - 1; k++) { const a = r * m + k, b = a + 1, c = a + m, d = c + 1; idx.push(a, c, b, b, c, d); }
-    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setAttribute('aLow', new THREE.Float32BufferAttribute(low, 1)); gg.setIndex(idx); gg.computeVertexNormals();
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setAttribute('aDk', new THREE.Float32BufferAttribute(dk, 1)); gg.setAttribute('aLow', new THREE.Float32BufferAttribute(low, 1)); gg.setIndex(idx); gg.computeVertexNormals();
     const mesh = new THREE.Mesh(gg, mat); mesh.receiveShadow = true; mesh.castShadow = shadow && !lite; world.add(mesh); own.push(gg);
   };
   for (const [a, b] of runs) {
@@ -696,29 +772,32 @@ export function buildMercury(def, { world, own, srcMat }) {
       if (PIPE(9 * k + 4.5, g || gg)) d = Math.min(d, 0.55);
       return d;
     };
-    const pos = [], uv = [], low = [], idx = [];
+    const pos = [], uv = [], low = [], dk = [], idx = [];
     const P = (g, sd, d, h) => [g.p.x + g.rH.x * sd * (g.W - d), g.p.y + h, g.p.z + g.rH.z * sd * (g.W - d)];
-    const quad = (v, t) => { const b = pos.length / 3; v.forEach((p, n) => { pos.push(...p); uv.push(...t[n]); low.push(0); }); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); };
-    let nP = 0;
+    const quad = (v, t) => { const b = pos.length / 3; v.forEach((p, n) => { pos.push(...p); uv.push(...t[n]); low.push(0); dk.push(curDk[n]); }); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); };
+    let nP = 0, curDk = [0, 0, 0, 0];
     for (let i = 0; i < NG; i += 2) {
       const g0 = G6[i], g1 = G6[(i + 2) % NG]; if (!ON(g0) || !ON(g1)) continue;
       const s0 = i * STEP, s1 = (i + 2) * STEP;
+      const a0 = g0.p.y + 10000, a1 = g1.p.y + 10000;
       for (const sd of [1, -1]) for (let k = 0; ; k++) {
         if (9 * (k + 1) > Math.min(g0.H - 6, g1.H - 6, TOP) + Math.min(g0.D, g1.D)) break;
         const d = depth(i, k, sd); if (d <= 0) continue;
         const u0 = 9 * k, u1 = u0 + 9, h0 = u0 - g0.D, h1 = u1 - g0.D, e0 = u0 - g1.D, e1 = u1 - g1.D;   // cotas por muestra: el fondo D cambia entre naves
+        curDk = [a0, a1, a1, a0];
         quad([P(g0, sd, d, h0), P(g1, sd, d, e0), P(g1, sd, d, e1), P(g0, sd, d, h1)], [[u0, s0], [u0, s1], [u1, s1], [u1, s0]]); nP++;
         // cantos: solo desde la placa que sobresale más (sin caras duplicadas)
         const dn = [depth(i, k - 1, sd), depth(i, k + 1, sd), depth(i - 2, k, sd), depth(i + 2, k, sd)];
         if (dn[0] < d) quad([P(g0, sd, dn[0], h0), P(g1, sd, dn[0], e0), P(g1, sd, d, e0), P(g0, sd, d, h0)], [[u0, s0], [u0, s1], [u0, s1], [u0, s0]]);
         if (dn[1] < d) quad([P(g0, sd, d, h1), P(g1, sd, d, e1), P(g1, sd, dn[1], e1), P(g0, sd, dn[1], h1)], [[u1, s0], [u1, s1], [u1, s1], [u1, s0]]);
-        if (dn[2] < d) quad([P(g0, sd, dn[2], h0), P(g0, sd, d, h0), P(g0, sd, d, h1), P(g0, sd, dn[2], h1)], [[u0, s0], [u0, s0], [u1, s0], [u1, s0]]);
-        if (dn[3] < d) quad([P(g1, sd, d, e0), P(g1, sd, dn[3], e0), P(g1, sd, dn[3], e1), P(g1, sd, d, e1)], [[u0, s1], [u0, s1], [u1, s1], [u1, s1]]);
+        if (dn[2] < d) { curDk = [a0, a0, a0, a0]; quad([P(g0, sd, dn[2], h0), P(g0, sd, d, h0), P(g0, sd, d, h1), P(g0, sd, dn[2], h1)], [[u0, s0], [u0, s0], [u1, s0], [u1, s0]]); }
+        if (dn[3] < d) { curDk = [a1, a1, a1, a1]; quad([P(g1, sd, d, e0), P(g1, sd, dn[3], e0), P(g1, sd, dn[3], e1), P(g1, sd, d, e1)], [[u0, s1], [u0, s1], [u1, s1], [u1, s1]]); curDk = [a0, a1, a1, a0]; }
       }
     }
     if (pos.length) {
       const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setAttribute('aLow', new THREE.Float32BufferAttribute(low, 1)); gg.setIndex(idx);
       gg.computeVertexNormals(); gg.computeBoundingSphere();
+      gg.setAttribute('aDk', new THREE.Float32BufferAttribute(dk, 1));
       const mesh = new THREE.Mesh(gg, CW); mesh.name = 'CALORIS | gallery relief'; mesh.receiveShadow = true; mesh.castShadow = !lite; world.add(mesh); own.push(gg);
       console.info('[SRS] relieve de la galería: placas', nP, 'triángulos', idx.length / 3);
     }
@@ -742,7 +821,7 @@ export function buildMercury(def, { world, own, srcMat }) {
 
   // ── Vestido de las naves: vigas, losas inclinadas, pasarelas, tuberías, péndolas, luces ──
   const hallG = G6.filter((g) => g.kind === 'hall');
-  const beamsCold = [], beamsWarm = [];
+  const beamsCold = [], beamsWarm = [], beamsSun = [];
   hallG.forEach((g, n) => {
     const i = Math.round(g.q / STEP);
     // vigas transversales cada 30 m
@@ -792,11 +871,21 @@ export function buildMercury(def, { world, own, srcMat }) {
       (h2(i, 6) < 0.6 ? beamsCold : beamsWarm).push(gg);
       hbox(g, x, g.H - 0.6, 6, 1, 6, arch.cold);
     }
+    // grietas del techo por las que entra el sol, con polvo (inclinadas según el sol)
+    if (i % 13 === 6 && g.H > 40 && h2(i, 21) > 0.35) {
+      const x = (h2(i, 22) - 0.5) * g.W * 1.1, top = new THREE.Vector3(g.p.x + g.rH.x * x, g.p.y + g.H + 3, g.p.z + g.rH.z * x);
+      const len = (g.H + g.D * 0.5) / Math.max(0.5, SUN.y), r0 = 1.2 + 1.5 * h2(i, 23), r1 = r0 * 3.2;
+      const gg = new THREE.CylinderGeometry(r0, r1, len, 14, 1, true); gg.translate(0, -len / 2, 0);
+      const uv = gg.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - uv.getY(k));
+      gg.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), SUN.clone().negate())); gg.translate(top.x, top.y, top.z);
+      beamsSun.push(gg);
+      hbox(g, x, g.H + 0.4, r0 * 2.6, 1.2, r0 * 5, arch.warm);    // la grieta, encendida por el sol
+    }
     void n;
   });
   // carteles pintados en los muros (códigos de galería): un atlas de texto, emisivo muy bajo
   {
-    const labels = ['16201', 'C-04', 'CALORIS', 'SECTOR 7', '−320 M', 'HG-12', 'KEEP CLEAR', 'DECK 3', '04-B', 'NO ENTRY', 'LEVEL 9', 'MRC'];
+    const labels = ['16201', 'C-04', 'CALORIS', 'SECTOR 7', '−320 M', 'HG-12', 'KEEP CLEAR', 'TURNO 12', 'FUNDICIÓN 4', 'NO ENTRY', 'HORNO 2211', 'RESISTIMOS'];   // rotulación de turno (dic. 2026)
     const c = document.createElement('canvas'); c.width = 1024; c.height = 768; const x2 = c.getContext('2d');
     x2.fillStyle = '#000'; x2.fillRect(0, 0, 1024, 768); x2.fillStyle = '#fff'; x2.textAlign = 'center'; x2.textBaseline = 'middle';
     labels.forEach((t, k) => { const col = k % 2, row = Math.floor(k / 2); x2.font = `bold ${t.length > 6 ? 70 : 104}px "Arial Narrow", Impact, sans-serif`; x2.fillText(t, 256 + col * 512, 64 + row * 128); });
@@ -970,7 +1059,8 @@ export function buildMercury(def, { world, own, srcMat }) {
   // haces de luz de las naves
   {
     const mC = beamMaterial(uni, [0.62, 0.78, 1.0], 0.06), mW = beamMaterial(uni, [1.0, 0.62, 0.3], 0.06); own.push(mC, mW);
-    for (const [l, m] of [[beamsCold, mC], [beamsWarm, mW]]) { if (!l.length) continue; const gg = mergeGeometries(l, false); l.forEach((q) => q.dispose()); const mesh = new THREE.Mesh(gg, m); mesh.renderOrder = 5; mesh.frustumCulled = false; world.add(mesh); own.push(gg); }
+    const mS = beamMaterial(uni, [1.0, 0.8, 0.5], 0.09, true); own.push(mS);
+    for (const [l, m] of [[beamsCold, mC], [beamsWarm, mW], [beamsSun, mS]]) { if (!l.length) continue; const gg = mergeGeometries(l, false); l.forEach((q) => q.dispose()); const mesh = new THREE.Mesh(gg, m); mesh.renderOrder = 5; mesh.frustumCulled = false; world.add(mesh); own.push(gg); }
   }
 
   // fusiona estructuras
