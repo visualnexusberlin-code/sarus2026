@@ -99,15 +99,27 @@ function cloudSeaMaterial(uniforms, sun, tex) {
           vec3 nrm = normalize(vec3(-g.x * 0.52, 1.0, -g.y * 0.52));
           float lit = clamp(dot(nrm, normalize(vec3(${sun.x.toFixed(3)}, ${Math.max(0.25, sun.y).toFixed(3)}, ${sun.z.toFixed(3)}))), 0.0, 1.0);
           float top = smoothstep(${(CLOUD_Y + 20).toFixed(1)}, ${(CLOUD_Y + 240).toFixed(1)}, vCW.y);
-          vec3 shade = mix(vec3(0.62, 0.38, 0.4), vec3(0.98, 0.72, 0.56), lit);
+          vec3 shade = mix(vec3(0.6, 0.36, 0.28), vec3(1.0, 0.72, 0.46), lit);   // ámbar (antes rosado)
           shade = mix(shade * 0.75, shade, top);
           float l2 = lit * lit, l6 = l2 * l2 * l2;
-          shade += vec3(1.0, 0.82, 0.6) * l6 * 0.35 * top;
+          shade += vec3(1.0, 0.8, 0.5) * l6 * 0.35 * top;
           diffuseColor.rgb = shade;
         }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.55;');
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * 0.55;
+        { // relámpagos dentro del mar de nubes (dic. 2026): celdas de 1,8 km que se encienden de vez en cuando,
+          // con doble destello; más fuertes en los valles, como si la tormenta estuviera debajo
+          vec2 lq = vCW.xz / 1800.0, lc = floor(lq);
+          float hc = fract(sin(dot(lc, vec2(41.3, 289.1))) * 43758.5453);
+          float tt = uTime * 0.55 + hc * 17.0, slot = floor(tt), ph = fract(tt);
+          float on = step(0.93, fract(sin(dot(lc + slot * 0.173, vec2(12.9898, 78.233))) * 43758.5453));
+          vec2 lo = fract(lq) - 0.5 - (vec2(hc, fract(hc * 7.3)) - 0.5) * 0.5;
+          float fl = on * (exp(-ph * 14.0) + 0.7 * exp(-abs(ph - 0.12) * 40.0));
+          float deep = 1.0 - smoothstep(${(CLOUD_Y + 20).toFixed(1)}, ${(CLOUD_Y + 240).toFixed(1)}, vCW.y);
+          totalEmissiveRadiance += vec3(1.0, 0.86, 0.98) * fl * exp(-dot(lo, lo) * 14.0) * (0.35 + 1.4 * deep) * 1.8;
+        }`);
   };
-  m.customProgramCacheKey = () => 'tipharesClouds2';
+  m.customProgramCacheKey = () => 'tipharesClouds3';
   return m;
 }
 

@@ -3,10 +3,21 @@
 // Solo cajas fusionadas en una malla (≈200 triángulos por torre); la niebla de altura (atmosphere.js) hace el resto:
 // cuanto más lejos, más se funden con el color del cielo. Se activa por circuito con `skyline` en circuits.js:
 //   skyline: { n, near, far, sunBias, h: [min, max], color, lamp, seed, drop, lift, free, rough, metal }
+// Kit «orgullo y desgaste» (dic. 2026, mood board de Dear), todo opcional por circuito:
+//   windows: { color, density, k }   ventanas por plantas en las fachadas; algunas columnas se encienden en barrido
+//                                    vertical (la «señal» GENS) y otras están muertas o parpadean
+//   streak:  [r, g, b]               chorreones verticales de desgaste (ácido, óxido, hollín) bajo cada junta
+//   blink:   true                     las balizas de los remates parpadean desfasadas (cada una a su ritmo)
+//   float:   { color, k }            envolturas de globo sobre las torres más altas, con cables (aerostatos de Venus)
+//   beam:    { n, color, len }       haz vertical de colonia en las n torres más altas (acento complementario)
+//   lasers:  { n, color }            láseres de navegación horizontales entre torres
+// Coste: el cuerpo sigue siendo una malla; ventanas, chorreones y parpadeo van en el shader; envolturas, haces y
+// láseres son 1 malla cada uno (≤ 4 órdenes de dibujo más por circuito).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from './config.js';
 import { QUALITY } from './quality.js';
+import { trackUniforms } from './dressing.js';
 
 export function buildSkyline(world, track, ground, opts = {}, own = []) {
   let seed = opts.seed ?? 17;
@@ -22,9 +33,12 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
   const sun = CONFIG.atmosphere.sunDir, sunAz = Math.atan2(sun.z, sun.x);
   const clearOf = (x, z, d) => pts.every((p) => (p.x - x) ** 2 + (p.z - z) ** 2 > d * d);
 
-  const body = [], lamps = [];
+  const body = [], lamps = [], tops = [];
   const box = (list, cx, cy, cz, w, h, d, rot) => {
-    const g = new THREE.BoxGeometry(w, h, d); g.rotateY(rot); g.translate(cx, cy, cz); list.push(g);
+    const g = new THREE.BoxGeometry(w, h, d); g.rotateY(rot); g.translate(cx, cy, cz);
+    if (list === lamps) { const ph = (((Math.sin(cx * 0.0131 + cz * 0.0173 + cy * 0.007) * 43758.5453) % 1) + 1) % 1;   // fase fija por posición: no altera la serie de colocación
+      g.setAttribute('aPhase', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count).fill(ph), 1)); }
+    list.push(g);
   };
   let placed = 0;
   for (let tries = 0; placed < n && tries < n * 20; tries++) {
@@ -47,6 +61,7 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
       const h = H * (c === 0 ? 1 : 0.45 + rnd() * 0.5), w = W * (0.7 + rnd() * 0.6), d = W * (0.6 + rnd() * 0.5);
       const lx = (c - (cols - 1) / 2) * W * (1.05 + rnd() * 0.5), [px, pz] = at(lx, (rnd() - 0.5) * W * 0.6);
       box(body, px, base + h / 2, pz, w, h, d, rot);
+      if (c === 0) tops.push({ x: px, z: pz, y: base + h, w, d, H: h, rot });
       // remate escalonado y antena
       const h2 = h * (0.06 + rnd() * 0.1);
       box(body, px, base + h + h2 / 2, pz, w * 0.55, h2, d * 0.55, rot);
@@ -75,6 +90,8 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
   }
   const mat = new THREE.MeshStandardMaterial({ color: opts.color ?? 0x1e1714, roughness: opts.rough ?? 1, metalness: opts.metal ?? 0 });
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x200805, emissive: opts.lamp ?? 0xff3a1a, emissiveIntensity: 3 });
+  if (opts.windows || opts.streak) facadeShader(mat, opts);
+  if (opts.blink) blinkShader(lampMat);
   own.push(mat, lampMat);
   const out = [];
   for (const [list, m] of [[body, mat], [lamps, lampMat]]) {
@@ -83,6 +100,117 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
     const mesh = new THREE.Mesh(g, m); mesh.name = 'SKYLINE | industrial silhouettes'; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false;
     world.add(mesh); out.push(mesh);
   }
-  console.info('[SRS] siluetas lejanas:', placed, 'torres ·', out.reduce((a, m) => a + m.geometry.index.count / 3, 0), 'triángulos');
+  const add = (geos, m, name) => {
+    if (!geos.length) { m.dispose(); return; }
+    const g = mergeGeometries(geos, false); geos.forEach((x) => x.dispose()); g.computeBoundingSphere(); own.push(g, m);
+    const mesh = new THREE.Mesh(g, m); mesh.name = name; mesh.frustumCulled = false; world.add(mesh); out.push(mesh);
+  };
+  const tall = tops.slice().sort((a, b) => b.y - a.y);
+  // aerostatos: envoltura de globo sobre las torres altas, sujeta con cuatro cables
+  if (opts.float) {
+    const env = [], cab = [], fk = opts.float.k ?? 0.4, up = new THREE.Vector3(0, 1, 0);
+    for (const t of tall.slice(0, Math.max(1, Math.round(tall.length * fk)))) {
+      const R = Math.max(t.w, t.d) * (1.2 + rnd() * 0.6), Ry = R * 0.62, cy = t.y + R * 0.55 + Ry;
+      const e = new THREE.SphereGeometry(1, 20, 12); e.scale(R * 1.25, Ry, R); e.rotateY(t.rot); e.translate(t.x, cy, t.z); env.push(e);
+      // cinturón de refuerzo
+      const belt = new THREE.CylinderGeometry(R * 1.27, R * 1.27, Ry * 0.08, 14, 1, true); belt.scale(1, 1, 0.8); belt.rotateY(t.rot); belt.translate(t.x, cy - Ry * 0.15, t.z); env.push(belt);
+      for (let k = 0; k < 4; k++) {
+        const a = t.rot + k * Math.PI / 2 + Math.PI / 4;
+        const A = new THREE.Vector3(t.x + Math.cos(a) * R * 0.8, cy - Ry * 0.55, t.z + Math.sin(a) * R * 0.7), B = new THREE.Vector3(t.x, t.y, t.z);
+        const dir = B.clone().sub(A), len = dir.length();
+        const c = new THREE.CylinderGeometry(R * 0.018 + 0.6, R * 0.018 + 0.6, len, 4, 1, true);
+        c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir.normalize())); c.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2); cab.push(c);
+      }
+    }
+    const envMat = new THREE.MeshStandardMaterial({ color: opts.float.color ?? 0xb08a80, roughness: 0.55, metalness: 0.35 });
+    if (opts.streak) facadeShader(envMat, { streak: opts.streak });
+    add(env.concat(cab), envMat, 'SKYLINE | aerostat envelopes');
+  }
+  // haz de colonia: cono aditivo que sube hasta perderse en la bruma (acento complementario)
+  if (opts.beam) {
+    const beams = [];
+    for (const t of tall.slice(0, opts.beam.n ?? 2)) {
+      const len = opts.beam.len ?? 5000, rB = Math.max(t.w, t.d) * 0.35, rT = rB * 6;
+      const g = new THREE.CylinderGeometry(rT, rB, len, 16, 1, true); g.translate(t.x, t.y + len / 2, t.z); beams.push(g);
+    }
+    const bm = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+      uniforms: { uCol: { value: new THREE.Color(opts.beam.color ?? 0x5fe6ff) }, uTime: trackUniforms.uTime },
+      vertexShader: 'varying vec2 vUv; varying vec3 vN, vV; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: `uniform vec3 uCol; uniform float uTime; varying vec2 vUv; varying vec3 vN, vV;
+        void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
+          float fade = pow(1.0 - vUv.y, 2.2) * smoothstep(0.0, 0.02, vUv.y);
+          float pulse = 0.8 + 0.2 * sin(uTime * 1.3 - vUv.y * 40.0);
+          gl_FragColor = vec4(uCol * 1.35, clamp(edge * fade * pulse * 0.7, 0.0, 1.0)); }`,
+    });
+    add(beams, bm, 'SKYLINE | colony beams');
+  }
+  // láseres de navegación: hilos horizontales entre torres vecinas
+  if (opts.lasers) {
+    const L = [], up = new THREE.Vector3(1, 0, 0);
+    for (let k = 0; k < (opts.lasers.n ?? 6) && tops.length > 1; k++) {
+      const a = tops[Math.floor(rnd() * tops.length)];
+      let b = null, bd = Infinity; for (const t of tops) { const dd = (t.x - a.x) ** 2 + (t.z - a.z) ** 2; if (t !== a && dd < bd && dd > 4e4) { bd = dd; b = t; } }
+      if (!b) continue;
+      const y = Math.min(a.y, b.y) * (0.55 + rnd() * 0.35) + Math.max(a.y, b.y) * 0;
+      const A = new THREE.Vector3(a.x, y, a.z), B = new THREE.Vector3(b.x, y, b.z), dir = B.clone().sub(A), len = dir.length();
+      const g = new THREE.BoxGeometry(len, 14, 14); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir.normalize())); g.translate((A.x + B.x) / 2, y, (A.z + B.z) / 2); L.push(g);
+    }
+    add(L, new THREE.MeshBasicMaterial({ color: opts.lasers.color ?? 0xff2a14, transparent: true, opacity: 0.85, depthWrite: false, fog: false }), 'SKYLINE | nav lasers');
+  }
+  console.info('[SRS] siluetas lejanas:', placed, 'torres ·', out.reduce((a, m) => a + (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, 0), 'triángulos');
   return out;
+}
+
+// Fachadas: ventanas por plantas (con barrido vertical tipo «señal») y chorreones de desgaste, en espacio de mundo.
+// A distancia, la rejilla se funde en su brillo medio (sin centelleo).
+function facadeShader(m, opts) {
+  const W = opts.windows, ST = opts.streak;
+  const wc = W ? new THREE.Color(W.color ?? 0xffb070) : null;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = trackUniforms.uTime;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkW; varying vec3 vSkN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSkW = (modelMatrix * vec4(transformed, 1.0)).xyz; vSkN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vSkW; varying vec3 vSkN; uniform float uTime; vec3 skWinC = vec3(0.0);
+      float skH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float skU = dot(vSkW.xz, vec2(-vSkN.z, vSkN.x));
+        float skSide = 1.0 - smoothstep(0.4, 0.7, abs(vSkN.y));
+        ${ST ? `{ float col = floor(skU / 3.5);
+          float st = smoothstep(0.55, 1.0, skH(vec2(col, 7.0))) * (0.55 + 0.45 * fract(vSkW.y / (60.0 + 140.0 * skH(vec2(col, 3.0)))));
+          float aa = clamp(1.0 - length(fwidth(vSkW)) / 6.0, 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(${ST.map((x) => Number(x).toFixed(3)).join(',')}), st * skSide * mix(0.35, 1.0, aa)); }` : ''}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        ${W ? `{ vec2 cell = vec2(skU / 9.0, vSkW.y / 7.0), ci = floor(cell), cf = fract(cell);
+          float colH = skH(vec2(ci.x, 1.3));
+          float lit = step(skH(ci), ${(W.density ?? 0.32).toFixed(3)});
+          float dead = step(0.93, skH(ci + 17.0)) * step(0.5, fract(uTime * (1.5 + colH * 4.0) + colH * 9.0));
+          float win = step(0.18, cf.x) * step(cf.x, 0.82) * step(0.3, cf.y) * step(cf.y, 0.75);
+          // barrido: una franja que sube por algunas columnas, como una señal que se lee
+          float scan = step(0.82, colH) * smoothstep(0.0, 0.08, fract(vSkW.y / 420.0 - uTime * (0.05 + colH * 0.05) + colH * 7.0)) * (1.0 - smoothstep(0.08, 0.2, fract(vSkW.y / 420.0 - uTime * (0.05 + colH * 0.05) + colH * 7.0)));
+          float sharp = clamp(1.0 - max(fwidth(cell.x), fwidth(cell.y)) * 1.6, 0.0, 1.0);
+          float v = mix(${((W.density ?? 0.32) * 0.26).toFixed(3)}, win * max(lit * (1.0 - dead), scan), sharp) + scan * (1.0 - sharp) * 0.25;
+          skWinC = vec3(${wc.r.toFixed(3)}, ${wc.g.toFixed(3)}, ${wc.b.toFixed(3)}) * v * skSide * ${(W.k ?? 1.6).toFixed(3)}; }` : ''}`)
+      // las ventanas atraviesan la bruma: se suman después de la niebla, que solo se come la mitad de su brillo
+      .replace('#include <fog_fragment>', `#include <fog_fragment>
+        #ifdef USE_FOG
+          gl_FragColor.rgb += skWinC * (1.0 - fogA * 0.55);
+        #else
+          gl_FragColor.rgb += skWinC;
+        #endif`);
+  };
+  const base = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => base() + '|skyFacade' + (W ? 'w' + (W.color ?? 0) + (W.density ?? 0) : '') + (ST ? 's' + ST.join() : '');
+}
+
+function blinkShader(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = trackUniforms.uTime;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPhase; varying float vPh;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vPh = aPhase;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPh; uniform float uTime;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float ph = fract(uTime * (0.45 + vPh * 0.5) + vPh * 13.0); totalEmissiveRadiance *= 0.12 + 1.6 * exp(-ph * 7.0); }');
+  };
+  const base = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => base() + '|skyBlink';
 }

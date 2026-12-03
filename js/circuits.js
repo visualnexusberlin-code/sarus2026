@@ -416,16 +416,21 @@ CIRCUITS.push({
     exposure: 0.74, saturation: 1.05, redKeep: 0.85,
     bloom: { strength: 0.55, radius: 0.7, threshold: 0.8 },
     sky: {
-      horizon: [0.96, 0.56, 0.4], zenith: [0.34, 0.22, 0.32], below: [0.78, 0.46, 0.4], zLow: -0.05, zHigh: 0.55,
+      horizon: [1.0, 0.6, 0.32], zenith: [0.5, 0.3, 0.2], below: [0.82, 0.48, 0.32], zLow: -0.05, zHigh: 0.55,   // ámbar ácido (antes rosa lavanda)
       glow: [1.0, 0.7, 0.38], glowK: 0.42, glowExp: 6,
       haloCol: [1.0, 0.86, 0.6], halo: 0.4, haloExp: 120,
       sun: [1.0, 0.92, 0.75], corona: 0.6, coronaExp: 1500, disc: 3.0, discExp: 30000,
+      bow: { deg: 42, w: 2.4, k: 0.13 },   // arco de color en la bruma, frente al sol (Venus Express vio una gloria en 2014)
     },
-    clouds: { scale: 1.1, cover: 0.55, opacity: 0.75, light: [1.0, 0.76, 0.58], shadow: [0.62, 0.38, 0.42] },
+    clouds: { scale: 1.1, cover: 0.55, opacity: 0.75, light: [1.0, 0.76, 0.52], shadow: [0.62, 0.4, 0.32] },
   },
-  skyline: { n: 44, near: 900, far: 8000, sunBias: 0.55, h: [300, 1300], drop: 800, color: 0x8a5a5e, rough: 0.85, lamp: 0xffc080, seed: 19 },   // agujas que salen del mar de nubes
-  light: { sun: 0xffc896, sunI: 2.8, hemiSky: 0xf0a890, hemiGround: 0x7a4a48, hemiI: 1.0, env: 0.75 },
-  grade: { tint: [1.05, 0.97, 0.94], vignette: 0.46, grain: 0.03, contrast: 0.34 },
+  // aerostatos de la colonia: torres-colmena colgadas de globos, comidas por el ácido, con ventanas en barrido
+  // (señal GENS), balizas rojas, láseres de navegación y un solo haz cian como acento (dic. 2026, mood board)
+  skyline: { n: 56, near: 450, far: 7000, sunBias: 0.55, h: [300, 1300], drop: 800, color: 0x5e3a34, rough: 0.85, lamp: 0xff4a24, seed: 19,
+    windows: { color: 0xffb064, density: 0.34, k: 3.2 }, streak: [0.55, 0.62, 0.4], blink: true,
+    float: { color: 0x9a7066, k: 0.45 }, beam: { n: 3, color: 0x58e2ff, len: 6000 }, lasers: { n: 9, color: 0xff2a14 } },
+  light: { sun: 0xffc896, sunI: 2.8, hemiSky: 0xf0b080, hemiGround: 0x7a4a3a, hemiI: 1.0, env: 0.75 },
+  grade: { tint: [1.06, 0.98, 0.88], vignette: 0.46, grain: 0.03, contrast: 0.36 },
   paint: {
     edge: [1.0, 0.82, 0.55], chev: [0.95, 0.55, 0.35], lane: [0.95, 0.9, 0.85],
     kerbA: [0.96, 0.93, 0.88], kerbB: [0.85, 0.62, 0.35], edgeGlow: 0.45, chevGlow: 0.3, kerbGlow: 0.15,
