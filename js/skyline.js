@@ -14,6 +14,7 @@
 // Coste: el cuerpo sigue siendo una malla; ventanas, chorreones y parpadeo van en el shader; envolturas, haces y
 // láseres son 1 malla cada uno (≤ 4 órdenes de dibujo más por circuito).
 import * as THREE from 'three';
+import { groundAO, contactShadows } from './contact.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from './config.js';
 import { QUALITY } from './quality.js';
@@ -33,9 +34,11 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
   const sun = CONFIG.atmosphere.sunDir, sunAz = Math.atan2(sun.z, sun.x);
   const clearOf = (x, z, d) => pts.every((p) => (p.x - x) ** 2 + (p.z - z) ** 2 > d * d);
 
-  const body = [], lamps = [], tops = [];
+  const body = [], lamps = [], tops = [], feet = []; let curBase = 0;
+  const grounded = !!ground && !opts.free && !opts.drop;   // el pie se ve: zócalo, escombro y sombra de contacto
   const box = (list, cx, cy, cz, w, h, d, rot) => {
     const g = new THREE.BoxGeometry(w, h, d); g.rotateY(rot); g.translate(cx, cy, cz);
+    if (list === body) g.setAttribute('aB', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count).fill(curBase), 1));
     if (list === lamps) { const ph = (((Math.sin(cx * 0.0131 + cz * 0.0173 + cy * 0.007) * 43758.5453) % 1) + 1) % 1;   // fase fija por posición: no altera la serie de colocación
       g.setAttribute('aPhase', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count).fill(ph), 1)); }
     list.push(g);
@@ -51,7 +54,7 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
     let gy = ground && !opts.free ? ground(x, z) : yMin; if (!Number.isFinite(gy)) gy = yMin;
     // `drop`: la torre baja esa altura bajo el suelo (en órbita o sobre un mar de nubes no se le ve el pie)
     const drop = opts.drop ? opts.drop * (0.6 + 0.8 * rnd()) : 0, lift = opts.lift ? (rnd() - 0.3) * opts.lift : 0;
-    const base = gy - 25 - drop + lift;
+    const base = gy - (grounded ? 4 : 25) - drop + lift; curBase = grounded ? gy : base;
     const H = drop + hMin + Math.pow(rnd(), 1.6) * (hMax - hMin) * (0.6 + 0.4 * (r - near) / (far - near));   // las lejanas, más altas
     const rot = Math.atan2(C.x - x, C.z - z) + (rnd() - 0.5) * 0.6;
     const ca = Math.cos(rot), sa = Math.sin(rot);
@@ -86,11 +89,27 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
       const jib = H * (0.35 + rnd() * 0.3), [jx, jz] = at(W * (cols + 1) - jib * 0.35, 0);
       box(body, jx, base + hc, jz, jib, W * 0.08, W * 0.08, rot);
     }
+    if (grounded) {
+      // zócalo corrido bajo el grupo, muelles de carga y escombro al pie: el bloque nace del suelo, no está posado
+      const span = W * (cols * 1.3 + 0.8), dep = W * 1.7, hp = 6 + rnd() * 14;
+      box(body, x, gy + hp / 2 - 2, z, span, hp + 4, dep, rot);
+      box(body, x, gy + hp + 0.6, z, span * 1.02, 1.2, dep * 1.03, rot);                   // cornisa del zócalo
+      for (let k = 0; k < 3; k++) { const [qx, qz] = at((rnd() - 0.5) * span * 0.8, dep * 0.5 + 3); box(body, qx, gy + 3, qz, W * 0.3, 6, 5, rot); }
+      for (let k = 0, nR = 7 + Math.floor(rnd() * 8); k < nR; k++) {
+        const a = rnd() * Math.PI * 2, rr = Math.max(span, dep) * (0.55 + rnd() * 0.35), sz = 2 + rnd() * 7;
+        const g = new THREE.BoxGeometry(sz * (0.8 + rnd()), sz * (0.4 + rnd() * 0.6), sz * (0.8 + rnd())); g.rotateY(rnd() * 3); g.rotateZ((rnd() - 0.5) * 0.5);
+        g.translate(x + Math.cos(a) * rr, gy + sz * 0.15, z + Math.sin(a) * rr); g.setAttribute('aB', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count).fill(gy), 1)); body.push(g);
+      }
+      feet.push({ x, z, y: gy, rx: span * 0.5 + 26 + span * 0.12, rz: dep * 0.5 + 24 + dep * 0.12, rot });
+    }
     placed++;
   }
   const mat = new THREE.MeshStandardMaterial({ color: opts.color ?? 0x1e1714, roughness: opts.rough ?? 1, metalness: opts.metal ?? 0 });
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x200805, emissive: opts.lamp ?? 0xff3a1a, emissiveIntensity: 3 });
   if (opts.windows || opts.streak) facadeShader(mat, opts);
+  facadeRelief(mat);
+  groundAO(mat, { reach: grounded ? 46 : 30, floor: grounded ? 0.22 : 0.4, key: 'skyAO' });
+  mat.userData.detailed = true;   // el despiece de paneles de cerca (detail.js) se vuelve grano a esta distancia
   if (opts.blink) blinkShader(lampMat);
   own.push(mat, lampMat);
   const out = [];
@@ -100,6 +119,7 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
     const mesh = new THREE.Mesh(g, m); mesh.name = 'SKYLINE | industrial silhouettes'; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false;
     world.add(mesh); out.push(mesh);
   }
+  if (grounded) contactShadows(world, feet, own, { name: 'SKYLINE | sombras de pie' });
   const add = (geos, m, name) => {
     if (!geos.length) { m.dispose(); return; }
     const g = mergeGeometries(geos, false); geos.forEach((x) => x.dispose()); g.computeBoundingSphere(); own.push(g, m);
@@ -225,4 +245,35 @@ export function blinkByPos(m, uT, key = 'blinkPos') {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n { float h = fract(sin(dot(floor(vBkW / 6.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453); float ph = fract(uT * (0.5 + h * 0.4) + h * 13.0); totalEmissiveRadiance *= 0.08 + 1.7 * exp(-ph * 8.0); }');
   };
   m.customProgramCacheKey = () => key;
+}
+
+// Relieve de fachada para bloques lisos vistos de cerca y de lejos: forjados cada planta, pilastras,
+// cornisas cada ~8 plantas que pillan la luz por arriba y sombrean por debajo. Se desvanece con fwidth
+// (sin grano a distancia) y se mezcla con lo que ya pinte el material.
+export function facadeRelief(m, { floorH = 4.2, bay = 7.5, every = 8 } = {}) {
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFrW; varying vec3 vFrN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vFrW = (modelMatrix * vec4(transformed, 1.0)).xyz; vFrN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFrW; varying vec3 vFrN;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec3 n = normalize(vFrN); float side = 1.0 - smoothstep(0.35, 0.6, abs(n.y));
+          float u = dot(vFrW.xz, vec2(-n.z, n.x));
+          float fy = vFrW.y / ${floorH.toFixed(2)}, fu = u / ${bay.toFixed(2)};
+          float aaF = clamp(1.0 - fwidth(fy) * 2.5, 0.0, 1.0), aaB = clamp(1.0 - fwidth(fu) * 2.5, 0.0, 1.0);
+          float slab = 1.0 - smoothstep(0.0, 0.12, abs(fract(fy) - 0.06));              // canto de forjado
+          float pil = 1.0 - smoothstep(0.0, 0.07, abs(fract(fu) - 0.5));                 // pilastra
+          float cy = fract(vFrW.y / ${(floorH * every).toFixed(2)});
+          float aaC = clamp(1.0 - fwidth(vFrW.y / ${(floorH * every).toFixed(2)}) * 8.0, 0.0, 1.0);
+          float cTop = smoothstep(0.0, 0.015, cy) * (1.0 - smoothstep(0.015, 0.03, cy));   // cornisa: arista clara
+          float cSh = smoothstep(0.03, 0.04, cy) * (1.0 - smoothstep(0.04, 0.09, cy));     // y su sombra debajo
+          float k = 1.0 - 0.28 * slab * aaF - 0.22 * pil * aaB - 0.35 * cSh * aaC + 0.35 * cTop * aaC;
+          // variación por crujía: paneles de distinto curtido, con media constante a distancia
+          float pv = fract(sin(dot(floor(vec2(fu, fy / 3.0)), vec2(127.1, 311.7))) * 43758.5453);
+          k *= mix(1.0, 0.86 + 0.28 * pv, aaB * aaF);
+          diffuseColor.rgb *= mix(1.0, k, side); }`);
+  };
+  m.customProgramCacheKey = () => prevKey() + '|facRelief' + floorH + bay + every;
+  return m;
 }

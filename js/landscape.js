@@ -2,6 +2,7 @@
 // Terreno (hierba, roca ocre, campos de lavanda / girasol / amapola, playas), mar turquesa,
 // fachadas mediterráneas, piezas pintadas y arbolado instanciado (cipreses, pinos piñoneros, arbustos en flor).
 import * as THREE from 'three';
+import { facadeRelief } from './skyline.js';
 import { cofferPatch, cofferKey } from './facades.js';
 import { lavaUniforms } from './atmosphere.js';
 
@@ -148,8 +149,8 @@ export function lunarFacadeMaterial(base) {
   const m = base.clone();
   m.map = null; m.emissiveMap = null; m.normalMap = null; m.roughnessMap = null; m.metalnessMap = null; m.aoMap = null;
   m.color.setRGB(0.075, 0.08, 0.09); m.emissive.setRGB(1, 1, 1); m.emissiveIntensity = 1;
-  m.metalness = 0.45; m.roughness = 0.5;
-  const co = { cell: 6.8, levels: 2, zone: 34, depth: 0.55, recess: 0.3 };
+  m.metalness = 0.3; m.roughness = 0.72;   // menos espejo al sol duro: la cara iluminada se leía como un plano blanco
+  const co = { cell: 6.8, levels: 1, zone: 34, depth: 0.55, recess: 0.3 };
   m.onBeforeCompile = (sh) => {
     cofferPatch(sh, co);
     // ventanas por plantas (3,4 m) y crujías (2,2 m): rectángulos encendidos al azar, cálidos con algunos fríos;
@@ -160,14 +161,20 @@ export function lunarFacadeMaterial(base) {
         vec2 g = vec2(dot(vCfW, cfT) / 2.2, vCfW.y / 3.4), w = fwidth(g), q = fract(g), id = floor(g);
         float rx = smoothstep(0.16 - w.x, 0.16 + w.x, q.x) * (1.0 - smoothstep(0.84 - w.x, 0.84 + w.x, q.x));
         float ry = smoothstep(0.3 - w.y, 0.3 + w.y, q.y) * (1.0 - smoothstep(0.78 - w.y, 0.78 + w.y, q.y));
-        float lit = step(0.58, cfh(id + floor(id.y / 7.0) * 3.1));
-        float far = smoothstep(0.12, 0.4, max(w.x, w.y));
-        float on = mix(rx * ry * lit, 0.045, far);
+        // ocupación por zonas: plantas enteras apagadas, módulos de 6 crujías con su propia densidad y montantes
+        // estructurales ciegos cada 6 crujías (antes: ventanas sueltas al 42 % por toda la cara, que de lejos era grano)
+        vec2 zid = floor(vec2(id.x / 6.0, id.y / 4.0));
+        float zone = cfh(zid * 1.37 + 5.0), floorOn = step(0.3, cfh(vec2(id.y, zid.x) * 0.71));
+        float col = step(0.5, abs(fract(id.x / 6.0) - 0.5) * 6.0 - 2.0) ;            // la crujía 0 de cada módulo es estructura
+        float lit = step(1.0 - zone * 0.55, cfh(id + floor(id.y / 7.0) * 3.1)) * floorOn * (1.0 - col);
+        float far = smoothstep(0.06, 0.2, max(w.x, w.y));
+        float on = mix(rx * ry * lit, 0.006 + 0.012 * zone, far);
         vec3 wc = mix(vec3(1.0, 0.66, 0.36), vec3(0.78, 0.9, 1.0), step(0.82, cfh(id * 1.9)));
         totalEmissiveRadiance += wc * on * (1.6 + 1.4 * cfh(id * 2.3));
       }`);
   };
-  m.customProgramCacheKey = () => 'facadeLunar' + cofferKey(co);
+  m.customProgramCacheKey = () => 'facadeLunar2' + cofferKey(co);
+  facadeRelief(m, { floorH: 3.4, bay: 13.2, every: 7 });   // forjados, pilastras y cornisas que pillan el sol
   return m;
 }
 

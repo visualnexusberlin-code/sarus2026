@@ -58,6 +58,7 @@ export function cofferPatch(sh, o = {}) {
           float lv = floor(cfh(zc + 3.7) * ${f(levels)});
           float c = ${f(cell)} / pow(2.0, lv);
           cf = coffer(p, c, cfId, cfQ);
+          cf *= clamp(1.0 - max(fwidth(p.x), fwidth(p.y)) / c * 2.2, 0.0, 1.0);   // de lejos, el casetón se funde en su media (sin grano)
           cfId += zc * 97.0;
           float shade = 1.0 + 0.06 * cf.x + 0.05 * cf.y;
           diffuseColor.rgb *= mix(1.0, 0.82 + 0.3 * cfh(zc), 0.5);              // tono por zona

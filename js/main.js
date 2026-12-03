@@ -51,6 +51,7 @@ import { buildSelene } from './selene.js';
 import { buildDeckDetail } from './deckdetail.js';
 import { chunkWorld, thinInstances } from './chunks.js';
 import { detailPlain } from './detail.js';
+import { groundAO, contactShadows } from './contact.js';
 import { SHADOW_ONLY } from './ship.js';
 import { TrackPreview, rememberShape, shapeFor, sampleShape } from './trackshape.js';
 import { QUALITY, LITE, setQuality } from './quality.js';
@@ -737,7 +738,7 @@ function buildCircuit(def) {
   // + relieve aplicado a todo lo que cuelga de la pista, y materiales de color para asfalto, muros y balizas
   const keep = new Set([moonBig, moonSmall, lava].filter(Boolean));
   const groups = new Map();
-  const toRemove = [];
+  const toRemove = [], footCand = [];
   trackUniforms.uLen.value = track.length;
   const trackBox = new THREE.Box3().setFromArray(track.orig.flatMap((p) => [p.x, p.y, p.z])).expandByScalar(200);
   circuit.traverse((o) => {
@@ -756,6 +757,14 @@ function buildCircuit(def) {
     }
     let kind = null;
     let mat = land.includes(o) ? ground : themed(o, n);
+    // pie de cada pieza (edificios, monolitos, torres): base por vértice para la oclusión de contacto
+    if (!land.includes(o) && !FOLLOWS_TRACK(n) && !/racing deck|GUARD|TRACK \||guide|light|lamp/i.test(n)) {
+      g.computeBoundingBox(); const bb = g.boundingBox, hh = bb.max.y - bb.min.y;
+      if (hh > 14) {
+        g.setAttribute('aB', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(bb.min.y), 1));
+        if (Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) > 6) footCand.push(bb.clone());
+      }
+    }
     if (/racing deck/i.test(n)) kind = 'deck';
     else if (/^GUARD \| tapered curve wall/.test(n)) kind = 'guard';
     else if (/^TRACK \| reflector/.test(n)) kind = 'reflector';
@@ -781,6 +790,22 @@ function buildCircuit(def) {
     own.push(merged);
     world.add(mesh);
   }
+  // sombras de contacto: solo para piezas cuyo pie toca el suelo (rejilla de alturas del terreno, o la llanura)
+  {
+    const C = 24, hf = new Map(), kx = (x, z) => Math.floor(x / C) + ',' + Math.floor(z / C);
+    world.traverse((m) => { if (!m.isMesh || m.material !== ground) return; const P = m.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const k = kx(P.getX(i), P.getZ(i)), y = P.getY(i); if (!(hf.get(k) >= y)) hf.set(k, y); } });
+    const plain = arcadia ? null : (def.seaLevel ?? -66);
+    const feet = [];
+    for (const bb of footCand) {
+      const cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2, gy = hf.get(kx(cx, cz));
+      const onLand = gy !== undefined && gy > bb.min.y - 3 && gy < bb.min.y + 10, onPlain = plain !== null && Math.abs(bb.min.y - plain) < 12;
+      if (!onLand && !onPlain) continue;
+      const hx = (bb.max.x - bb.min.x) / 2, hz = (bb.max.z - bb.min.z) / 2, hh = bb.max.y - bb.min.y, m = Math.min(40, 8 + hh * 0.08);
+      feet.push({ x: cx, z: cz, y: onLand ? Math.max(gy, bb.min.y) : plain, rx: hx + m, rz: hz + m });
+    }
+    contactShadows(world, feet, own, { strength: 0.8, name: 'CITY | sombras de pie' });
+    console.info(`[SRS] sombras de contacto: ${feet.length}/${footCand.length}`);
+  }
   for (const o of keep) { o.parent?.remove(o); o.matrix.copy(o.matrixWorld); o.matrix.decompose(o.position, o.quaternion, o.scale); world.add(o); }
   const water = createWater(def.seaLevel ?? -66);
   if (arcadia) { water.material.dispose(); water.material = seaMaterial(); }
@@ -789,14 +814,14 @@ function buildCircuit(def) {
   world.add(water, padGroup);
   scene.add(world);
   G.structures = buildStructures(world, track, def.structures);
-  if (def.city === 'selene') buildSelene(world, track, own, avoidBoxes);
+  if (def.city === 'selene') buildSelene(world, track, own, avoidBoxes, def.seaLevel ?? -66);
   G.structures.group.traverse((o) => { if (o.isMesh) own.push(o.geometry, o.material); });
   console.info('[SRS] túnel', G.structures.tunnel, 'puentes', G.structures.bridges);
 
   if (!G.fx.rockets) G.fx.rockets = new Rockets(scene, pads);
   else if (!G.fx.rockets.pads.length) G.fx.rockets.pads = pads;
   G.fx.rockets.enabled = def.rockets !== false;
-  if (def.skyline) buildSkyline(world, track, null, def.skyline, own);   // SELENE, ARCADIA: siluetas lejanas también en los circuitos de archivo
+  if (def.skyline) buildSkyline(world, track, def.earth ? () => (def.seaLevel ?? -66) : null, def.skyline, own);   // SELENE (pie sobre la llanura de basalto), ARCADIA: siluetas lejanas también en los circuitos de archivo
   finishCircuit(def, world, track, t0);
 }
 
@@ -843,6 +868,7 @@ function finishCircuit(def, world, track, t0) {
   if (G.lens[def.id] !== Math.round(track.length)) { G.lens[def.id] = Math.round(track.length); store.set('sarus-len', G.lens); }
   // fases del modelo original (ARCADIA, SELENE): las estructuras lisas ganan despiece, suciedad y relieve en el shader
   if (!def.generated && !new URLSearchParams(location.search).has('nodetail')) { const nd = detailPlain(world, def.id === 'saturn' ? { grime: 0.22, seam: 0.5, vary: 0.14 } : { grime: 0.26, seam: 0.34, vary: 0.08 }); console.info(`[SRS] detalle de superficie en ${nd} materiales`); }
+  if (!def.generated) { const done = new Set(); world.traverse((m) => { if (!m.isMesh || !m.geometry.attributes.aB || done.has(m.material) || !m.material.isMeshStandardMaterial) return; done.add(m.material); groundAO(m.material, { reach: 30, floor: 0.3, key: 'pieceAO' }); }); }
   if (!new URLSearchParams(location.search).has('nochunk')) { const ck = chunkWorld(world, LITE ? { cell: 380 } : { cell: 640, perCell: 12000, minTris: 24000, maxCells: 49 }); G.chunkInfo = ck; console.info(`[SRS] mundo troceado: ${ck.meshes} mallas en ${ck.chunks} celdas`); if (perf.low) thinInstances(world); }
   console.info(`[SRS] ${def.name} construido en ${(performance.now() - t0).toFixed(0)} ms`);
 }

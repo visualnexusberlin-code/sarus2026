@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { QUALITY } from './quality.js';
+import { groundAO, contactShadows } from './contact.js';
+import { surfaceDetail } from './detail.js';
 
 const h2 = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
@@ -38,7 +40,7 @@ function towerMaterial() {
   return m;
 }
 
-export function buildSelene(world, track, own, avoid = []) {
+export function buildSelene(world, track, own, avoid = [], plainY = -66) {
   const lite = QUALITY.lite;
   const SEG = lite ? 10 : 16;
   const T = towerMaterial(), dark = new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.5, metalness: 0.45, envMapIntensity: 0.6 });   // algo más claro: con el despiece (detail.js) se lee como chapa y no como hueco negro
@@ -46,6 +48,9 @@ export function buildSelene(world, track, own, avoid = []) {
   const rose = new THREE.MeshStandardMaterial({ color: 0x24101c, emissive: 0xe07ab4, emissiveIntensity: 2.0 });
   const warm = new THREE.MeshStandardMaterial({ color: 0x2a1a0c, emissive: 0xffc27a, emissiveIntensity: 2.4 });
   own.push(T, dark, teal, rose, warm);
+  surfaceDetail(dark, { grime: 0.22, seam: 0.5, vary: 0.14 });   // el despiece de chapa que antes le ponía detailPlain
+  for (const m of [T, dark]) groundAO(m, { groundY: plainY, reach: 55, floor: 0.2, key: 'selAO' });
+  T.userData.detailed = true;
   const L = { T: [], dark: [], teal: [], rose: [], warm: [] };
   const cyl = (list, x, y0, y1, z, r0, r1, seg = SEG) => { const g = new THREE.CylinderGeometry(r1, r0, y1 - y0, seg, 1); g.translate(x, (y0 + y1) / 2, z); list.push(g); };
   const box = (list, x, y, z, w, h, d, ry = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (ry) g.rotateY(ry); g.translate(x, y, z); list.push(g); };
@@ -91,12 +96,20 @@ export function buildSelene(world, track, own, avoid = []) {
     for (let j = 0; j < ns; j++) { const a = h2(seed, 81 + j) * Math.PI * 2, d = R * (1.35 + 0.3 * h2(seed, 90 + j)), hs = H * (0.35 + 0.35 * h2(seed, 95 + j));
       cyl(L.T, x + Math.cos(a) * d, BASE, BASE + 220 + hs, z + Math.sin(a) * d, R * 0.38, R * 0.22);
       cyl(L.dark, x + Math.cos(a) * d, BASE + 220 + hs, BASE + 260 + hs, z + Math.sin(a) * d, R * 0.2, 0.2, 8); }
+    // pie en la llanura: zócalo troncocónico, contrafuertes que muerden el basalto y escombro
+    const rb = R * 1.25;
+    cyl(L.dark, x, plainY - 4, plainY + 7 + R * 0.25, z, rb * 1.55, rb * 1.3, SEG + 4);
+    cyl(L.dark, x, plainY + 7 + R * 0.25, plainY + 8.4 + R * 0.25, z, rb * 1.36, rb * 1.36, SEG + 4);
+    for (let j = 0; j < 8; j++) { const a = j / 8 * Math.PI * 2 + h2(seed, 120); const g = new THREE.BoxGeometry(rb * 0.9, R * 0.9 + 10, 2.2); g.translate(rb * 1.45, 0, 0); g.rotateZ(0); g.rotateY(-a); g.translate(x, plainY + (R * 0.9 + 10) * 0.32, z); L.dark.push(g); }
+    for (let j = 0, n = 6 + Math.floor(h2(seed, 130) * 6); j < n; j++) { const a = h2(seed, 131 + j) * Math.PI * 2, d = rb * (1.8 + h2(seed, 150 + j) * 0.9), sz = 2 + h2(seed, 170 + j) * 6;
+      box(L.dark, x + Math.cos(a) * d, plainY + sz * 0.2, z + Math.sin(a) * d, sz * 1.3, sz * 0.6, sz, a); }
+    feet.push({ x, z, y: plainY, r: rb * 2.6 + 16 });
     // pasarela al vecino más cercano (se añade fuera)
     return { x, z, top: BASE + 220 + H };
   };
 
   // racimos repartidos a lo largo de la vuelta, alternando lados
-  const towers = [];
+  const towers = [], feet = [];
   const NC = lite ? 7 : 10, PER = lite ? 4 : 6;
   for (let c = 0; c < NC; c++) {
     const p = pts[Math.floor((c + 0.5) / NC * pts.length)];
@@ -128,6 +141,7 @@ export function buildSelene(world, track, own, avoid = []) {
     const mesh = new THREE.Mesh(gg, mat); mesh.castShadow = !lite && (k === 'T' || k === 'dark'); mesh.receiveShadow = true;
     world.add(mesh); own.push(gg);
   }
+  contactShadows(world, feet, own, { strength: 0.85, name: 'SELENE | sombras de pie' });
   console.info(`[SRS] SELENE: ${towers.length} torres`);
   return towers;
 }
