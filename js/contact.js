@@ -12,7 +12,8 @@ export function groundAO(m, { groundY = null, reach = 38, floor = 0.32, key = 'g
   m.onBeforeCompile = (sh, r) => {
     prev.call(m, sh, r);
     const attr = groundY === null;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying float vGH;${attr ? '\nattribute float aB;' : ''}`)
+    const hasB = sh.vertexShader.includes('attribute float aB');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying float vGH;${attr && !hasB ? '\nattribute float aB;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n vGH = (modelMatrix * vec4(transformed, 1.0)).y - ${attr ? '(aB == 0.0 ? -1e5 : aB)' : Number(groundY).toFixed(2)};`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGH;')
       .replace('#include <color_fragment>', `#include <color_fragment>

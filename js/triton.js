@@ -15,6 +15,7 @@ import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGu
 import { buildRaceRings } from './rings.js';
 import { QUALITY } from './quality.js';
 import { facadeShader, blinkByPos } from './skyline.js';
+import { curtainWall } from './landscape.js';
 import { buildPitComplex } from './pitcomplex.js';
 
 // Planta en el sentido de carrera (x este, z sur), en metros antes de escalar. Cada punto lleva su cota (m, antes de YS).
@@ -639,13 +640,16 @@ export function buildTriton(def, { world, own, srcMat }) {
     white: new THREE.MeshStandardMaterial({ color: 0x101418, emissive: 0xe6f2ff, emissiveIntensity: 3.0 }),
     red: new THREE.MeshStandardMaterial({ color: 0x2a0505, emissive: 0xff2a14, emissiveIntensity: 3.4 }),
     // complejo de boxes: hormigón claro escarchado con ventanas por plantas, interiores cálidos, vidrio frío, balizas
-    hab: new THREE.MeshStandardMaterial({ color: 0x5c646c, roughness: 0.78, metalness: 0.15, emissive: 0x070a0d }),
+    hab: new THREE.MeshStandardMaterial({ color: 0x5c646c, roughness: 0.8, metalness: 0.12, emissive: 0x070a0d }),
     warm: new THREE.MeshStandardMaterial({ color: 0x1a0f06, emissive: 0xffa458, emissiveIntensity: 1.6 }),
     glass: new THREE.MeshStandardMaterial({ color: 0x0a1016, roughness: 0.18, metalness: 0.6, emissive: 0x0a1a28, emissiveIntensity: 0.4 }),
     blink: new THREE.MeshStandardMaterial({ color: 0x200404, emissive: 0xff3a1a, emissiveIntensity: 4.0 }),
   };
-  facadeShader(SM.hab, { windows: { color: 0xbfe2ff, density: 0.3, k: 1.8, cell: [3.0, 3.4], scan: 40 }, streak: [1.3, 1.34, 1.4] });   // chorreones de escarcha
-  facadeShader(SM.glass, { windows: { color: 0x9fd4ff, density: 0.55, k: 1.1, cell: [2.4, 2.8], scan: 30 } });   // sala de control: montantes y puestos encendidos
+  // muro cortina compartido (landscape.js): plantas de vidrio y antepecho de chapa fría, escarcha al pie de cada planta
+  curtainWall(SM.hab, { panel: [0.2, 0.215, 0.235], pier: [0.12, 0.13, 0.145], glass: [0.006, 0.008, 0.012], dust: [0.55, 0.6, 0.66], dustK: 0.0, roof: [0.3, 0.32, 0.35],
+    warm: [0.75, 0.88, 1.0], cool: [1.0, 0.8, 0.55], coolK: 0.15, floor: 3.4, attr: false, key: 'triton' });
+  curtainWall(SM.glass, { panel: [0.14, 0.15, 0.165], pier: [0.09, 0.1, 0.11], glass: [0.006, 0.008, 0.012], dust: [0, 0, 0], dustK: 0.0, roof: [0.14, 0.15, 0.165],
+    warm: [0.7, 0.85, 1.0], cool: [1.0, 0.82, 0.6], coolK: 0.12, floor: 3.0, attr: false, key: 'tritonGlass' });   // sala de control: vidrio oscuro con puestos encendidos
   blinkByPos(SM.blink, uni.uT, 'triBlink');
   own.push(...Object.values(SM));
   const arch = Object.fromEntries(Object.keys(SM).map((k) => [k, []]));

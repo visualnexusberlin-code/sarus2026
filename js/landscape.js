@@ -145,37 +145,89 @@ export function facadeMaterial(base) {
 
 // ── SELENE: torres de grafito con ventanas encendidas por plantas (antes la textura del GLB, teñida de naranja,
 // se leía como corcho o herrumbre: ruido sin plantas ni ventanas). Casetón fino con ventanas cálidas y frías dispersas. ──
+// Muro cortina compartido (SELENE, boxes de TRITÓN y PLUTÓN): plantas con vidrio y antepecho, montantes, pilastras,
+// plantas técnicas, zócalo, alféizares que pillan el sol, chorreones, ventanas encendidas por zonas y faldón de polvo.
+const V = (c) => `vec3(${c.map((x) => (+x).toFixed(4)).join(', ')})`;
+export const CURTAIN_LUNAR = { panel: [0.1, 0.1, 0.104], pier: [0.06, 0.061, 0.064], glass: [0.004, 0.005, 0.007], dust: [0.16, 0.158, 0.152], dustK: 0.85, roof: [0.1, 0.099, 0.097],
+  warm: [1.0, 0.68, 0.38], cool: [0.75, 0.88, 1.0], coolK: 0.18, floor: 3.6, attr: true, groundY: null, key: 'lunar' };
+export function curtainWall(m, opt = {}) {
+  const o = { ...CURTAIN_LUNAR, ...opt };
+  const prev = o.keepPrev ? m.onBeforeCompile : null;
+  m.onBeforeCompile = (sh, r) => {
+    prev && prev.call(m, sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${o.attr ? 'attribute float aB;' : 'const float aB = 0.0;'} varying vec3 vLfW; varying vec3 vLfN; varying float vLfH;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n vLfW = (modelMatrix * vec4(transformed, 1.0)).xyz; vLfN = normalize(mat3(modelMatrix) * objectNormal); vLfH = vLfW.y - (aB == 0.0 ? ${o.groundY === null ? '-1e4' : o.groundY.toFixed(2)} : aB);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vLfW; varying vec3 vLfN; varying float vLfH;
+      float lfh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float lfn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(lfh(i), lfh(i+vec2(1,0)), f.x), mix(lfh(i+vec2(0,1)), lfh(i+vec2(1,1)), f.x), f.y); }`)
+      .replace('void main() {', 'void main() {\n  float lfGlass = 0.0, lfLit = 0.0, lfBev = 0.0, lfWall = 0.0; vec3 lfT = vec3(1.0, 0.0, 0.0); vec2 lfId = vec2(0.0); float lfZone = 0.0;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        vec3 N = normalize(vLfN);
+        lfWall = 1.0 - smoothstep(0.35, 0.6, abs(N.y));
+        lfT = normalize(cross(vec3(0.0, 1.0, 0.0), N) + vec3(1e-5));
+        float u = dot(vLfW, lfT), hy = vLfH;
+        vec2 bld = floor(vLfW.xz / 140.0);                       // variación por manzana
+        float fy = hy / ${o.floor.toFixed(2)}, fl = fract(fy), flId = floor(fy), wy = fwidth(fy);
+        float bay = u / 1.6, wb = fwidth(bay);
+        float near = 1.0 - smoothstep(0.18, 0.55, max(wy, wb));  // 1 = se lee el detalle
+        float mid = 1.0 - smoothstep(0.6, 2.0, wy);              // se leen las plantas
+        float mech = step(8.0, mod(flId + floor(lfh(bld) * 9.0), 9.0));
+        float plinth = 1.0 - step(7.0, hy);
+        float pier = 1.0 - step(0.13, fract(bay / 6.0 + lfh(bld + 3.0)));
+        float gl = smoothstep(0.30 - wy, 0.30 + wy, fl) * (1.0 - smoothstep(0.90 - wy, 0.90 + wy, fl));
+        float mull = 1.0 - smoothstep(0.0, 0.06 + wb, abs(fract(bay) - 0.5) - 0.44);
+        lfGlass = gl * (1.0 - mech) * (1.0 - pier) * (1.0 - plinth) * lfWall;
+        float tone = 0.9 + 0.2 * lfh(bld + 7.0);
+        vec3 panel = ${V(o.panel)} * tone, glass = ${V(o.glass)}, pierC = ${V(o.pier)} * tone;
+        vec3 c = mix(panel, glass, lfGlass * mix(1.0, 0.8, mull * near));
+        c = mix(c, pierC, pier * lfWall);
+        // planta técnica: lamas verticales
+        c *= mix(1.0, 0.72 + 0.28 * step(0.5, fract(u / 0.45)), mech * lfWall * near);
+        // zócalo: más oscuro, con portales encendidos sueltos
+        c = mix(c, ${V(o.pier)} * 0.7 * tone, plinth * lfWall);
+        // chorreones bajo cada antepecho y suciedad de base
+        float streak = lfn(vec2(u * 0.7, hy * 0.06)) * (1.0 - fl) * (1.0 - lfGlass);
+        c *= 1.0 - 0.25 * streak * near;
+        // de lejos: tono medio de la fachada (vidrio y paneles mezclados), sin dibujo
+        vec3 avg = mix(panel, glass, 0.55) * mix(1.0, 0.9, mech);
+        c = mix(avg, c, mix(mid * 0.6, 1.0, near));
+        // faldón de polvo de regolito al pie: el bloque sale del suelo
+        float dust = (1.0 - smoothstep(0.6, 2.6 + 1.4 * lfn(vec2(u * 0.18, 2.0)), hy)) * step(-1.0, hy);
+        c = mix(c, ${V(o.dust)}, dust * ${o.dustK.toFixed(2)});
+        // cubiertas: chapa gris con polvo
+        c = mix(${V(o.roof)} * (0.85 + 0.3 * lfn(vLfW.xz * 0.05)), c, lfWall);
+        diffuseColor.rgb = c;
+        // alféizar (arista superior del antepecho) y dintel: la normal se inclina, el sol los marca
+        lfBev = (smoothstep(0.24, 0.3, fl) - smoothstep(0.3, 0.33, fl)) - (smoothstep(0.9, 0.93, fl) - smoothstep(0.93, 0.98, fl)) * 0.6;
+        lfBev *= lfWall * near * (1.0 - plinth) * (1.0 - mech);
+        lfId = vec2(floor(bay), flId); lfZone = lfh(floor(vec2(bay / 6.0, flId / 4.0)) + bld * 1.3);
+        lfLit = lfGlass * step(1.0 - lfZone * 0.5, lfh(lfId + bld * 2.1)) * step(0.3, lfh(vec2(flId, bld.x) * 0.71));
+        lfLit += plinth * lfWall * step(0.93, lfh(floor(vec2(u / 4.0, 0.0)) + bld)) * (1.0 - step(3.2, hy));   // entradas
+      }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.14, lfGlass);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.0, lfGlass);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (abs(lfBev) > 0.001) { vec3 nw = normalize(normalize(vLfN) + vec3(0.0, 0.9, 0.0) * lfBev); normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance = vec3(0.0);
+        { float far = 1.0 - smoothstep(0.1, 0.4, fwidth(vLfH / ${o.floor.toFixed(2)}));
+          vec3 wc = mix(${V(o.warm)}, ${V(o.cool)}, step(${(1 - o.coolK).toFixed(2)}, lfh(lfId * 1.9)));
+          float cell = smoothstep(0.12, 0.2, abs(fract(dot(vLfW, lfT) / 1.6) - 0.5) * 2.0 + 0.0) ;
+          totalEmissiveRadiance += wc * mix(lfLit * (1.4 + 1.2 * lfh(lfId * 2.3)) * (1.0 - cell * 0.0), lfGlass * (0.01 + 0.025 * lfZone), 1.0 - far); }`);
+  };
+  m.customProgramCacheKey = () => 'curtain6|' + o.key;
+  return m;
+}
+
 export function lunarFacadeMaterial(base) {
+  // Bloques de la estación lunar (dic. 2026, rehecho): muro cortina con escala legible a cualquier distancia (curtainWall)
   const m = base.clone();
   m.map = null; m.emissiveMap = null; m.normalMap = null; m.roughnessMap = null; m.metalnessMap = null; m.aoMap = null;
-  m.color.setRGB(0.075, 0.08, 0.09); m.emissive.setRGB(1, 1, 1); m.emissiveIntensity = 1;
-  m.metalness = 0.3; m.roughness = 0.72;   // menos espejo al sol duro: la cara iluminada se leía como un plano blanco
-  const co = { cell: 6.8, levels: 1, zone: 34, depth: 0.55, recess: 0.3 };
-  m.onBeforeCompile = (sh) => {
-    cofferPatch(sh, co);
-    // ventanas por plantas (3,4 m) y crujías (2,2 m): rectángulos encendidos al azar, cálidos con algunos fríos;
-    // a lo lejos se promedian (fwidth) en un brillo tenue en vez de hacer moiré
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance = vec3(0.0);
-      if (abs(normalize(vCfN).y) < 0.45) {
-        vec2 g = vec2(dot(vCfW, cfT) / 2.2, vCfW.y / 3.4), w = fwidth(g), q = fract(g), id = floor(g);
-        float rx = smoothstep(0.16 - w.x, 0.16 + w.x, q.x) * (1.0 - smoothstep(0.84 - w.x, 0.84 + w.x, q.x));
-        float ry = smoothstep(0.3 - w.y, 0.3 + w.y, q.y) * (1.0 - smoothstep(0.78 - w.y, 0.78 + w.y, q.y));
-        // ocupación por zonas: plantas enteras apagadas, módulos de 6 crujías con su propia densidad y montantes
-        // estructurales ciegos cada 6 crujías (antes: ventanas sueltas al 42 % por toda la cara, que de lejos era grano)
-        vec2 zid = floor(vec2(id.x / 6.0, id.y / 4.0));
-        float zone = cfh(zid * 1.37 + 5.0), floorOn = step(0.3, cfh(vec2(id.y, zid.x) * 0.71));
-        float col = step(0.5, abs(fract(id.x / 6.0) - 0.5) * 6.0 - 2.0) ;            // la crujía 0 de cada módulo es estructura
-        float lit = step(1.0 - zone * 0.55, cfh(id + floor(id.y / 7.0) * 3.1)) * floorOn * (1.0 - col);
-        float far = smoothstep(0.06, 0.2, max(w.x, w.y));
-        float on = mix(rx * ry * lit, 0.006 + 0.012 * zone, far);
-        vec3 wc = mix(vec3(1.0, 0.66, 0.36), vec3(0.78, 0.9, 1.0), step(0.82, cfh(id * 1.9)));
-        totalEmissiveRadiance += wc * on * (1.6 + 1.4 * cfh(id * 2.3));
-      }`);
-  };
-  m.customProgramCacheKey = () => 'facadeLunar2' + cofferKey(co);
-  facadeRelief(m, { floorH: 3.4, bay: 13.2, every: 7 });   // forjados, pilastras y cornisas que pillan el sol
-  return m;
+  m.color.setRGB(1, 1, 1); m.emissive.setRGB(1, 1, 1); m.emissiveIntensity = 1;
+  m.metalness = 0.12; m.roughness = 0.82; m.envMapIntensity = 0.35;   // cielo negro: poco reflejo de entorno
+  return curtainWall(m, CURTAIN_LUNAR);
 }
 
 // ── Piezas pintadas por celdas del mundo (cada monolito / bloque con su color) ──

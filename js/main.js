@@ -696,6 +696,8 @@ function buildCircuit(def) {
       c = m.clone();
       if (!arcadia) {
         if (/CITY \| graphite with lit windows/.test(m.name)) c.emissive?.setRGB(1.0, 0.66, 0.36);
+        // SELENE: el hormigón claro de los pilones, bajo un sol sin atmósfera, quedaba como plástico blanco
+        if (def.earth && /Ash concrete/.test(m.name)) { c.color.multiplyScalar(0.55); c.roughness = 0.9; c.metalness = 0.05; }
         if (/City arterial lights/.test(m.name)) c.emissive?.setRGB(1.0, 0.55, 0.25);
         if (/Muted cyan checkpoints/.test(m.name)) { c.emissive?.setRGB(0.1, 0.75, 0.8); c.emissiveIntensity = 2.2; }
       } else {
@@ -739,6 +741,16 @@ function buildCircuit(def) {
   const keep = new Set([moonBig, moonSmall, lava].filter(Boolean));
   const groups = new Map();
   const toRemove = [], footCand = [];
+  // rejilla de alturas del terreno (antes de fusionar): la oclusión y la sombra de pie se miden desde el suelo real,
+  // no desde la base de la pieza (los bloques del modelo están enterrados varios metros y el oscurecido quedaba bajo tierra)
+  const HC = 24, hfield = new Map(), hk = (x, z) => Math.floor(x / HC) + ',' + Math.floor(z / HC), _hv = new THREE.Vector3();
+  for (const o of land) { o.updateMatrixWorld(true); const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { _hv.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); const k = hk(_hv.x, _hv.z); if (!(hfield.get(k) >= _hv.y)) hfield.set(k, _hv.y); } }
+  const plainY = arcadia ? null : (def.seaLevel ?? -66);
+  const groundUnder = (bb) => {
+    let g = -Infinity; for (const [x, z] of [[bb.min.x, bb.min.z], [bb.max.x, bb.min.z], [bb.min.x, bb.max.z], [bb.max.x, bb.max.z], [(bb.min.x + bb.max.x) / 2, (bb.min.z + bb.max.z) / 2]]) { const v = hfield.get(hk(x, z)); if (v !== undefined) g = Math.max(g, v); }
+    if (plainY !== null) g = Math.max(g, plainY);
+    return g > bb.min.y - 1 && g < bb.min.y + 40 ? g : null;   // la pieza toca el suelo (o está algo enterrada)
+  };
   trackUniforms.uLen.value = track.length;
   const trackBox = new THREE.Box3().setFromArray(track.orig.flatMap((p) => [p.x, p.y, p.z])).expandByScalar(200);
   circuit.traverse((o) => {
@@ -761,9 +773,10 @@ function buildCircuit(def) {
     if (!land.includes(o) && !FOLLOWS_TRACK(n) && !/racing deck|GUARD|TRACK \||guide|light|lamp/i.test(n)) {
       g.computeBoundingBox(); const bb = g.boundingBox, hh = bb.max.y - bb.min.y;
       if (hh > 14) {
-        g.setAttribute('aB', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(bb.min.y), 1));
-        if (Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) > 6) footCand.push(bb.clone());
-      }
+        const gy = groundUnder(bb);
+        g.setAttribute('aB', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(gy ?? bb.min.y), 1));
+        if (gy !== null && Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) > 6) { const b2 = bb.clone(); b2.userData = { gy }; footCand.push(b2); }
+      } else g.setAttribute('aB', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count), 1));   // 0 = sin suelo: mismo formato, se fusiona con el resto
     }
     if (/racing deck/i.test(n)) kind = 'deck';
     else if (/^GUARD \| tapered curve wall/.test(n)) kind = 'guard';
@@ -790,18 +803,12 @@ function buildCircuit(def) {
     own.push(merged);
     world.add(mesh);
   }
-  // sombras de contacto: solo para piezas cuyo pie toca el suelo (rejilla de alturas del terreno, o la llanura)
+  // sombras de contacto bajo cada pieza que toca el suelo
   {
-    const C = 24, hf = new Map(), kx = (x, z) => Math.floor(x / C) + ',' + Math.floor(z / C);
-    world.traverse((m) => { if (!m.isMesh || m.material !== ground) return; const P = m.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const k = kx(P.getX(i), P.getZ(i)), y = P.getY(i); if (!(hf.get(k) >= y)) hf.set(k, y); } });
-    const plain = arcadia ? null : (def.seaLevel ?? -66);
     const feet = [];
     for (const bb of footCand) {
-      const cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2, gy = hf.get(kx(cx, cz));
-      const onLand = gy !== undefined && gy > bb.min.y - 3 && gy < bb.min.y + 10, onPlain = plain !== null && Math.abs(bb.min.y - plain) < 12;
-      if (!onLand && !onPlain) continue;
-      const hx = (bb.max.x - bb.min.x) / 2, hz = (bb.max.z - bb.min.z) / 2, hh = bb.max.y - bb.min.y, m = Math.min(40, 8 + hh * 0.08);
-      feet.push({ x: cx, z: cz, y: onLand ? Math.max(gy, bb.min.y) : plain, rx: hx + m, rz: hz + m });
+      const cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2, hx = (bb.max.x - bb.min.x) / 2, hz = (bb.max.z - bb.min.z) / 2, hh = bb.max.y - bb.min.y, m = Math.min(40, 8 + hh * 0.08);
+      feet.push({ x: cx, z: cz, y: bb.userData.gy, rx: hx + m, rz: hz + m });
     }
     contactShadows(world, feet, own, { strength: 0.8, name: 'CITY | sombras de pie' });
     console.info(`[SRS] sombras de contacto: ${feet.length}/${footCand.length}`);

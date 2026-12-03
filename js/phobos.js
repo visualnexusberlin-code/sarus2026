@@ -525,15 +525,15 @@ export function buildPhobos(def, { world, own, srcMat, renderer }) {
   };
   blink.customProgramCacheKey = () => 'phBlink';
   // base Stickney: cúpulas de chapa oscura nervada, con el borde encendido por el rojo de Marte
-  const dome = new THREE.MeshStandardMaterial({ color: 0x2e2a27, roughness: 0.5, metalness: 0.7, emissive: 0x080605 }); own.push(dome);
+  const dome = new THREE.MeshStandardMaterial({ color: 0x3a3836, roughness: 0.55, metalness: 0.6, emissive: 0x060504 }); own.push(dome);
   dome.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      { float rim = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 3.0); totalEmissiveRadiance += vec3(0.2, 0.055, 0.03) * rim; }`);
+      { float rim = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 3.0); totalEmissiveRadiance += vec3(0.11, 0.05, 0.035) * rim; }`);
   };
-  dome.customProgramCacheKey = () => 'phDome1';
+  dome.customProgramCacheKey = () => 'phDome2';
   // zócalo de las cúpulas: rendijas cálidas anchas y bajas
   const slit = new THREE.MeshStandardMaterial({ color: 0x2a2522, roughness: 0.55, metalness: 0.55, emissive: 0x0a0706 }); own.push(slit);
-  facadeShader(slit, { windows: { color: 0xffa860, density: 0.45, k: 2.0, cell: [7.0, 2.6], scan: 40 }, streak: [0.7, 0.55, 0.48] });
+  facadeShader(slit, { windows: { color: 0xffa860, density: 0.3, k: 1.5, cell: [3.2, 2.2], scan: 40 }, streak: [0.7, 0.55, 0.48] });
   const arch = { metal: [], pale: [], warm: [], cyan: [], hab: [], panel: [], blink: [], dome: [], slit: [] };
   const tube = (s0, s1, mat) => {
     const gg = sweepSeg(s0, s1, 3, octC, false, { noWiden: true, uPer: true });
@@ -721,17 +721,23 @@ export function buildPhobos(def, { world, own, srcMat, renderer }) {
     // ── Base Stickney: racimos de cúpulas nervadas con agujas, rendijas cálidas y tubos de enlace ──
     // Junto a las dos bocas del cráter y a la salida. Siluetas contra Marte, no un pueblo de cajas.
     const domeAt = (m4, r, spire) => {
-      const by = Math.max(3.2, r * 0.1);
-      const sh = new THREE.SphereGeometry(r, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2); sh.translate(0, by, 0); put(arch.dome, sh, m4);
-      const nr = r > 40 ? 16 : 10;
-      for (let i = 0; i < nr; i++) { const t = new THREE.TorusGeometry(r * 1.012, Math.max(0.5, r * 0.012), 4, 20, Math.PI); t.rotateY(i * Math.PI / nr); t.translate(0, by, 0); put(arch.metal, t, m4); }
-      const bh = Math.max(4.4, r * 0.12), band = new THREE.CylinderGeometry(r * 1.0, r * 1.06, by + 0.6, 28, 1, true); band.translate(0, (by + 0.6) / 2 - 0.6, 0); put(arch.slit, band, m4);
-      const cap = new THREE.CylinderGeometry(r * 0.16, r * 0.2, r * 0.08, 14); cap.translate(0, by + r * 0.99, 0); put(arch.metal, cap, m4);
-      if (rnd() < 0.6) { const ring = new THREE.TorusGeometry(r * 0.72, 0.35, 4, 28); ring.rotateX(Math.PI / 2); ring.translate(0, by + r * 0.69, 0); put(arch.warm, ring, m4); }
+      // cúpula rebajada (no una bola): casquete de 0,62 de alto, nervios claros, terraza con rendijas y zócalo habitado
+      const K = 0.62, by = Math.max(3.2, r * 0.17), big = r > 40;
+      const sh = new THREE.SphereGeometry(r, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2); sh.scale(1, K, 1); sh.translate(0, by, 0); put(arch.dome, sh, m4);
+      const nr = big ? 20 : 10;
+      for (let i = 0; i < nr; i++) { const t = new THREE.TorusGeometry(r * 1.01, Math.max(0.45, r * 0.011), 4, 24, Math.PI); t.scale(1, K, 1); t.rotateY(i * Math.PI / nr); t.translate(0, by, 0); put(arch.pale, t, m4); }
+      for (const f of big ? [0.35, 0.7] : [0.5]) { const a0 = Math.asin(f), rr = r * Math.cos(a0), ring = new THREE.TorusGeometry(rr * 1.01, Math.max(0.4, r * 0.009), 4, 40); ring.rotateX(Math.PI / 2); ring.translate(0, by + r * K * f, 0); put(arch.metal, ring, m4); }
+      const band = new THREE.CylinderGeometry(r * 1.0, r * 1.05, by + 0.6, 32, 1, true); band.translate(0, (by + 0.6) / 2 - 0.6, 0); put(arch.slit, band, m4);
+      const lip = new THREE.CylinderGeometry(r * 1.06, r * 1.06, 1.0, 32, 1, true); lip.translate(0, by + 0.3, 0); put(arch.metal, lip, m4);
+      if (big) {   // terraza a media altura con su propia fila de rendijas
+        const ty = by + r * K * 0.35, tr0 = r * Math.cos(Math.asin(0.35)) * 1.02, ter = new THREE.CylinderGeometry(tr0, tr0 * 1.01, r * 0.07, 32, 1, true); ter.translate(0, ty + r * 0.035, 0); put(arch.slit, ter, m4);
+      }
+      const cap = new THREE.CylinderGeometry(r * 0.14, r * 0.18, r * 0.06, 14); cap.translate(0, by + r * K * 0.99, 0); put(arch.metal, cap, m4);
+      if (rnd() < 0.6) { const ring = new THREE.TorusGeometry(r * 0.6, 0.3, 4, 28); ring.rotateX(Math.PI / 2); ring.translate(0, by + r * K * 0.8, 0); put(arch.warm, ring, m4); }
       if (spire) {
-        const hS = r * (2.2 + rnd() * 1.8), sp = new THREE.CylinderGeometry(0.5, r * 0.09, hS, 8); sp.translate(0, by + r * 0.95 + hS / 2, 0); put(arch.metal, sp, m4);
-        for (const f of [0.35, 0.6]) { const cr = new THREE.CylinderGeometry(r * 0.12 * (1.1 - f), r * 0.12 * (1.1 - f), 2, 8); cr.translate(0, by + r * 0.95 + hS * f, 0); put(arch.pale, cr, m4); }
-        const lb = new THREE.BoxGeometry(1.4, 1.4, 1.4); lb.translate(0, by + r * 0.95 + hS + 0.8, 0); put(arch.blink, lb, m4);
+        const hS = r * (1.6 + rnd() * 1.2), sp = new THREE.CylinderGeometry(0.45, r * 0.07, hS, 8); sp.translate(0, by + r * K * 0.97 + hS / 2, 0); put(arch.metal, sp, m4);
+        for (const f of [0.35, 0.6]) { const cr = new THREE.CylinderGeometry(r * 0.1 * (1.1 - f), r * 0.1 * (1.1 - f), 1.6, 8); cr.translate(0, by + r * K * 0.97 + hS * f, 0); put(arch.pale, cr, m4); }
+        const lb = new THREE.BoxGeometry(1.4, 1.4, 1.4); lb.translate(0, by + r * K * 0.97 + hS + 0.8, 0); put(arch.blink, lb, m4);
       }
     };
     const tubeLink = (a, b, gyA, gyB) => {   // tubo presurizado entre dos cúpulas, a ras de suelo
@@ -746,7 +752,7 @@ export function buildPhobos(def, { world, own, srcMat, renderer }) {
       track.sample(sa, F);
       const rt = new THREE.Vector3(F.right.x, 0, F.right.z).normalize(), fw = new THREE.Vector3(F.tan.x, 0, F.tan.z).normalize();
       for (const side of [1, -1]) {
-        const R0 = (72 + rnd() * 22) * big, off = 17.6 * track.wAt(sa) + R0 + 34 + rnd() * 40;
+        const R0 = (62 + rnd() * 18) * big, off = 17.6 * track.wAt(sa) + R0 + 70 + rnd() * 50;
         const c = new THREE.Vector3(F.pos.x + rt.x * side * off, 0, F.pos.z + rt.z * side * off);
         if (clearOf(c.x, c.z, R0 + 80) < R0 + 30) continue;
         const gc = terrain(c.x, c.z) - R0 * 0.04;
