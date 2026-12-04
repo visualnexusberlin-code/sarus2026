@@ -24,6 +24,8 @@ import { ChaseCamera, EagleFlight, CAM_MODES } from './camera.js';
 import { Trails, Motes, Sparks, Rockets, IonTrail, EngineTrails, DamageFx } from './fx.js';
 import { HUD, fmt } from './hud.js';
 import { Input } from './input.js';
+import { hint as ctlHint } from './controls.js';
+import { initControlsUI } from './controlsui.js';
 import { Audio } from './audio.js';
 import { TouchControls, IS_TOUCH } from './touch.js';
 import { FLEET, DEFAULT_SHIP, statsFor, traits } from './fleet.js';
@@ -970,7 +972,7 @@ function ensureStarted() {
 }
 
 function hideLayers() {
-  for (const id of ['select', 'map', 'pause', 'results', 'settings']) $(id).hidden = true;
+  for (const id of ['select', 'map', 'pause', 'results', 'settings', 'ctlPanel']) $(id).hidden = true;
   $('title').classList.add('gone');
   G.paused = false;
   if (G.map) G.map.controls.enabled = false;
@@ -1021,7 +1023,10 @@ function openSettings() {
   $('settings').hidden = false;
   const set = (k, on) => document.querySelector(`[data-set="${k}"]`)?.setAttribute('aria-pressed', String(on));
   set('music', audio.musicOn); set('sfx', audio.sfxOn); set('assist', !!G.assistOn);
+  ctlUI.refreshHints();
 }
+const ctlUI = initControlsUI({ beep: () => audio.beep(false) });
+ctlUI.refreshHints();
 document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => {
   const k = b.dataset.set, on = b.getAttribute('aria-pressed') !== 'true';
   if (k === 'music') { audio.setMusicOn(on); if (on) audio.music(); }
@@ -1748,7 +1753,7 @@ function updateRace(dt) {
       G.training?.onPick(sh, it);
       if (sh === ship) {
         audio.chime(it.type === 'R');
-        hud.banner(it.type === 'G' ? tr('Energía de boost +45 %', 'Boost energy +45%') : tr('Cohete listo', 'Rocket ready'), it.type === 'R' ? (IS_TOUCH ? tr('Pulsa COHETE', 'Tap ROCKET') : tr('F · disparar', 'F · fire')) : (IS_TOUCH ? tr('Toca BOOST para un impulso · mantén para más', 'Tap BOOST for a burst · hold for more') : tr('Espacio · boost', 'Space · boost')), false, 1.2, true);
+        hud.banner(it.type === 'G' ? tr('Energía de boost +45 %', 'Boost energy +45%') : tr('Cohete listo', 'Rocket ready'), it.type === 'R' ? (IS_TOUCH ? tr('Pulsa COHETE', 'Tap ROCKET') : `${ctlHint('fire')} · ${tr('disparar', 'fire')}`) : (IS_TOUCH ? tr('Toca BOOST para un impulso · mantén para más', 'Tap BOOST for a burst · hold for more') : `${ctlHint('boost')} · boost`), false, 1.2, true);
       }
     });
     // anillos de carrera (EUROPA): reparan el blindaje, recargan dos cohetes y dan un empujón
@@ -1870,7 +1875,7 @@ function updateRace(dt) {
     G.fx.sparks.burst(p, ship.velocity.clone().normalize().multiplyScalar(-0.2), 3, 10);
   }
   if (ship.deckScrape > 0.08 && !ship.out) G.chase.addShake(Math.min(0.25, ship.deckScrape * 0.6) * dt * 10);
-  if (input.hit('KeyC', 'PadY')) hud.el.cam.textContent = G.chase.cycle().label;
+  if (input.hit('ActCamera')) hud.el.cam.textContent = G.chase.cycle().label;
   if (G.training && G.training.update(G.realDt ?? dt, inp)) { endTraining(); return; }
   if (ship.quickEvent) { audio.whoosh(); G.chase.addShake(0.12); }
   for (const sh of G.ships) sh.quickEvent = false;
@@ -2297,7 +2302,8 @@ function tick(dt) {
   renderer.info.reset();
   input.poll();
   // teclas globales
-  if (G.state === 'menu' && $('settings').hidden && input.hit('PadA', 'PadStart')) menuAction('race');
+  if (ctlUI.isOpen()) { if (!ctlUI.isListening() && input.hit('Escape', 'PadB')) ctlUI.close(); }
+  else if (G.state === 'menu' && $('settings').hidden && input.hit('PadA', 'PadStart')) menuAction('race');
   else if (G.state === 'menu' && !$('settings').hidden && input.hit('Escape', 'PadB')) $('settings').hidden = true;
   else if (G.state === 'map' && input.hit('Escape', 'PadB')) showMenu();
   else if (G.state === 'select' && !$('plateBox').hidden) { if (input.hit('Escape', 'Enter', 'Space', 'PadA', 'PadB', 'PadStart')) closePlate(); }

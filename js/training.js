@@ -3,21 +3,22 @@
 //  Tramo guiado en ARCADIA con PRIME-X: seis pasos que esperan a que el piloto haga cada cosa,
 //  con un instante de cámara lenta al presentar cada esfera. Obligatorio solo en el primer inicio.
 // ─────────────────────────────────────────────────────────────
+import { hint } from './controls.js';
 import { L } from './i18n.js';
 
 const STEPS = [
   { id: 'throttle', title: L('ACELERADOR', 'THROTTLE'), text: L('Acelera en la recta.', 'Accelerate down the straight.'),
-    desk: L('W / ↑ · acelerar', 'W / ↑ · accelerate'), touch: L('La nave acelera sola · mantén FRENO para frenar', 'The ship accelerates by itself · hold BRAKE to slow down') },
+    desk: () => `${hint('throttle')} · ${L('acelerar', 'accelerate')}`, touch: L('La nave acelera sola · mantén FRENO para frenar', 'The ship accelerates by itself · hold BRAKE to slow down') },
   { id: 'boost', title: 'BOOST', text: L('ESFERA DE BOOST · Recógela para recargar el empuje.', 'BOOST PICKUP · Collect to recharge thrust.'),
-    desk: L('Pasa por la esfera verde · ESPACIO para usar el boost', 'Fly through the green sphere · SPACE to use boost'), touch: L('Desliza hacia la esfera verde · botón BOOST', 'Swipe toward the green sphere · BOOST button') },
+    desk: () => L(`Pasa por la esfera verde · ${hint('boost')} para usar el boost`, `Fly through the green sphere · ${hint('boost')} to use boost`), touch: L('Desliza hacia la esfera verde · botón BOOST', 'Swipe toward the green sphere · BOOST button') },
   { id: 'ordnance', title: L('MUNICIÓN', 'ORDNANCE'), text: L('Recoge munición.', 'Collect ammunition.'),
     desk: L('Pasa por la esfera roja', 'Fly through the red sphere'), touch: L('Desliza hacia la esfera roja', 'Swipe toward the red sphere') },
   { id: 'fire', title: L('DISPARO', 'FIRE'), text: L('Lanza el cohete.', 'Launch weapon.'),
-    desk: L('F · disparar al objetivo', 'F · fire at the target'), touch: L('Botón COHETE', 'ROCKET button') },
+    desk: () => `${hint('fire')} · ${L('disparar al objetivo', 'fire at the target')}`, touch: L('Botón COHETE', 'ROCKET button') },
   { id: 'hard', title: L('GIRO BRUSCO', 'HARD TURN'), text: L('Para corregir la trayectoria de golpe.', 'Use for rapid trajectory correction.'),
     desk: L('Doble toque A A / D D', 'Double tap A A / D D'), touch: L('Desliz rápido a un lado', 'Quick swipe to one side') },
   { id: 'brake', title: L('AEROFRENO', 'AIR BRAKE'), text: L('Controla la deriva lateral.', 'Control lateral drift.'),
-    desk: L('Q / E · aerofreno izquierdo / derecho', 'Q / E · left / right air brake'), touch: L('Botones ◁ AF ▷', '◁ AB ▷ buttons') },
+    desk: () => `${hint('airL')} / ${hint('airR')} · ${L('aerofreno izquierdo / derecho', 'left / right air brake')}`, touch: L('Botones ◁ AF ▷', '◁ AB ▷ buttons') },
 ];
 
 export class Training {
@@ -38,7 +39,7 @@ export class Training {
     this.t = 0; this.hold = 0; this.focus = null;
     if (this.i >= STEPS.length) { this.clear(); return; }
     const S = STEPS[this.i];
-    this.show(String(this.i + 1).padStart(2, '0'), S.title, S.text, this.touch ? S.touch : S.desk);
+    this.show(String(this.i + 1).padStart(2, '0'), S.title, S.text, this.touch ? S.touch : (typeof S.desk === 'function' ? S.desk() : S.desk));
     this.slow(0.9);
   }
 
