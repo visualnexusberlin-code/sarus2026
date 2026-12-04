@@ -12,8 +12,20 @@ export class Audio {
     this.ctx = null; this.muted = false;
     const get = (k) => { try { return localStorage.getItem(k) !== '0'; } catch (e) { return true; } };
     this.musicOn = get('sarus-music'); this.sfxOn = get('sarus-sfx');
+    // volúmenes 0…1 (Ajustes · Sonido). Por defecto algo por debajo del máximo: juntos al 100 % saturaban
+    const vol = (k, d) => { try { const v = parseFloat(localStorage.getItem(k)); return isFinite(v) ? Math.max(0, Math.min(1, v)) : d; } catch (e) { return d; } };
+    this.musicVol = vol('sarus-music-vol', 0.8); this.sfxVol = vol('sarus-sfx-vol', 0.7);
   }
-  sfxGain() { return this.muted || !this.sfxOn ? 0 : 0.55; }
+  sfxGain() { return this.muted || !this.sfxOn ? 0 : 0.55 * this.sfxVol; }
+  musicGain() { return 0.5 * this.musicVol; }
+  setMusicVol(v) {
+    this.musicVol = Math.max(0, Math.min(1, v)); try { localStorage.setItem('sarus-music-vol', String(this.musicVol)); } catch (e) { /* sin almacenamiento */ }
+    if (this.track) this.track.volume = this.musicGain();
+  }
+  setSfxVol(v) {
+    this.sfxVol = Math.max(0, Math.min(1, v)); try { localStorage.setItem('sarus-sfx-vol', String(this.sfxVol)); } catch (e) { /* sin almacenamiento */ }
+    if (this.master) this.master.gain.setTargetAtTime(this.sfxGain(), this.ctx.currentTime, 0.05);
+  }
   setMusicOn(on) {
     this.musicOn = on; try { localStorage.setItem('sarus-music', on ? '1' : '0'); } catch (e) { /* sin almacenamiento */ }
     if (this.track) this.track.muted = this.muted || !on;
@@ -178,7 +190,7 @@ export class Audio {
       const el = want === 'perimeter' ? document.getElementById('music-data') : null;
       const FILES = { perimeter: 'music-obsidian-perimeter.mp3', pursuit: 'music-obsidian-pursuit.mp3', horizon: 'music-black-glass-horizon.mp3', observatory: 'music-glass-observatory.mp3', theorbo: 'music-theorbo-in-motion.mp3', velvet: 'music-velvet-velocity.mp3', ninth: 'music-beneath-the-ninth.mp3', glacial: 'music-glacial-pursuit.mp3' };
       const src = el ? 'data:audio/mpeg;base64,' + el.textContent.trim() : (FILES[want] || FILES.perimeter);
-      this.track = new window.Audio(src); this.track.loop = true; this.track.volume = 0.5;
+      this.track = new window.Audio(src); this.track.loop = true; this.track.volume = this.musicGain();
       this.trackName = want; fromStart = true;
     }
     this.track.muted = this.muted || !this.musicOn;

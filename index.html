@@ -393,6 +393,10 @@
   /* ---------- Settings ---------- */
   #settings { z-index: 8; }
   .set-inner { max-height: calc(100dvh - 2 * var(--gutter)); overflow-y: auto; }
+  .vol { display: flex; align-items: center; gap: 12px; }
+  .vol input { flex: 1; max-width: 240px; height: 32px; accent-color: var(--fog); cursor: pointer; }
+  .vol input:focus-visible { outline: 1px solid var(--fog); outline-offset: 2px; }
+  .vol output { font-size: 11px; color: var(--fog-dim); min-width: 3.5ch; text-align: right; }
   .set-grid { display: grid; grid-template-columns: auto 1fr; gap: 14px 22px; align-items: center; text-align: left; }
   .set-inner .keys { margin-top: 4px; }
 
@@ -669,6 +673,10 @@
     <div class="set-grid">
       <span class="label" data-en="Sound">Sonido</span>
       <div class="diff"><button class="chip" type="button" data-set="music" aria-pressed="true" data-en="Music">Música</button><button class="chip" type="button" data-set="sfx" aria-pressed="true" data-en="Effects">Efectos</button></div>
+      <span class="label" data-en="Music volume">Volumen música</span>
+      <div class="vol"><input type="range" id="volMusic" min="0" max="100" step="5" aria-label="Volumen de la música" data-en-aria="Music volume"><output id="volMusicN" class="num"></output></div>
+      <span class="label" data-en="Effects volume">Volumen efectos</span>
+      <div class="vol"><input type="range" id="volSfx" min="0" max="100" step="5" aria-label="Volumen de los efectos" data-en-aria="Effects volume"><output id="volSfxN" class="num"></output></div>
       <span class="label" data-en="Graphics">Gráficos</span>
       <div class="diff" role="group" aria-label="Calidad gráfica" data-en-aria="Graphics quality">
         <button class="chip" type="button" data-quality="full" aria-pressed="false" data-en="Full">Completos</button>

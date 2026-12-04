@@ -1024,7 +1024,16 @@ function openSettings() {
   const set = (k, on) => document.querySelector(`[data-set="${k}"]`)?.setAttribute('aria-pressed', String(on));
   set('music', audio.musicOn); set('sfx', audio.sfxOn); set('assist', !!G.assistOn);
   ctlUI.refreshHints();
+  showVol();
 }
+// volumen de música y efectos por separado (se guardan en el navegador)
+function showVol() {
+  $('volMusic').value = Math.round(audio.musicVol * 100); $('volMusicN').textContent = $('volMusic').value + '%';
+  $('volSfx').value = Math.round(audio.sfxVol * 100); $('volSfxN').textContent = $('volSfx').value + '%';
+}
+$('volMusic').addEventListener('input', (e) => { audio.setMusicVol(e.target.value / 100); if (audio.musicOn) audio.music(); showVol(); });
+$('volSfx').addEventListener('input', (e) => { audio.setSfxVol(e.target.value / 100); showVol(); });
+$('volSfx').addEventListener('change', () => audio.beep(false));   // muestra del nivel al soltar
 const ctlUI = initControlsUI({ beep: () => audio.beep(false) });
 ctlUI.refreshHints();
 document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => {
