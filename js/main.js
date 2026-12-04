@@ -245,7 +245,7 @@ document.addEventListener('visibilitychange', () => {
 });
 const audio = new Audio();
 const G = { state: 'loading', track: null, ship: null, ships: [], ai: new Map(), chase: null, intro: null, hud: null, fx: {}, race: null, paused: false, time: 0, choice: DEFAULT_SHIP };
-window.__srs = G; // gancho de depuración
+window.__srs = G; G.audio = audio; // gancho de depuración
 
 // ── Progreso guardado en el navegador (sin cuentas ni datos personales) ──
 const store = {
@@ -1580,7 +1580,8 @@ function startIntro() {
   G.hud.show(false);
   if (G.fx.rockets.enabled !== false) G.fx.rockets.launch(0, 1.4);        // un cohete despega junto al monolito del primer plano
   G.fx.rockets.timer = 40;
-  audio.whoosh();
+  audio.arrival();
+  audio.ambience(true);                    // cama de ambiente bajo el tema durante la intro
 }
 
 function endIntro() {
@@ -1591,6 +1592,7 @@ function endIntro() {
   G.race.countdown = 3.6;
   G.hud.show(true);
   G.chase.snap(G.ship);
+  audio.ambience(false); audio.countdown(G.race.countdown - 0.6);   // subida tenue hasta el GO
   if (G.circuit?.warn) { G.hud.banner(G.circuit.warn[0], G.circuit.warn[1], false, 4.2); audio.chime(true); }   // CALORIS: aviso de dificultad
 }
 
@@ -1641,7 +1643,9 @@ function lapTrack(sh) {
 
 function updateStandings() {
   G.order = [...G.ships].sort((a, b) => b.race.progress - a.race.progress);
+  const prev = G.race.pos;
   G.race.pos = G.order.indexOf(G.ship) + 1;
+  if (G.state === 'race' && prev && G.race.pos !== prev && !G.ship.out && G.race.total > 3) audio.overtake(G.race.pos < prev);   // adelantamiento
 }
 
 function updateRace(dt) {
@@ -1654,7 +1658,7 @@ function updateRace(dt) {
     if (n !== race.lastCount && n <= 3) {
       race.lastCount = n;
       if (n > 0) { hud.count(String(n)); audio.beep(false); }
-      else { hud.count('GO'); audio.beep(true); }
+      else { hud.count('GO'); audio.beep(true); audio.go(); }
     }
     if (race.countdown < 0.9 && race.countdown > 0.6 && inp.throttle) race.perfect = true;
     if (race.countdown <= 0.6) {
@@ -2364,7 +2368,10 @@ function tick(dt) {
   if (inCircuit) G.fx.motes.update(camera, G.paused ? 0 : dt);
   if (inCircuit && !G.paused) G.circuitFx?.update(dt, camera, G);
   if (!G.flyers && G.track && G.ships.length) G.flyers = new Flyers(scene, G.track, G.ships, G.circuitId === 'olympus' ? 8 : 6);
-  if (G.flyers && inCircuit && !G.paused) G.flyers.update(dt);
+  if (G.flyers && inCircuit && !G.paused) {
+    G.flyers.update(dt, camera);
+    if (G.flyers.pass) { audio.flyby(G.flyers.pass.pan, G.flyers.pass.near); G.flyers.pass = null; }   // nave que sobrevuela
+  }
   if (G.flyers) G.flyers.group.visible = inCircuit;
 
   // dentro del túnel baja la luz global (el techo y las cuadernas ya arrojan sombra)

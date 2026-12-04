@@ -53,7 +53,8 @@ export class Flyers {
     this.t = 0;
   }
 
-  update(dt) {
+  // cam (opcional): detecta la nave que pasa más cerca de la cámara → this.pass = { pan, near } para el sonido
+  update(dt, cam) {
     this.t += dt;
     const tr = this.track, L = tr.length;
     for (const it of this.items) {
@@ -70,6 +71,14 @@ export class Flyers {
       it.holder.quaternion.setFromRotationMatrix(_m);
       it.holder.rotateZ(-dir * _F.kappa * 60 + Math.sin(this.t * 0.9 + it.ph) * 0.08);   // alabeo en curva
       const fl = 0.85 + Math.random() * 0.3; it.glow.scale.setScalar(9 * fl);
+      if (cam) {
+        const d = _p.distanceTo(cam.position), was = it.d ?? d; it.d = d;
+        // se acerca a menos de 260 m: suena una vez por pasada, con el lado de la pantalla por donde entra
+        if (d < 260 && was >= 260 && !this.pass) {
+          _x.copy(_p).project(cam);
+          this.pass = { pan: Math.max(-1, Math.min(1, _x.x)), near: 1 - d / 260 * 0.6 };
+        }
+      }
     }
   }
 

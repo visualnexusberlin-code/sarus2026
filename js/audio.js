@@ -1,4 +1,12 @@
-// Sonido sintetizado con WebAudio (sin archivos): turbina, viento, impactos y pitidos de salida.
+// Sonido de SARUS. Muestras propias de Dear (carpeta sfx/, recortadas, limpiadas y comprimidas con tools/sfx/proc.py)
+// para turbina, choques, explosiones, adelantamientos, naves que sobrevuelan, cuenta atrás y ambiente de las intros;
+// síntesis WebAudio como respaldo mientras cargan o si no están (visor de página única). La música manda: todos los
+// efectos van a un bus con compresor, a nivel bajo, y la turbina y el ambiente se apartan un instante bajo cada golpe.
+const SFX_DIR = 'sfx/';
+const SFX = ['engine', 'impact', 'boom', 'riser', 'go', 'arrival', 'pass-1', 'pass-2', 'pass-3', 'pass-4', 'pass-5', 'ambience'];
+const LOOP = { engine: [0.1, 2.48], ambience: [0.1, 23.17] };          // zona del bucle (pre/post-roll circular de 0,1 s)
+const PASSES = ['pass-1', 'pass-2', 'pass-3', 'pass-4', 'pass-5'];
+const rnd = (a, b) => a + Math.random() * (b - a);
 export class Audio {
   constructor() {
     this.ctx = null; this.muted = false;
@@ -20,7 +28,13 @@ export class Audio {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const c = this.ctx = new AC();
-    this.master = c.createGain(); this.master.gain.value = this.sfxGain(); this.master.connect(c.destination);
+    this.master = c.createGain(); this.master.gain.value = this.sfxGain();
+    // compresor del bus de efectos: ningún golpe salta por encima de la música
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -26; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.25;
+    this.master.connect(comp).connect(c.destination);
+    this.bed = c.createGain(); this.bed.connect(this.master);        // turbina + viento + ambiente: se apartan bajo los golpes
+    this.buf = {}; this.passLog = []; this.lastT = {};
 
     // turbina: dos osciladores desafinados → paso bajo
     this.lp = c.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.Q.value = 6; this.lp.frequency.value = 400;
@@ -31,7 +45,8 @@ export class Audio {
     const g2 = c.createGain(); g2.gain.value = 0.35;
     const g3 = c.createGain(); g3.gain.value = 0.6;
     this.o1.connect(this.lp); this.o2.connect(g2).connect(this.lp); this.o3.connect(g3).connect(this.engGain);
-    this.lp.connect(this.engGain).connect(this.master);
+    this.synth = c.createGain(); this.synth.gain.value = 1;          // turbina sintetizada (respaldo): se apaga al cargar la muestra
+    this.lp.connect(this.synth).connect(this.engGain); this.engGain.connect(this.bed);
     [this.o1, this.o2, this.o3].forEach((o) => o.start());
 
     // viento: ruido → paso banda
@@ -41,13 +56,118 @@ export class Audio {
     const n = c.createBufferSource(); n.buffer = buf; n.loop = true;
     this.bp = c.createBiquadFilter(); this.bp.type = 'bandpass'; this.bp.Q.value = 0.7;
     this.windGain = c.createGain(); this.windGain.gain.value = 0;
-    n.connect(this.bp).connect(this.windGain).connect(this.master); n.start();
+    n.connect(this.bp).connect(this.windGain).connect(this.bed); n.start();
 
     // ambiente: zumbido grave del valle
     const amb = c.createOscillator(); amb.type = 'sine'; amb.frequency.value = 42;
     this.ambGain = c.createGain(); this.ambGain.gain.value = 0.05;
-    amb.connect(this.ambGain).connect(this.master); amb.start();
+    amb.connect(this.ambGain).connect(this.synth); amb.start();
+    this.ambBus = c.createGain(); this.ambBus.gain.value = 0; this.ambBus.connect(this.bed);
+    this.load();
   }
+
+  // Carga perezosa de las muestras (~440 KB en total). Si falla (sin red, visor de página única), sigue la síntesis.
+  load() {
+    const c = this.ctx;
+    const decode = (ab) => new Promise((ok, ko) => { const p = c.decodeAudioData(ab, ok, ko); if (p && p.then) p.then(ok, ko); });
+    SFX.forEach((k) => fetch(SFX_DIR + 'sfx-' + k + '.mp3').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+      .then(decode).then((b) => { this.buf[k] = b; if (k === 'engine') this.sampleEngine(); if (k === 'ambience' && this.ambWanted) this.ambience(true); })
+      .catch(() => { /* sin muestra: respaldo sintetizado */ }));
+  }
+
+  // turbina con la muestra en bucle: el tono y el filtro siguen a la velocidad; el sintetizado se retira
+  sampleEngine() {
+    const c = this.ctx, t = c.currentTime;
+    const s = this.engSrc = c.createBufferSource(); s.buffer = this.buf.engine; s.loop = true;
+    [s.loopStart, s.loopEnd] = LOOP.engine;
+    this.engLp = c.createBiquadFilter(); this.engLp.type = 'lowpass'; this.engLp.Q.value = 0.9; this.engLp.frequency.value = 500;
+    s.connect(this.engLp).connect(this.engGain); s.start(t, LOOP.engine[0] + Math.random() * 2);
+    this.synth.gain.setTargetAtTime(0.12, t, 0.4);                  // queda solo un poco de cuerpo grave sintetizado
+  }
+
+  // Muestra puntual: gain, rate (tono), pan (−1…1 o [desde, hasta]), lp (Hz), dur del barrido, delay
+  play(name, o = {}) {
+    const b = this.buf?.[name]; if (!b || !this.ctx) return false;
+    const c = this.ctx, t = c.currentTime + (o.delay || 0);
+    const s = c.createBufferSource(); s.buffer = b; s.playbackRate.value = o.rate || 1;
+    let node = s;
+    if (o.lp) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp; node = node.connect(f); }
+    const g = c.createGain(); g.gain.value = o.gain ?? 0.3; node = node.connect(g);
+    if (o.pan != null && c.createStereoPanner) {
+      const p = c.createStereoPanner(); const [a, z] = Array.isArray(o.pan) ? o.pan : [o.pan, o.pan];
+      p.pan.setValueAtTime(a, t); if (z !== a) p.pan.linearRampToValueAtTime(z, t + (o.dur || b.duration / (o.rate || 1)) * 0.85);
+      node = node.connect(p);
+    }
+    node.connect(o.bus || this.master); s.start(t, o.offset || 0);
+    if (o.duck) this.duck(o.duck);
+    return true;
+  }
+
+  // la cama (turbina, viento, ambiente) se aparta un momento para que el golpe se lea sin subir su volumen
+  duck(depth = 0.5, hold = 0.25) {
+    if (!this.bed) return;
+    const t = this.ctx.currentTime, gg = this.bed.gain;
+    gg.cancelScheduledValues(t); gg.setTargetAtTime(1 - depth, t, 0.03); gg.setTargetAtTime(1, t + hold, 0.35);
+  }
+
+  // evita repetir: no vuelve a una de las dos últimas pasadas y espacia las llamadas
+  pickPass() {
+    const free = PASSES.filter((k) => this.buf[k] && !this.passLog.includes(k));
+    const k = free.length ? free[(Math.random() * free.length) | 0] : null;
+    if (k) { this.passLog.push(k); if (this.passLog.length > 2) this.passLog.shift(); }
+    return k;
+  }
+  gap(key, sec) { const t = this.ctx ? this.ctx.currentTime : 0; if (t - (this.lastT[key] ?? -1e9) < sec) return false; this.lastT[key] = t; return true; }
+
+  // Adelantamiento: up = el jugador gana el puesto (más presente y brillante); si lo pierde, más lejano y apagado
+  overtake(up = true) {
+    if (!this.ctx || !this.gap('overtake', up ? 2.2 : 3.5)) return;
+    const k = this.pickPass(); if (!k) return;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.play(k, up ? { gain: 0.3, rate: rnd(1.02, 1.14), pan: [-0.5 * side, 0.6 * side], lp: 6000, duck: 0.35 }
+                    : { gain: 0.17, rate: rnd(0.9, 1.0), pan: [0.5 * side, -0.4 * side], lp: 1800 });
+  }
+
+  // Nave ajena a la carrera que sobrevuela la pista: lejana, grave, con barrido estéreo. near 0…1
+  flyby(pan = 0, near = 0.5) {
+    if (!this.ctx || !this.gap('flyby', rnd(7, 12))) return;
+    const k = this.pickPass(); if (!k) return;
+    const from = Math.max(-1, Math.min(1, pan)), to = -from * 0.6;
+    this.play(k, { gain: 0.08 + near * 0.14, rate: rnd(0.78, 0.95), pan: [from, to], lp: 900 + near * 2200, bus: this.bed });
+  }
+
+  // Ambiente de las intros: cama en bucle desde un punto distinto cada vez
+  ambience(on) {
+    this.ambWanted = on;
+    if (!this.ctx || !this.ambBus) return;
+    const c = this.ctx, t = c.currentTime;
+    if (on) {
+      if (!this.buf.ambience) return;                    // se arranca al terminar de cargar
+      if (!this.ambSrc) {
+        const s = this.ambSrc = c.createBufferSource(); s.buffer = this.buf.ambience; s.loop = true;
+        [s.loopStart, s.loopEnd] = LOOP.ambience;
+        s.connect(this.ambBus); s.start(t, LOOP.ambience[0] + Math.random() * 20);
+      }
+      this.ambBus.gain.cancelScheduledValues(t); this.ambBus.gain.setTargetAtTime(0.2, t, 0.8);
+    } else if (this.ambSrc) {
+      const s = this.ambSrc; this.ambSrc = null;
+      this.ambBus.gain.cancelScheduledValues(t); this.ambBus.gain.setTargetAtTime(0, t, 0.9);
+      try { s.stop(t + 4.5); } catch (e) { /* ya parada */ }
+    }
+  }
+
+  // Apertura de cada fase (sustituye al soplo sintetizado)
+  arrival() { if (!this.play('arrival', { gain: 0.22, rate: rnd(0.94, 1.04) })) this.whoosh(); }
+
+  // Cuenta atrás: subida tenue que culmina en el GO (≈3 s); GO: golpe grave que acompaña al arranque del tema
+  countdown(sec = 3) {
+    if (!this.buf?.riser) return;
+    const c = this.ctx, t = c.currentTime, s = c.createBufferSource(); s.buffer = this.buf.riser;
+    const g = c.createGain(); g.gain.setValueAtTime(0.02, t); g.gain.exponentialRampToValueAtTime(0.2, t + sec);
+    g.gain.setTargetAtTime(0, t + sec + 0.15, 0.25);
+    s.connect(g).connect(this.master); s.start(t, Math.max(0, 3.2 - sec)); s.stop(t + sec + 1.6);
+  }
+  go() { this.play('go', { gain: 0.26, duck: 0.4 }); }
 
   // Música (Obsidian Perimeter): incrustada en base64 en la versión publicada, archivo aparte en la web
   // name: 'perimeter' (Obsidian Perimeter, tema principal) | 'pursuit' (Obsidian Pursuit, Marte) | 'horizon' (Black Glass Horizon, Phobos y Europa) | 'observatory' (Glass Observatory, Tiphares y Miranda) | 'theorbo' (Theorbo in Motion, CALORIS) | 'velvet' (Velvet Velocity, NUEVA ITAKA) | 'ninth' (Beneath the Ninth, VIRGIL-CTHULHU ABYSS) | 'glacial' (Glacial Pursuit, ÍO)
@@ -76,6 +196,7 @@ export class Audio {
   // Motores fuera (cortinilla de viaje, clasificación) o de vuelta (intro, salida)
   setEngines(on) {
     this.engOn = on;
+    if (!on) this.ambience(false);
     if (!this.ctx || on) return;
     const t = this.ctx.currentTime;
     this.engGain.gain.cancelScheduledValues(t); this.engGain.gain.setTargetAtTime(0, t, 0.25);
@@ -90,13 +211,23 @@ export class Audio {
     this.o2.frequency.setTargetAtTime(f * 1.503, t, 0.08);
     this.o3.frequency.setTargetAtTime(f * 0.5, t, 0.08);
     this.lp.frequency.setTargetAtTime(260 + speed01 * 1900 + throttle * 500 + boost * 900, t, 0.1);
-    this.engGain.gain.setTargetAtTime(active ? 0.05 + throttle * 0.05 + boost * 0.03 : 0.015, t, 0.1);
+    if (this.engSrc) {                                  // muestra: más sutil que la síntesis anterior
+      this.engSrc.playbackRate.setTargetAtTime(0.72 + speed01 * 0.42 + throttle * 0.06 + boost * 0.08, t, 0.12);
+      this.engLp.frequency.setTargetAtTime(320 + speed01 * 1250 + throttle * 250 + boost * 600, t, 0.12);
+      this.engGain.gain.setTargetAtTime(active ? 0.06 + throttle * 0.05 + boost * 0.04 : 0.02, t, 0.15);
+    } else this.engGain.gain.setTargetAtTime(active ? 0.05 + throttle * 0.05 + boost * 0.03 : 0.015, t, 0.1);
     this.bp.frequency.setTargetAtTime(300 + speed01 * 1600, t, 0.1);
-    this.windGain.gain.setTargetAtTime(active ? speed01 * speed01 * 0.16 : 0.03, t, 0.2);
+    this.windGain.gain.setTargetAtTime(active ? speed01 * speed01 * 0.11 : 0.025, t, 0.2);
   }
 
   thud(strength = 1) {
     if (!this.ctx) return;
+    if (this.buf.impact) {                               // roces seguidos contra el muro: un golpe cada 0,18 s como mucho
+      if (!this.gap('thud', 0.18)) return;
+      const k = Math.min(1, strength);
+      this.play('impact', { gain: 0.08 + k * 0.3, rate: rnd(0.88, 1.12), lp: 1400 + k * 6000, pan: rnd(-0.25, 0.25), duck: 0.3 + k * 0.3 });
+      return;
+    }
     const c = this.ctx, t = c.currentTime;
     const s = c.createBufferSource(); s.buffer = this.noiseBuf;
     const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
@@ -153,6 +284,11 @@ export class Audio {
 
   boom(strength = 1) {
     if (!this.ctx) return;
+    if (this.buf.boom) {                                 // lejos: más grave y apagada
+      const k = Math.min(1, strength);
+      this.play('boom', { gain: 0.1 + k * 0.32, rate: rnd(0.82, 1.05), lp: 700 + k * 7000, pan: rnd(-0.35, 0.35), duck: 0.25 + k * 0.35 });
+      return;
+    }
     const c = this.ctx, t = c.currentTime;
     const s = c.createBufferSource(); s.buffer = this.noiseBuf;
     const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(90, t + 0.9);
