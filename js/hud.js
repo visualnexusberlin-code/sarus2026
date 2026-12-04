@@ -30,8 +30,10 @@ export class HUD {
   prepareMap() {
     const tr = this.track;
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    for (let i = 0; i < tr.count; i++) {
-      const x = tr.pos[i * 3], z = tr.pos[i * 3 + 2];
+    // ramales (ÍO): también cuentan para el encuadre y se dibujan, para que las naves que los toman no queden fuera del dibujo
+    const lines = [tr, ...(tr.branches || [])];
+    for (const L of lines) for (let i = 0; i < L.count; i++) {
+      const x = L.pos[i * 3], z = L.pos[i * 3 + 2];
       minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
     }
     const W = this.map.width, pad = 22;
@@ -43,8 +45,11 @@ export class HUD {
     const g = off.getContext('2d');
     g.lineJoin = 'round'; g.lineCap = 'round';
     const path = () => { g.beginPath(); for (let i = 0; i <= tr.count; i += 6) { const k = i % tr.count; const [a, b] = this.toMap(tr.pos[k * 3], tr.pos[k * 3 + 2]); i ? g.lineTo(a, b) : g.moveTo(a, b); } g.closePath(); };
-    g.strokeStyle = 'rgba(20,22,23,0.55)'; g.lineWidth = 9; path(); g.stroke();
+    const bpath = (b) => { g.beginPath(); for (let i = 0; i < b.count; i += 6) { const [a, c] = this.toMap(b.pos[i * 3], b.pos[i * 3 + 2]); i ? g.lineTo(a, c) : g.moveTo(a, c); } const k = b.count - 1, [a, c] = this.toMap(b.pos[k * 3], b.pos[k * 3 + 2]); g.lineTo(a, c); };
+    const branches = tr.branches || [];
+    g.strokeStyle = 'rgba(20,22,23,0.55)'; g.lineWidth = 9; path(); g.stroke(); for (const b of branches) { bpath(b); g.stroke(); }
     g.strokeStyle = 'rgba(216,213,205,0.7)'; g.lineWidth = 2.5; path(); g.stroke();
+    g.strokeStyle = 'rgba(216,213,205,0.5)'; g.lineWidth = 2; for (const b of branches) { bpath(b); g.stroke(); }
     // sectores
     for (const s of tr.sectors) {
       const i = Math.round(s.s / tr.ds) % tr.count;
@@ -55,18 +60,30 @@ export class HUD {
     this.mapBase = off;
   }
 
+  // Punto de una nave en el mapa, anclado al trazado: se toma de su s y su x sobre la ruta que corre (principal o
+  // ramal), con x acotada al ancho del tablero. Así un punto nunca sale del dibujo aunque la nave esté cayendo
+  // al vacío, volando sobre un salto o reapareciendo (antes se usaba la posición 3D tal cual).
+  mapPos(o) {
+    const tr = o.track || this.track;
+    const F = this._mf || (this._mf = this.track.frame());
+    tr.sample(o.s, F);
+    const lim = ((tr.width || 32) / 2) * (tr.wAt ? tr.wAt(o.s) : 1);
+    const x = Math.max(-lim, Math.min(lim, o.x || 0));
+    return this.toMap(F.pos.x + F.right.x * x, F.pos.z + F.right.z * x);
+  }
+
   drawMap(ship, ships = []) {
     const g = this.ctx, W = this.map.width;
     g.clearRect(0, 0, W, W);
     g.drawImage(this.mapBase, 0, 0);
     for (const o of ships) {
       if (o === ship) continue;
-      const [a, b] = this.toMap(o.root.position.x, o.root.position.z);
+      if (o.out && o.sunk) continue;                 // eliminada sin restos (lava, roca): ya no está en pista
+      const [a, b] = this.mapPos(o);
       g.fillStyle = 'rgba(232,228,218,0.95)';
       g.beginPath(); g.arc(a, b, 5, 0, Math.PI * 2); g.fill();
     }
-    const p = ship.root.position;
-    const [a, b] = this.toMap(p.x, p.z);
+    const [a, b] = this.mapPos(ship);
     const ang = Math.atan2(ship.fwd.x, ship.fwd.z);
     g.save(); g.translate(a, b); g.rotate(-ang);
     g.fillStyle = '#e4391f';
