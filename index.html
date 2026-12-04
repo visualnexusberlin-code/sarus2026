@@ -396,6 +396,21 @@
   .set-grid { display: grid; grid-template-columns: auto 1fr; gap: 14px 22px; align-items: center; text-align: left; }
   .set-inner .keys { margin-top: 4px; }
 
+  /* ---------- Controles remapeables ---------- */
+  #ctlPanel { z-index: 9; background: rgba(12, 13, 14, .94); }
+  .ctl-inner { width: min(560px, 100%); }
+  .ctl-status, .ctl-note { margin: 0; font-size: 11px; color: var(--fog-dim); letter-spacing: .06em; line-height: 1.5; }
+  .ctl-note { min-height: 1.5em; }
+  .ctl-presets { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .ctl-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 10px; align-items: center; text-align: left; width: 100%; }
+  .ctl-grid > span { font-size: 11px; letter-spacing: .06em; }
+  .ctl-slot { min-width: 104px; font-family: var(--mono); font-size: 12px; letter-spacing: .04em; text-transform: none; color: var(--fog);
+    background: none; border: 1px solid var(--fog-faint); padding: 7px 10px; cursor: pointer; white-space: nowrap; }
+  .ctl-slot:hover, .ctl-slot:focus-visible { border-color: var(--fog); outline: none; }
+  .ctl-slot.empty { color: var(--fog-dim); }
+  .ctl-slot.wait { border-color: var(--vermilion); color: var(--vermilion); animation: blink .7s steps(2) infinite; }
+  .ctl-slot.na { visibility: hidden; }
+
   /* ---------- Hangar: ficha de escudería ---------- */
   .sel-top { display: flex; align-items: center; gap: 14px; }
   .btn.sm { padding: 8px 12px; font-size: 9px; }
@@ -615,7 +630,7 @@
   </div>
   <div class="topbtns">
     <button class="tb" type="button" data-key="KeyP" aria-label="Pausa" data-en-aria="Pause">II</button>
-    <button class="tb" type="button" data-key="KeyC" aria-label="Cambiar cámara" data-en-aria="Change camera" data-en="Cam">Cám</button>
+    <button class="tb" type="button" data-key="ActCamera" aria-label="Cambiar cámara" data-en-aria="Change camera" data-en="Cam">Cám</button>
     <button class="tb" type="button" data-auto aria-label="Aceleración automática" data-en-aria="Auto throttle">Auto</button>
     <button class="tb fs-btn" type="button" aria-label="Pantalla completa" data-en-aria="Fullscreen"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
   </div>
@@ -672,7 +687,7 @@
         <button class="chip" type="button" data-cut="off" aria-pressed="false" data-en="No cuts">Sin cortes</button>
       </div>
       <span class="label" data-en="Controls">Controles</span>
-      <div class="diff"><button class="chip" type="button" data-set="assist" aria-pressed="true" data-en="Steering assist">Asistencia de trazada</button></div>
+      <div class="diff"><button class="chip" type="button" data-set="assist" aria-pressed="true" data-en="Steering assist">Asistencia de trazada</button><button class="chip desk-only" type="button" id="ctlOpen" data-en="Gamepad &amp; keyboard ▸">Mando y teclado ▸</button></div>
       <span class="label">Idioma · Language</span>
       <div class="diff" role="group" aria-label="Idioma · Language">
         <button class="chip" type="button" data-lang="es" aria-pressed="false">Español</button>
@@ -680,20 +695,20 @@
       </div>
     </div>
     <div class="keys desk-only">
-      <span><b>W / ↑</b><span data-en="Accelerate">Acelerar</span></span>
-      <span><b>S / ↓</b><span data-en="Brake">Frenar</span></span>
-      <span><b>A D / ← →</b><span data-en="Steer">Girar</span></span>
-      <span><b>A A / D D</b><span data-en="Hard turn">Giro brusco</span></span>
-      <span><b>Q / E</b><span data-en="Air brakes">Aerofrenos</span></span>
-      <span><b data-en="Space">Espacio</b>Boost</span>
-      <span><b>F</b><span data-en="Rocket">Cohete</span></span>
-      <span><b>C</b><span data-en="Camera">Cámara</span></span>
+      <span><b data-act="throttle">W / ↑</b><span data-en="Accelerate">Acelerar</span></span>
+      <span><b data-act="brake">S / ↓</b><span data-en="Brake">Frenar</span></span>
+      <span><b data-act="steer">A D / ← →</b><span data-en="Steer">Girar</span></span>
+      <span><b data-act="quick">A A / D D</b><span data-en="Hard turn">Giro brusco</span></span>
+      <span><b data-act="air">Q / E</b><span data-en="Air brakes">Aerofrenos</span></span>
+      <span><b data-act="boost" data-en="Space">Espacio</b>Boost</span>
+      <span><b data-act="fire">F</b><span data-en="Rocket">Cohete</span></span>
+      <span><b data-act="camera">C</b><span data-en="Camera">Cámara</span></span>
       <span><b>P / Esc</b><span data-en="Pause">Pausa</span></span>
       <span><b>R</b><span data-en="Restart">Reiniciar</span></span>
       <span><b>M</b><span data-en="Sound">Sonido</span></span>
       <span><b>H</b><span data-en="Assist">Asistencia</span></span>
     </div>
-    <span class="label desk-only" data-en="Gamepad: RT accelerate · LT brake · LB/RB air brakes (double tap: hard turn) · A boost · X rocket">Mando: RT acelerar · LT frenar · LB/RB aerofrenos (doble toque: giro brusco) · A boost · X cohete</span>
+    <span class="label desk-only" id="padLine" data-en="Gamepad: RT accelerate · LT brake · LB/RB air brakes (double tap: hard turn) · A boost · X rocket">Mando: RT acelerar · LT frenar · LB/RB aerofrenos (doble toque: giro brusco) · A boost · X cohete</span>
     <div class="keys touch-only" style="grid-template-columns: repeat(2, auto)">
       <span><b data-en="Left">Izquierda</b><span data-en="Swipe to steer">Desliza para girar</span></span>
       <span><b data-en="Quick swipe">Desliz rápido</b><span data-en="Hard turn">Giro brusco</span></span>
@@ -703,6 +718,21 @@
       <span><b data-en="Spheres">Esferas</b><span data-en="Green boost · red rocket">Verde boost · roja cohete</span></span>
     </div>
     <div class="row"><button class="btn primary" type="button" id="setBack" data-en="Back">Volver</button><button class="btn" type="button" id="setReset" data-en="Reset progress">Reiniciar progreso</button></div>
+  </div>
+</div>
+
+<div id="ctlPanel" class="panel" hidden>
+  <div class="inner set-inner ctl-inner">
+    <span class="label" data-en="SARUS · Controls">SARUS · Controles</span>
+    <div class="diff" role="group" aria-label="Dispositivo" data-en-aria="Device">
+      <button class="chip" type="button" data-ctl-tab="pad" aria-pressed="true" data-en="Gamepad">Mando</button>
+      <button class="chip" type="button" data-ctl-tab="keys" aria-pressed="false" data-en="Keyboard">Teclado</button>
+    </div>
+    <p class="ctl-status" id="ctlPad"></p>
+    <div class="ctl-presets" id="ctlPresets"></div>
+    <div class="ctl-grid" id="ctlGrid"></div>
+    <p class="ctl-note" id="ctlNote"></p>
+    <div class="row"><button class="btn primary" type="button" id="ctlBack" data-en="Back">Volver</button><button class="btn" type="button" id="ctlReset" data-en="Default controls">Controles de fábrica</button></div>
   </div>
 </div>
 
