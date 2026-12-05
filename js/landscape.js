@@ -58,16 +58,16 @@ export function terrainMaterial() {
         float sand = 1.0 - smoothstep(-50.0, -38.0, P.y + (n2 - 0.5) * 8.0);
         col = mix(col, vec3(0.9, 0.8, 0.6), sand);
         // atardecer (MOOD PICS, dic. 2026): verde menos saturado y algo dorado, para que la costa se funda con la bruma ámbar
-        col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.6) * vec3(1.05, 0.98, 0.86);
+        col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.78) * vec3(1.03, 1.0, 0.92);
         diffuseColor.rgb = col;
       }`);
   };
   return m;
 }
 
-// ── Mar: agua profunda y oscura que refleja la bruma ámbar del atardecer (antes turquesa de mediodía), oleaje suave ──
+// ── Mar: azul profundo (antes turquesa de mediodía), oleaje suave que se aplana con la distancia (sin dibujo repetido) ──
 export function seaMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0x0f6f8a, roughness: 0.06, metalness: 0.0, envMapIntensity: 1.0 });
+  const m = new THREE.MeshStandardMaterial({ color: 0x0f6f8a, roughness: 0.08, metalness: 0.0, envMapIntensity: 0.9 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = lavaUniforms.uTime;
     worldVarying(sh, 'vSW');
@@ -75,8 +75,8 @@ export function seaMaterial() {
       .replace('#include <common>', '#include <common>\nuniform float uTime;')
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         {
-          float n = tn(vSW.xz * 0.0035 + uTime * 0.004) * 0.6 + tn(vSW.xz * 0.012 - uTime * 0.01) * 0.4;
-          diffuseColor.rgb = mix(vec3(0.004, 0.018, 0.024), vec3(0.018, 0.055, 0.062), smoothstep(0.35, 0.8, n));
+          float n = tn(vSW.xz * 0.0012 + uTime * 0.002) * 0.7 + tn(vSW.xz * 0.0045 - uTime * 0.004) * 0.3;
+          diffuseColor.rgb = mix(vec3(0.01, 0.06, 0.11), vec3(0.025, 0.13, 0.18), smoothstep(0.2, 0.85, n));
         }`)
       .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
         {
@@ -84,7 +84,8 @@ export function seaMaterial() {
           float t = uTime;
           vec2 w = vec2(sin(q.x * 0.045 + t * 1.1) + sin((q.x + q.y) * 0.07 - t * 1.4) * 0.6 + (tn(q * 0.08 + t * 0.2) - 0.5) * 1.6,
                         sin(q.y * 0.05 - t * 0.9) + sin((q.y - q.x) * 0.083 + t * 1.2) * 0.6 + (tn(q * 0.08 - t * 0.2 + 4.0) - 0.5) * 1.6);
-          normal = normalize(normal + mat3(viewMatrix) * vec3(w.x, 0.0, w.y) * 0.09);
+          float fade = 1.0 - smoothstep(120.0, 1400.0, length(vSW - cameraPosition));   // lejos, el dibujo de las olas se repetía: se aplana
+          normal = normalize(normal + mat3(viewMatrix) * vec3(w.x, 0.0, w.y) * (0.012 + 0.05 * fade));
         }`);
   };
   return m;
@@ -124,7 +125,7 @@ export function facadeMaterial(base) {
         float h = vSeed;
         vec3 pal = h < 0.3 ? vec3(0.94, 0.92, 0.87) : h < 0.45 ? vec3(0.8, 0.56, 0.44) : h < 0.6 ? vec3(0.9, 0.8, 0.6)
           : h < 0.74 ? vec3(0.62, 0.74, 0.8) : h < 0.86 ? vec3(0.86, 0.7, 0.66) : vec3(0.97, 0.96, 0.93);
-        pal = mix(pal, vec3(0.3, 0.29, 0.27), 0.55);          // atardecer: cal y pastel envejecidos, más hormigón
+        pal = mix(pal, vec3(0.5, 0.49, 0.46), 0.4);          // atardecer: cal y pastel envejecidos, más hormigón
         diffuseColor.rgb = pal;
         // tres familias de edificio por semilla (antes todos eran cajas pastel con el mismo casetón y desde la pista
         // se leían como bloques blancos): torres de vidrio con forjados, bloques de cal con ventanas corridas, y el
