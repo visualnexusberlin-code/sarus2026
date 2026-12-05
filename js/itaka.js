@@ -11,6 +11,7 @@ const MX = mx('itaka');                      // trazado en espejo (reshape.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Track } from './track.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
+import { curtainWall } from './landscape.js';
 
 // Trazado (píxeles de la referencia, sentido de carrera desde la salida hacia el oeste)
 const RAW = [[193, 821], [135, 830], [78, 846], [48, 846], [38, 832], [50, 815], [97, 808], [152, 799], [202, 793], [221, 788], [229, 777], [222, 762], [180, 770], [136, 735], [104, 698], [77, 633], [57, 563], [51, 501], [87, 452], [116, 407], [133, 351], [139, 289], [124, 256], [139, 236], [180, 239], [263, 228], [303, 205], [332, 179], [350, 158], [407, 149], [466, 131], [478, 101], [463, 75], [458, 48], [474, 47], [514, 35], [535, 24], [565, 42], [575, 66], [578, 87], [592, 87], [638, 107], [667, 127], [676, 113], [683, 99], [745, 114], [800, 123], [830, 133], [817, 155], [793, 201], [793, 236], [820, 281], [857, 313], [890, 360], [926, 397], [933, 411], [990, 418], [1039, 425], [1064, 434], [1069, 445], [1050, 454], [1025, 452], [1004, 458], [1003, 472], [1020, 482], [1050, 482], [1080, 480], [1110, 474], [1127, 466], [1144, 449], [1164, 443], [1184, 461], [1200, 492], [1215, 523], [1222, 554], [1203, 578], [1198, 608], [1202, 636], [1185, 652], [1166, 642], [1141, 630], [1114, 645], [1086, 671], [1045, 707], [1013, 705], [961, 724], [903, 723], [862, 707], [829, 673], [810, 671], [793, 687], [797, 701], [815, 722], [821, 750], [818, 762], [790, 780], [700, 775], [600, 772], [500, 773], [406, 773], [367, 780], [300, 785], [246, 812]];
@@ -312,27 +313,20 @@ export function buildItaka(def, { world, own, srcMat }) {
   // Bloques blancos con bandas de vidrio por planta (ventanas cálidas encendidas al azar) y una torre con anillo de luz.
   {
     const parts3 = [], lc = {}, P3 = new THREE.Vector3(), placed = hqSpots;
-    const hqM = new THREE.MeshStandardMaterial({ color: 0xa7aaa6, roughness: 0.62, metalness: 0.15, emissive: 0xffffff });   // antes blanco puro (0xe9edf0): se leían como cajas sin material
-    hqM.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHW; varying vec3 vHN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHW = (modelMatrix * vec4(transformed, 1.0)).xyz; vHN = normalize(mat3(modelMatrix) * objectNormal);');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHW; varying vec3 vHN;\nfloat hh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
-        .replace('#include <color_fragment>', `#include <color_fragment>
-          float wall = 1.0 - step(0.5, abs(vHN.y)), fy = fract(vHW.y / 4.2), win = wall * step(0.38, fy) * step(fy, 0.86);
-          vec2 cell = floor(vec2(dot(vHW.xz, normalize(vec2(-vHN.z, vHN.x) + 1e-4)) / 3.0, vHW.y / 4.2));
-          float lit = win * step(0.45, hh(cell));
-          // envejecido (dic. 2026): chorreones bajo cada antepecho, zócalo sucio y forjado oscuro entre plantas
-          float hu = dot(vHW.xz, normalize(vec2(-vHN.z, vHN.x) + 1e-4));
-          float hst = wall * (1.0 - win) * smoothstep(0.5, 1.0, hh(vec2(floor(hu / 1.4), 3.0))) * (1.0 - fy);
-          diffuseColor.rgb *= 1.0 - 0.28 * hst - 0.12 * wall * step(fy, 0.08);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.12, 0.15), win);`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.08, win);')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance = vec3(1.0, 0.82, 0.58) * lit * 0.9;');
-    };
-    hqM.customProgramCacheKey = () => 'itakaHQ2';
+    // Pabellones con el muro cortina compartido (SELENE, TRITÓN, PLUTÓN): plantas con vidrio y antepecho, montantes,
+    // pilastras, planta técnica, chorreones y ventanas encendidas por zonas; de lejos, tono medio sin dibujo.
+    // (dic. 2026: antes, cajas blancas con bandas negras: «parece LEGO», Dear)
+    const hqM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, roughness: 0.78, metalness: 0.12, envMapIntensity: 0.5 });
+    curtainWall(hqM, { panel: [0.36, 0.37, 0.36], pier: [0.22, 0.23, 0.23], glass: [0.008, 0.012, 0.016], dust: [0.2, 0.22, 0.15], dustK: 0.35,
+      roof: [0.2, 0.21, 0.21], warm: [1.0, 0.8, 0.55], cool: [0.75, 0.9, 1.0], coolK: 0.25, floor: 3.9, plinth: 3.4, attr: true, groundY: null, key: 'itakaHQ' });
     own.push(hqM);
     const ok = (x, z, r) => { track.locate(P3.set(x, ground(x, z), z), lc); if (!lc.far && lc.dist < r + 45) return false; for (const [px, pz, pr] of placed) if (Math.hypot(px - x, pz - z) < pr + r + 18) return false; return true; };
-    const box = (x, z, w, d, h, rot) => { const y = ground(x, z) - 1.5; const g = new THREE.BoxGeometry(w, h, d); g.rotateY(rot); g.translate(x, y + h / 2, z); parts3.push(g);
-      const roof = new THREE.BoxGeometry(w + 3, 0.8, d + 3); roof.rotateY(rot); roof.translate(x, y + h + 0.4, z); parts3.push(roof); };
+    const withB = (g, y) => { g.setAttribute('aB', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(y), 1)); return g; };
+    const box = (x, z, w, d, h, rot) => { const y = ground(x, z) - 1.5; const g = new THREE.BoxGeometry(w, h, d); g.rotateY(rot); g.translate(x, y + h / 2, z); parts3.push(withB(g, y + 1.5));
+      const roof = new THREE.BoxGeometry(w + 3, 0.8, d + 3); roof.rotateY(rot); roof.translate(x, y + h + 0.4, z); parts3.push(withB(roof, y + 1.5));
+      // planta superior retranqueada y casetón técnico: rompen la caja
+      if (h > 9) { const w2 = w * 0.62, d2 = d * 0.7, h2 = 4.2; const up = new THREE.BoxGeometry(w2, h2, d2); up.translate(-w * 0.12, 0, 0); up.rotateY(rot); up.translate(x, y + h + 0.8 + h2 / 2, z); parts3.push(withB(up, y + 1.5)); }
+      const mech = new THREE.BoxGeometry(w * 0.18, 2.4, d * 0.3); mech.translate(w * 0.3, 0, 0); mech.rotateY(rot); mech.translate(x, y + h + 2.0, z); parts3.push(withB(mech, y + 1.5)); };
     let n = 0;
     for (let s = -260; s <= 420 && n < 7; s += 55) {
       track.sample((s + L) % L, F);
@@ -350,8 +344,8 @@ export function buildItaka(def, { world, own, srcMat }) {
       track.sample(s, F); const x = F.pos.x + F.right.x * 150, z = F.pos.z + F.right.z * 150;
       if (!ok(x, z, 14)) continue;
       const y = ground(x, z) - 1;
-      const sh = new THREE.CylinderGeometry(4.2, 6, 46, 12); sh.translate(x, y + 23, z); parts3.push(sh);
-      const top = new THREE.CylinderGeometry(13, 8, 8.4, 16); top.translate(x, y + 50, z); parts3.push(top);
+      const sh = new THREE.CylinderGeometry(4.2, 6, 46, 12); sh.translate(x, y + 23, z); parts3.push(withB(sh, y + 1));
+      const top = new THREE.CylinderGeometry(13, 8, 8.4, 16); top.translate(x, y + 50, z); parts3.push(withB(top, y + 1));
       const ring = new THREE.TorusGeometry(13.4, 0.5, 6, 32); ring.rotateX(Math.PI / 2); ring.translate(x, y + 54.4, z);
       const rm = new THREE.Mesh(ring, M.lit); world.add(rm); own.push(ring);
       placed.push([x, z, 14]); break;
@@ -548,16 +542,59 @@ function grassTexture() {
   return t;
 }
 function underRockMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0.05 });
+  // Roca de la base (dic. 2026, rehecha: se ve en la intro). Estratos con repisas, fracturas, vetas claras, polvo en las
+  // caras que miran arriba y un relieve por derivadas (sin geometría). Cerca del borde, un cinturón de ingeniería:
+  // placas de anclaje y costillas que sujetan la isla, gastadas, con juntas de luz tenue.
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, metalness: 0.05 });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMW2;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMW2 = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vMW2; float rh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-      float rn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(rh(i), rh(i+vec2(1,0)), f.x), mix(rh(i+vec2(0,1)), rh(i+vec2(1,1)), f.x), f.y); }`)
+      float rn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(rh(i), rh(i+vec2(1,0)), f.x), mix(rh(i+vec2(0,1)), rh(i+vec2(1,1)), f.x), f.y); }
+      float rf(vec2 p){ float a = 0.0, w = 0.5; for (int i = 0; i < 5; i++) { a += rn(p) * w; p = p * 2.07 + vec2(3.1, 1.7); w *= 0.5; } return a; }
+      float rockH(vec3 P) {
+        float ang = atan(P.z, P.x) * 180.0;                             // coordenada alrededor del cono (m aprox.)
+        vec2 q = vec2(ang * 1.4 + P.y * 0.15, P.y);
+        float strata = rf(vec2(P.y * 0.02, ang * 0.003));
+        float ledge = smoothstep(0.0, 0.25, fract(P.y / (34.0 + 22.0 * rn(vec2(ang * 0.002, 1.0))) + rn(q * 0.004) * 0.6));
+        float crack = 1.0 - smoothstep(0.0, 0.06, abs(rf(q * 0.006) - 0.5));
+        return ledge * 0.6 + strata * 0.5 + rf(q * 0.03) * 0.35 - crack * 0.5;
+      }
+      float rockMetal = 0.0, rockSeam = 0.0;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        { float st = rn(vec2(vMW2.y * 0.03, (vMW2.x + vMW2.z) * 0.004)); float n = rn(vMW2.xz * 0.01 + vMW2.y * 0.005);
-          diffuseColor.rgb = mix(vec3(0.16, 0.13, 0.11), vec3(0.34, 0.3, 0.26), st * 0.7 + n * 0.3); }`);
+        {
+          vec3 P = vMW2; float ang = atan(P.z, P.x) * 180.0; vec2 q = vec2(ang * 1.4 + P.y * 0.15, P.y);
+          float strata = rf(vec2(P.y * 0.02, ang * 0.003)), n = rf(q * 0.01), fine = rn(q * 0.12);
+          vec3 basalt = vec3(0.13, 0.125, 0.12), ochre = vec3(0.36, 0.29, 0.21), pale = vec3(0.5, 0.47, 0.42);
+          vec3 c = mix(basalt, ochre, smoothstep(0.35, 0.75, strata));
+          c = mix(c, pale, smoothstep(0.72, 0.8, rn(vec2(P.y * 0.08, ang * 0.01))) * 0.5);        // vetas claras
+          float crack = 1.0 - smoothstep(0.0, 0.05, abs(rf(q * 0.006) - 0.5));
+          c *= (0.75 + 0.45 * n) * (0.9 + 0.2 * fine) * (1.0 - 0.6 * crack);
+          // cinturón de anclaje bajo el borde (0–220 m): placas y costillas de metal gastado
+          float belt = smoothstep(-235.0, -215.0, P.y) * (1.0 - smoothstep(-25.0, -10.0, P.y));
+          float rib = 1.0 - smoothstep(0.82, 0.88, abs(fract(ang / 46.0) - 0.5) * 2.0);
+          vec2 pl = vec2(ang / 11.5, P.y / 7.5); vec2 pf = fract(pl);
+          float seam = (1.0 - smoothstep(0.0, 0.04, min(min(pf.x, 1.0 - pf.x), min(pf.y, 1.0 - pf.y))));
+          float plate = belt * step(0.35, rn(floor(pl / vec2(3.0, 4.0)) + 7.0) + (1.0 - rib));   // huecos: se ve la roca detrás
+          vec3 metal = vec3(0.2, 0.21, 0.22) * (0.75 + 0.5 * rh(floor(pl))) * (1.0 - 0.35 * rn(vec2(ang * 0.3, P.y * 0.05)) * (1.0 - pf.y));
+          c = mix(c, metal * (1.0 - 0.35 * seam), plate);
+          rockMetal = plate; rockSeam = plate * seam * step(0.86, rh(floor(pl) + 3.0));
+          diffuseColor.rgb = c;
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.5, rockMetal);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.75, rockMetal);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { // relieve por derivadas de la altura de la roca (repisas, fracturas); se apaga de lejos para no hacer ruido
+          float hR = rockH(vMW2) * (1.0 - rockMetal);
+          vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float dhx = dFdx(hR), dhy = dFdy(hR);   // todo en espacio de vista, como la normal
+          vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
+          float k = 2.2 * (1.0 - smoothstep(600.0, 2600.0, length(vMW2 - cameraPosition)));
+          vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
+          normal = normalize(abs(det) * normal - grad * k * 6.0);
+        }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.3, 0.85, 1.0) * rockSeam * 0.5;');
   };
+  m.customProgramCacheKey = () => 'itakaRock2';
   return m;
 }
 

@@ -206,12 +206,17 @@ export function facadeShader(m, opts) {
         ${W ? `{ vec2 cell = vec2(skU / ${CW.toFixed(2)}, vSkW.y / ${CH.toFixed(2)}), ci = floor(cell), cf = fract(cell);
           float colH = skH(vec2(ci.x, 1.3));
           float lit = step(skH(ci), ${(W.density ?? 0.32).toFixed(3)});
+          ${W.zones ? `{ // zonas habitadas: manzanas irregulares de plantas y columnas; dentro, ventanas de ancho y tono variables
+            vec2 zc = floor(vec2(ci.x / (3.0 + floor(colH * 5.0)), ci.y / (2.0 + floor(skH(vec2(ci.x, 9.0)) * 6.0))));
+            lit *= step(${(1 - (W.zones.k ?? 0.3)).toFixed(3)}, skH(zc + 3.7)) * step(0.25, cf.x + skH(ci + 5.0) * 0.4);
+          }` : ''}
           float dead = step(0.93, skH(ci + 17.0)) * step(0.5, fract(uTime * (1.5 + colH * 4.0) + colH * 9.0));
           float win = step(0.18, cf.x) * step(cf.x, 0.82) * step(0.3, cf.y) * step(cf.y, 0.75);
           // barrido: una franja que sube por algunas columnas, como una señal que se lee
           float scan = step(0.82, colH) * smoothstep(0.0, 0.08, fract(vSkW.y / ${SP.toFixed(1)} - uTime * (0.05 + colH * 0.05) + colH * 7.0)) * (1.0 - smoothstep(0.08, 0.2, fract(vSkW.y / ${SP.toFixed(1)} - uTime * (0.05 + colH * 0.05) + colH * 7.0)));
           float sharp = clamp(1.0 - max(fwidth(cell.x), fwidth(cell.y)) * 1.6, 0.0, 1.0);
-          float v = mix(${((W.density ?? 0.32) * 0.26).toFixed(3)}, win * max(lit * (1.0 - dead), scan), sharp) + scan * (1.0 - sharp) * 0.25;
+          ${W.zones ? `scan = 0.0; float v = win * lit * (1.0 - dead) * sharp * sharp * (0.55 + 0.9 * skH(ci + 2.0));   // de lejos, a oscuras: sin rejilla`
+            : `float v = mix(${((W.density ?? 0.32) * 0.26).toFixed(3)}, win * max(lit * (1.0 - dead), scan), sharp) + scan * (1.0 - sharp) * 0.25;`}
           skWinC = vec3(${wc.r.toFixed(3)}, ${wc.g.toFixed(3)}, ${wc.b.toFixed(3)}) * v * skSide * ${(W.k ?? 1.6).toFixed(3)}; }` : ''}`)
       // las ventanas atraviesan la bruma: se suman después de la niebla, que solo se come la mitad de su brillo
       .replace('#include <fog_fragment>', `#include <fog_fragment>
@@ -222,7 +227,7 @@ export function facadeShader(m, opts) {
         #endif`);
   };
   const base = m.customProgramCacheKey.bind(m);
-  m.customProgramCacheKey = () => base() + '|skyFacade' + (W ? 'w' + (W.color ?? 0) + (W.density ?? 0) + CW + CH + SP : '') + (ST ? 's' + ST.join() : '');
+  m.customProgramCacheKey = () => base() + '|skyFacade' + (W ? 'w' + (W.color ?? 0) + (W.density ?? 0) + CW + CH + SP + (W.zones ? 'z' + (W.zones.k ?? 0.3) : '') : '') + (ST ? 's' + ST.join() : '');
 }
 
 function blinkShader(m) {

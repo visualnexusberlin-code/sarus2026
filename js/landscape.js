@@ -198,7 +198,7 @@ export function curtainWall(m, opt = {}) {
         float near = 1.0 - smoothstep(0.18, 0.55, max(wy, wb));  // 1 = se lee el detalle
         float mid = 1.0 - smoothstep(0.6, 2.0, wy);              // se leen las plantas
         float mech = step(8.0, mod(flId + floor(lfh(bld) * 9.0), 9.0));
-        float plinth = 1.0 - step(7.0, hy);
+        float plinth = 1.0 - step(${(o.plinth ?? 7).toFixed(2)}, hy);
         float pier = 1.0 - step(0.13, fract(bay / 6.0 + lfh(bld + 3.0)));
         float gl = smoothstep(0.30 - wy, 0.30 + wy, fl) * (1.0 - smoothstep(0.90 - wy, 0.90 + wy, fl));
         float mull = 1.0 - smoothstep(0.0, 0.06 + wb, abs(fract(bay) - 0.5) - 0.44);
