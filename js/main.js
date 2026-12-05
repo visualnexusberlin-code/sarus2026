@@ -2427,7 +2427,7 @@ function tick(dt) {
   }
 }
 // cabecera: la música arranca con el primer gesto (los navegadores no dejan sonar antes)
-const firstGesture = () => { if (G.state === 'title' || G.state === 'loading' || G.state === 'menu') audio.music(true); else audio.music(); removeEventListener('pointerdown', firstGesture); removeEventListener('keydown', firstGesture); };
+const firstGesture = () => { if (G.state === 'title' || G.state === 'loading' || G.state === 'menu') { audio.music(true); audio.titleVoice(); } else audio.music(); removeEventListener('pointerdown', firstGesture); removeEventListener('keydown', firstGesture); };
 addEventListener('pointerdown', firstGesture); addEventListener('keydown', firstGesture);
 G.tick = tick; G.input = input; G.audio = audio; G.AIDriver = AIDriver;
 G.showChoice = showChoice; G.begin = begin; G.goMap = goMap; G.menu = showMenu; G.train = startTraining; G.menuAction = menuAction; G.setFamily = setFamily; G.selectNode = (n, c) => selectNode(G.map.nodes[n - 1], c); G.store = store; G.confirm = confirmChoice; G.select = goSelect; G.next = goNext; G.pickCircuit = pickCircuit; G.buildCircuit = (id) => buildCircuit(circuitById(id));

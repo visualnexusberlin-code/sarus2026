@@ -18,11 +18,11 @@ fs.mkdirSync('dist', { recursive: true });
 // 1) Web (Firebase): página ligera; modelos y música como archivos aparte (sin límite de tamaño, caché del navegador)
 const web = head + `<script>\n${js}\n</script>` + tail;
 fs.writeFileSync('dist/index.html', web);
-for (const f of ['saturn6.glb', 'ships45.glb', 'ships45_lite.glb', 'music-obsidian-perimeter.mp3', 'music-obsidian-pursuit.mp3', 'music-black-glass-horizon.mp3', 'music-glass-observatory.mp3', 'music-theorbo-in-motion.mp3', 'music-velvet-velocity.mp3', 'music-beneath-the-ninth.mp3', 'music-glacial-pursuit.mp3', 'sarus-mark.svg', 'miranda.jpg', 'cover-title.webp', 'cover-title-sm.webp']) fs.copyFileSync(f, 'dist/' + f);
+for (const f of ['saturn6.glb', 'ships45.glb', 'ships45_lite.glb', 'music-obsidian-perimeter.mp3', 'music-obsidian-pursuit.mp3', 'music-black-glass-horizon.mp3', 'music-glass-observatory.mp3', 'music-theorbo-in-motion.mp3', 'music-velvet-velocity.mp3', 'music-beneath-the-ninth.mp3', 'music-glacial-pursuit.mp3', 'vo-title.mp3', 'sarus-mark.svg', 'miranda.jpg', 'cover-title.webp', 'cover-title-sm.webp']) fs.copyFileSync(f, 'dist/' + f);
 fs.cpSync('pilots', 'dist/pilots', { recursive: true });
 fs.cpSync('fonts', 'dist/fonts', { recursive: true });
 fs.cpSync('sfx', 'dist/sfx', { recursive: true });         // efectos de sonido (muestras de Dear procesadas, ~440 KB)     // tipografías en local (sin Google Fonts)   // láminas de pilotos del hangar (WebP, se cargan bajo demanda)
 // 2) Visor de Claude: todo incrustado en un solo archivo (límite 16 MB)
-const single = head + `<script id="model-data" type="text/plain">\n${b64}</script>\n<script id="model-fleet" type="text/plain">\n${b64f}</script>\n<script id="music-data" type="text/plain">${fs.readFileSync('music-obsidian-perimeter.mp3').toString('base64')}</script>\n<script>\n${js}\n</script>` + tail;
+const single = head + `<script id="model-data" type="text/plain">\n${b64}</script>\n<script id="model-fleet" type="text/plain">\n${b64f}</script>\n<script id="music-data" type="text/plain">${fs.readFileSync('music-obsidian-perimeter.mp3').toString('base64')}</script>\n<script id="voice-data" type="text/plain">${fs.readFileSync('vo-title.mp3').toString('base64')}</script>\n<script>\n${js}\n</script>` + tail;
 fs.writeFileSync('dist/single.html', single);
 console.log('web', (web.length / 1e6).toFixed(2), 'MB + modelos · single', (single.length / 1e6).toFixed(2), 'MB · js', (js.length / 1e3).toFixed(0), 'KB');

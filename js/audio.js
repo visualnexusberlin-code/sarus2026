@@ -198,8 +198,34 @@ export class Audio {
     const p = this.track.play(); if (p && p.catch) p.catch(() => {});
   }
 
+  // Voz de la cabecera (grabación de Dear: limpia, −3 semitonos, eco corto de cabina; tres frases con respiro): entra 1,8 s después del tema
+  // y la música se aparta un poco mientras habla. Una vez por sesión; respeta el silencio y el interruptor de música.
+  titleVoice(delay = 1.8) {
+    if (this.voiceDone) return; this.voiceDone = true;
+    const el = document.getElementById('voice-data');
+    const v = this.voice = new window.Audio(el ? 'data:audio/mpeg;base64,' + el.textContent.trim() : 'vo-title.mp3');
+    v.preload = 'auto';
+    const duck = (to, ms) => {                       // rampa suave del volumen de la música
+      clearInterval(this.duckT); const tr = this.track; if (!tr) return;
+      const from = tr.volume, t0 = performance.now();
+      this.duckT = setInterval(() => {
+        const k = Math.min(1, (performance.now() - t0) / ms);
+        if (this.track === tr) tr.volume = from + (to - from) * k;
+        if (k >= 1) clearInterval(this.duckT);
+      }, 30);
+    };
+    setTimeout(() => {
+      if (this.muted || !this.musicOn) return;
+      v.volume = Math.min(1, 0.55 + this.musicVol * 0.45);
+      v.onended = () => duck(this.musicGain(), 1200);
+      duck(this.musicGain() * 0.45, 400);
+      const p = v.play(); if (p && p.catch) p.catch(() => duck(this.musicGain(), 400));
+    }, delay * 1000);
+  }
+
   toggleMute() {
     this.muted = !this.muted;
+    if (this.voice && this.muted) this.voice.pause();
     if (this.track) this.track.muted = this.muted || !this.musicOn;
     if (this.master) this.master.gain.setTargetAtTime(this.sfxGain(), this.ctx.currentTime, 0.05);
     return this.muted;
