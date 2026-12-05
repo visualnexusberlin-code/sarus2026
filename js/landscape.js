@@ -57,15 +57,17 @@ export function terrainMaterial() {
         // playas y roca clara junto al mar
         float sand = 1.0 - smoothstep(-50.0, -38.0, P.y + (n2 - 0.5) * 8.0);
         col = mix(col, vec3(0.9, 0.8, 0.6), sand);
+        // atardecer (MOOD PICS, dic. 2026): verde menos saturado y algo dorado, para que la costa se funda con la bruma ámbar
+        col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.6) * vec3(1.05, 0.98, 0.86);
         diffuseColor.rgb = col;
       }`);
   };
   return m;
 }
 
-// ── Mar: turquesa en calma con oleaje suave y brillos ──
+// ── Mar: agua profunda y oscura que refleja la bruma ámbar del atardecer (antes turquesa de mediodía), oleaje suave ──
 export function seaMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0x0f6f8a, roughness: 0.07, metalness: 0.0, envMapIntensity: 1.25 });
+  const m = new THREE.MeshStandardMaterial({ color: 0x0f6f8a, roughness: 0.06, metalness: 0.0, envMapIntensity: 1.0 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = lavaUniforms.uTime;
     worldVarying(sh, 'vSW');
@@ -74,7 +76,7 @@ export function seaMaterial() {
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         {
           float n = tn(vSW.xz * 0.0035 + uTime * 0.004) * 0.6 + tn(vSW.xz * 0.012 - uTime * 0.01) * 0.4;
-          diffuseColor.rgb = mix(vec3(0.015, 0.17, 0.3), vec3(0.04, 0.5, 0.56), smoothstep(0.35, 0.8, n));
+          diffuseColor.rgb = mix(vec3(0.004, 0.018, 0.024), vec3(0.018, 0.055, 0.062), smoothstep(0.35, 0.8, n));
         }`)
       .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
         {
@@ -87,6 +89,25 @@ export function seaMaterial() {
   };
   return m;
 }
+
+// Envejecimiento (MOOD PICS, dic. 2026): chorreones verticales, manchas amplias y base más sucia; estructuras gastadas
+// por la atmósfera y el tiempo. Usa las coordenadas de mundo del casetón (vCfW / vCfN). Se funde con la distancia.
+const WEATHER = /* glsl */`
+  {
+    vec3 Nw2 = normalize(vCfN);
+    float side = 1.0 - smoothstep(0.35, 0.6, abs(Nw2.y));
+    vec3 T2 = normalize(cross(vec3(0.0, 1.0, 0.0), Nw2) + vec3(1e-5));
+    float u = dot(vCfW, T2);
+    float wh(vec2 p);
+    float aa = clamp(1.0 - length(fwidth(vCfW)) / 5.0, 0.0, 1.0);
+    float col = floor(u / 1.7);
+    float st = smoothstep(0.45, 1.0, fract(sin(col * 91.37) * 43758.5453)) * (0.45 + 0.55 * fract(vCfW.y / (24.0 + 60.0 * fract(sin(col * 17.1) * 9137.7))));
+    vec2 bq = floor(vec2(u, vCfW.y) / 46.0);
+    float patch2 = fract(sin(dot(bq, vec2(12.9898, 78.233))) * 43758.5453);
+    float dark = 1.0 - (0.26 * st * aa + 0.16 * patch2) * side;
+    diffuseColor.rgb *= dark;
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.92, 0.88, 0.8), 0.5 * side);   // pátina cálida
+  }`.replace('float wh(vec2 p);', '');
 
 // ── Fachadas: color por manzana (cal, terracota, ocre, azul, rosa), ventanas de día ──
 export function facadeMaterial(base) {
@@ -103,6 +124,7 @@ export function facadeMaterial(base) {
         float h = vSeed;
         vec3 pal = h < 0.3 ? vec3(0.94, 0.92, 0.87) : h < 0.45 ? vec3(0.8, 0.56, 0.44) : h < 0.6 ? vec3(0.9, 0.8, 0.6)
           : h < 0.74 ? vec3(0.62, 0.74, 0.8) : h < 0.86 ? vec3(0.86, 0.7, 0.66) : vec3(0.97, 0.96, 0.93);
+        pal = mix(pal, vec3(0.3, 0.29, 0.27), 0.55);          // atardecer: cal y pastel envejecidos, más hormigón
         diffuseColor.rgb = pal;
         // tres familias de edificio por semilla (antes todos eran cajas pastel con el mismo casetón y desde la pista
         // se leían como bloques blancos): torres de vidrio con forjados, bloques de cal con ventanas corridas, y el
@@ -131,13 +153,14 @@ export function facadeMaterial(base) {
           // zócalo más oscuro y oclusión al pie de cada planta baja (una franja de 4 m sobre el terreno local no se conoce: se usa la cota absoluta baja)
           diffuseColor.rgb *= 1.0 - 0.18 * (1.0 - smoothstep(-40.0, -10.0, vCfW.y));
         }
-      }`)
+      }
+      ${WEATHER}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.08, fcGlass);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.85, fcGlass);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= 0.0;');
     cofferPatch(sh, co);
   };
-  m.customProgramCacheKey = () => 'facadeArc2' + cofferKey(co);
+  m.customProgramCacheKey = () => 'facadeArc3' + cofferKey(co);
   m.emissiveIntensity = 1;
   m.metalness = 0.05; m.roughness = 0.7;
   return m;
@@ -248,10 +271,11 @@ export function paintedMaterial(base, palette, cell = 240) {
         int k = int(floor(vSeed * ${list.length}.0));
         vec3 c = ${list.map((v, i) => i < list.length - 1 ? `k == ${i} ? ${v} : ` : v).join('')};
         diffuseColor.rgb *= c;
-      }`);
+      }
+      ${WEATHER}`);
     cofferPatch(sh, co);
   };
-  m.customProgramCacheKey = () => 'painted' + palette.join(',') + cofferKey(co);
+  m.customProgramCacheKey = () => 'painted2' + palette.join(',') + cofferKey(co);
   return m;
 }
 

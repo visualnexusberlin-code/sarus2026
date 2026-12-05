@@ -55,20 +55,26 @@ export const CIRCUITS = [
     // mucho más desnivel; 'clamp' mantiene holgura sobre el terreno y los edificios
     relief: { amplify: 2.25, hills: [[34, 4, 0.9], [20, 7, 2.5], [9, 13, 0.3]], clamp: { below: 30, above: 26 } },
     hoverMax: 8,                     // en las crestas se despega más
+    // Atardecer ámbar en la costa (MOOD PICS, 5 dic. 2026): sol bajo delante de la salida, bruma de miel que recorta
+    // torres y ciudad en siluetas, cénit verde azulado apagado (complementario del ámbar). Más dorado y menos rojo que Marte.
     atmosphere: {
-      sunDir: new THREE.Vector3(0.52, 0.55, -0.65).normalize(),
-      baseDensity: 0.00011, heightDensity: 0.00016, heightFalloff: 0.0025, fogMax: 0.86,   // perspectiva aérea de costa (dic. 2026)
-      exposure: 0.84, saturation: 1.06,
-      bloom: { strength: 0.22, radius: 0.5, threshold: 0.97 },
+      sunDir: new THREE.Vector3(0.36, 0.13, -0.92).normalize(),
+      baseDensity: 0.000085, heightDensity: 0.00022, heightFalloff: 0.0032, fogMax: 0.86,
+      exposure: 0.8, saturation: 1.14,
+      bloom: { strength: 0.42, radius: 0.62, threshold: 0.86 },
       sky: {
-        horizon: [0.72, 0.80, 0.88], zenith: [0.10, 0.28, 0.64], below: [0.16, 0.34, 0.46], zLow: -0.02, zHigh: 0.5,
-        glow: [1.0, 0.86, 0.62], glowK: 0.14, sun: [1.0, 0.95, 0.84], halo: 0.16, corona: 0.42, disc: 2.2,
+        horizon: [0.96, 0.58, 0.3], zenith: [0.2, 0.29, 0.36], below: [0.34, 0.24, 0.17], zLow: -0.03, zHigh: 0.62,
+        glowMix: { color: [1.0, 0.78, 0.48], exp: 4, k: 0.5 },
+        glow: [1.0, 0.66, 0.32], glowK: 0.34, glowExp: 6,
+        haloCol: [1.0, 0.88, 0.66], halo: 0.42, haloExp: 70,
+        sun: [1.0, 0.93, 0.78], corona: 0.55, coronaExp: 900, disc: 2.4, discExp: 40000,
       },
-      clouds: { scale: 1.15, cover: 0.5, opacity: 0.92, light: [1.02, 1.0, 0.97], shadow: [0.56, 0.62, 0.72] },
+      clouds: { scale: 1.3, cover: 0.64, opacity: 0.36, light: [1.0, 0.8, 0.56], shadow: [0.46, 0.4, 0.4] },
     },
-    skyline: { n: 40, near: 1500, far: 9000, sunBias: 0.4, h: [250, 900], color: 0x7d8a99, rough: 0.8, lamp: 0xfff2d0, seed: 3 },   // megaestructuras de la costa en la bruma
-    light: { sun: 0xfff0d8, sunI: 3.3, hemiSky: 0xb8d4f5, hemiGround: 0x5d6b35, hemiI: 0.82, env: 1.0 },
-    grade: { tint: [1.02, 1.0, 0.97], vignette: 0.26, grain: 0.02, contrast: 0.22 },
+    skyline: { n: 46, near: 1300, far: 8500, sunBias: 0.65, h: [260, 980], color: 0x2a2621, rough: 0.9, lamp: 0xff4a22, blink: true, seed: 3,
+      windows: { color: 0xffbf7a, density: 0.14, k: 1.6 }, streak: [0.6, 0.57, 0.52] },   // megaestructuras de la costa recortadas en la bruma
+    light: { sun: 0xffbf80, sunI: 3.3, hemiSky: 0xc08a62, hemiGround: 0x2e241a, hemiI: 0.5, env: 0.7 },
+    grade: { tint: [1.04, 0.98, 0.9], vignette: 0.4, grain: 0.032, contrast: 0.34 },
     paint: {
       edge: [0.95, 0.95, 0.92], chev: [0.95, 0.16, 0.5], lane: [1.0, 0.8, 0.12],
       kerbA: [1.0, 0.78, 0.08], kerbB: [0.1, 0.42, 0.92], edgeGlow: 0.08, chevGlow: 0.12, kerbGlow: 0.05,
@@ -78,15 +84,15 @@ export const CIRCUITS = [
     pad: 0xe2dccf,
     // Recoloreado de piezas del GLB: [regex del objeto, regex del material, color | {paint:[…], cell}]
     recolor: [
-      [/^LAND \| utility/, /Charcoal/, { paint: [0xf2ede2, 0xdccdb5, 0xc98d70, 0x9dbcc0, 0xe8d6a8], cell: 36 }],
-      [/^Pylon/, /Charcoal/, 0xc85a36],
-      [/^Pylon/, /Ash concrete/, 0xece4d3],
+      [/^LAND \| utility/, /Charcoal/, { paint: [0xb8b1a5, 0xa39783, 0x95705c, 0x7f9294, 0xb3a27e], cell: 36 }],
+      [/^Pylon/, /Charcoal/, 0xa4472a],
+      [/^Pylon/, /Ash concrete/, 0x8e8576],
       [/^Cantilever rib/, /Ash concrete/, 0x2b93a8],
       [/^Deck expansion joint/, /Charcoal/, 0xeae4d6],
-      [/^MONOLITH/, /Charcoal/, { paint: [0xeee7d8, 0xd9b48c, 0x8fb0c2, 0xc98868, 0xe4d09a], cell: 240 }],
-      [/^MONOLITH/, /Ash concrete/, 0xdcc49e],
-      [/^MONOLITH/, /Pale mineral/, 0xf2eee4],
-      [/^CITY/, /Charcoal/, 0xe2d6c0],
+      [/^MONOLITH/, /Charcoal/, { paint: [0x8a8378, 0x7d6c58, 0x5e666c, 0x74574a, 0x8a7b62], cell: 240 }],
+      [/^MONOLITH/, /Ash concrete/, 0x7c7262],
+      [/^MONOLITH/, /Pale mineral/, 0x9e978a],
+      [/^CITY/, /Charcoal/, 0x7d766a],
       [/^PITS/, /Charcoal/, 0xe8e2d6],
       [/^PITS/, /Ash concrete/, 0xf2b33d],
       [/^Sector/, /Charcoal/, 0xf4f1ea],
