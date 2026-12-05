@@ -185,7 +185,8 @@ CIRCUITS.push({
     },
     clouds: null,
   },
-  skyline: { n: 30, near: 1500, far: 12000, sunBias: 0.3, h: [300, 1200], drop: 2500, lift: 3000, free: true, color: 0x3c4450, rough: 0.55, metal: 0.6, lamp: 0x4fdcff, seed: 23 },   // muelles y agujas orbitales
+  skyline: { n: 30, near: 1500, far: 12000, sunBias: 0.3, h: [300, 1200], drop: 2500, lift: 3000, free: true, color: 0x2c323a, rough: 0.45, metal: 0.7, lamp: 0x4fdcff, blink: true, seed: 23,
+    windows: { color: 0xffd7a0, density: 0.1, k: 1.0 } },   // muelles y agujas orbitales: ventanas habitadas (MOOD PICS, dic. 2026)
   light: { sun: 0xfff6ea, sunI: 3.2, hemiSky: 0xa9c4e4, hemiGround: 0x2c4a2a, hemiI: 0.78, env: 0.7 },   // más relleno: el prado y las copas ya no se empastan en verde oscuro
   grade: { tint: [0.98, 1.0, 1.04], vignette: 0.4, grain: 0.03, contrast: 0.24 },
   paint: {

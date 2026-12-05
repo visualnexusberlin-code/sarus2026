@@ -312,7 +312,7 @@ export function buildItaka(def, { world, own, srcMat }) {
   // Bloques blancos con bandas de vidrio por planta (ventanas cálidas encendidas al azar) y una torre con anillo de luz.
   {
     const parts3 = [], lc = {}, P3 = new THREE.Vector3(), placed = hqSpots;
-    const hqM = new THREE.MeshStandardMaterial({ color: 0xe9edf0, roughness: 0.45, metalness: 0.2, emissive: 0xffffff });
+    const hqM = new THREE.MeshStandardMaterial({ color: 0xa7aaa6, roughness: 0.62, metalness: 0.15, emissive: 0xffffff });   // antes blanco puro (0xe9edf0): se leían como cajas sin material
     hqM.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHW; varying vec3 vHN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHW = (modelMatrix * vec4(transformed, 1.0)).xyz; vHN = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHW; varying vec3 vHN;\nfloat hh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
@@ -320,11 +320,15 @@ export function buildItaka(def, { world, own, srcMat }) {
           float wall = 1.0 - step(0.5, abs(vHN.y)), fy = fract(vHW.y / 4.2), win = wall * step(0.38, fy) * step(fy, 0.86);
           vec2 cell = floor(vec2(dot(vHW.xz, normalize(vec2(-vHN.z, vHN.x) + 1e-4)) / 3.0, vHW.y / 4.2));
           float lit = win * step(0.45, hh(cell));
+          // envejecido (dic. 2026): chorreones bajo cada antepecho, zócalo sucio y forjado oscuro entre plantas
+          float hu = dot(vHW.xz, normalize(vec2(-vHN.z, vHN.x) + 1e-4));
+          float hst = wall * (1.0 - win) * smoothstep(0.5, 1.0, hh(vec2(floor(hu / 1.4), 3.0))) * (1.0 - fy);
+          diffuseColor.rgb *= 1.0 - 0.28 * hst - 0.12 * wall * step(fy, 0.08);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.12, 0.15), win);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.08, win);')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance = vec3(1.0, 0.82, 0.58) * lit * 0.9;');
     };
-    hqM.customProgramCacheKey = () => 'itakaHQ';
+    hqM.customProgramCacheKey = () => 'itakaHQ2';
     own.push(hqM);
     const ok = (x, z, r) => { track.locate(P3.set(x, ground(x, z), z), lc); if (!lc.far && lc.dist < r + 45) return false; for (const [px, pz, pr] of placed) if (Math.hypot(px - x, pz - z) < pr + r + 18) return false; return true; };
     const box = (x, z, w, d, h, rot) => { const y = ground(x, z) - 1.5; const g = new THREE.BoxGeometry(w, h, d); g.rotateY(rot); g.translate(x, y + h / 2, z); parts3.push(g);
@@ -522,6 +526,7 @@ function islandMaterial() {
             c = mix(c, dirt, pa * grassy * 0.85); }
           // sombras amplias, como de nube, para dar profundidad a las laderas
           c *= 0.82 + 0.3 * smoothstep(0.3, 0.7, mn(P.xz * 0.0011 + 21.0));
+          c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.82) * vec3(1.02, 1.0, 0.94);   // verde algo menos saturado (dic. 2026)
           diffuseColor.rgb = c;
         }`);
   };
