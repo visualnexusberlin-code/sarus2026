@@ -284,15 +284,38 @@ export function buildIo(def, { world, own, srcMat, renderer }) {
       float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
       void main(){
         #include <logdepthbuf_fragment>
-        vec2 p = vW.xz * 0.012; float t = uT * 0.03;
-        vec2 w = vec2(vn(p * 0.4 + t * 0.5), vn(p * 0.4 - t * 0.4 + 7.0)) - 0.5;          // corrientes lentas
-        p += w * 1.6;
-        float n = vn(p + t) * 0.55 + vn(p * 2.3 - t) * 0.3 + vn(p * 6.1 + t * 2.0) * 0.15;
-        float crack = 1.0 - smoothstep(0.02, 0.09, abs(n - 0.5));
-        float fine = 1.0 - smoothstep(0.01, 0.05, abs(vn(p * 9.0 - t * 3.0) - 0.5));
-        float pulse = 0.75 + 0.25 * sin(uT * 1.3 + vn(p * 0.7) * 12.0);
-        vec3 crust = vec3(0.035, 0.016, 0.012), hot = vec3(2.4, 0.62, 0.1);
-        gl_FragColor = vec4(mix(crust, hot, clamp(crack * pulse + fine * 0.35, 0.0, 1.0)) + hot * 0.025, 1.0);
+        // (dic. 2026) placas de costra (Voronoi deformado) con juntas incandescentes de grosor variable y charcas
+        // fundidas donde la costra se abre; antes, isolíneas de ruido: un dibujo de curvas de nivel que delataba el truco
+        float t = uT * 0.03;
+        vec2 p = vW.xz * 0.02;
+        p += (vec2(vn(p * 0.35 + t * 0.5), vn(p * 0.35 - t * 0.4 + 7.0)) - 0.5) * 2.2;            // corrientes lentas
+        p += (vec2(vn(p * 1.7 + 3.0), vn(p * 1.7 + 11.0)) - 0.5) * 0.45;                         // bordes de placa irregulares
+        vec2 ip = floor(p), fp = fract(p); float d1 = 8.0, d2 = 8.0; vec2 id = vec2(0.0);
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+          vec2 g = vec2(float(i), float(j)), o = vec2(h2(ip + g), h2(ip + g + 17.3));
+          o = 0.5 + 0.42 * sin(uT * 0.05 + 6.2831 * o);
+          float d = length(g + o - fp);
+          if (d < d1) { d2 = d1; d1 = d; id = ip + g; } else if (d < d2) d2 = d;
+        }
+        float edge = d2 - d1;
+        float wn = vn(p * 0.8 + 5.0);
+        float wv = 0.012 + 0.07 * wn * wn;                                                          // junta fina, a ratos más abierta
+        float aa = fwidth(edge) * 1.2;
+        float seam = 1.0 - smoothstep(wv - aa, wv + aa, edge);
+        float live = smoothstep(0.28, 0.62, vn(vW.xz * 0.03 + 9.0));                                // tramos de junta ya enfriados (oscuros)
+        float halo = exp(-edge * 9.0) * (0.25 + 0.75 * live);                                       // calor que tiñe el borde de la placa
+        float far_ = smoothstep(0.35, 1.2, fwidth(p.x) * 6.0);                                       // de lejos: media sin dibujo
+        seam = mix(seam * (0.15 + 0.85 * live), 0.06, far_); halo = mix(halo, 0.18, far_);
+        float pool = smoothstep(0.66, 0.82, vn(vW.xz * 0.0016 + t * 0.2) * 0.7 + vn(vW.xz * 0.006) * 0.3);   // charcas abiertas
+        float pulse = 0.8 + 0.2 * sin(uT * 1.1 + h2(id) * 6.2831);
+        float cool = 0.55 + 0.45 * h2(id + 3.1);                                                      // placas más o menos frías
+        float rough_ = vn(p * 5.0) * 0.5 + vn(p * 13.0) * 0.3 + vn(p * 31.0) * 0.2;
+        vec3 crust = vec3(0.028, 0.014, 0.011) * (0.55 + 0.9 * rough_) * (0.8 + 0.4 * cool);
+        crust += vec3(0.32, 0.06, 0.008) * halo * (1.3 - cool) * 0.5;
+        vec3 hot = vec3(2.2, 0.55, 0.08), molten = vec3(1.5, 0.32, 0.045) * (0.75 + 0.5 * vn(p * 2.0 - t * 4.0));
+        vec3 col = mix(crust, hot * pulse * (0.7 + 0.5 * wn), clamp(seam, 0.0, 1.0));
+        col = mix(col, molten, pool * 0.85);
+        gl_FragColor = vec4(col + hot * 0.015, 1.0);
       }`,
   });
   own.push(lavaMat);
