@@ -293,24 +293,24 @@ export class Audio {
     });
   }
 
-  // Toma de energía verde (boost): «bloom» cálido. Quinta grave y suave (sin arpegio ni agudos brillantes)
-  // que sube apenas de tono mientras se abre el filtro, con un soplo de aire debajo; ~0,4 s, discreto.
+  // Toma de energía verde (boost): «pulso» elegido por Dear (6 dic 2026). Nota grave y redonda (sol, 392 Hz)
+  // con un leve FM que se apaga, y un poco de sala (reverberación corta generada una vez).
   charge() {
     if (!this.ctx) return;
-    const c = this.ctx, t = c.currentTime, out = this.master;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.9;
-    lp.frequency.setValueAtTime(700, t); lp.frequency.exponentialRampToValueAtTime(2200, t + 0.12); lp.frequency.exponentialRampToValueAtTime(900, t + 0.4);
-    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.085, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
-    lp.connect(g).connect(out);
-    for (const [f, a] of [[220, 1], [330, 0.7], [440.5, 0.25]]) {
-      const o = c.createOscillator(); o.type = 'triangle';
-      o.frequency.setValueAtTime(f * 0.97, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.14);
-      const og = c.createGain(); og.gain.value = a; o.connect(og).connect(lp); o.start(t); o.stop(t + 0.45);
+    const c = this.ctx, t = c.currentTime;
+    if (!this.room) {
+      const ir = c.createBuffer(2, Math.floor(c.sampleRate * 1.2), c.sampleRate);
+      for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2); }
+      const cv = c.createConvolver(); cv.buffer = ir; const wet = c.createGain(); wet.gain.value = 0.28;
+      cv.connect(wet).connect(this.master); this.room = cv;
     }
-    const s = c.createBufferSource(); s.buffer = this.noiseBuf;
-    const nf = c.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.setValueAtTime(1200, t); nf.frequency.exponentialRampToValueAtTime(3000, t + 0.15);
-    const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.035, t + 0.06); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-    s.connect(nf).connect(ng).connect(out); s.start(t); s.stop(t + 0.32);
+    const car = c.createOscillator(); car.frequency.value = 392;
+    const mod = c.createOscillator(); mod.frequency.value = 784;
+    const mg = c.createGain(); mg.gain.setValueAtTime(220, t); mg.gain.exponentialRampToValueAtTime(5, t + 0.25);
+    mod.connect(mg).connect(car.frequency);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.14, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    car.connect(g); g.connect(this.master); g.connect(this.room);
+    car.start(t); mod.start(t); car.stop(t + 0.55); mod.stop(t + 0.55);
   }
 
   // anillo: barrido cristalino ascendente + soplo de aire filtrado
