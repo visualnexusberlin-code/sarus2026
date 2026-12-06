@@ -3,7 +3,7 @@
 // síntesis WebAudio como respaldo mientras cargan o si no están (visor de página única). La música manda: todos los
 // efectos van a un bus con compresor, a nivel bajo, y la turbina y el ambiente se apartan un instante bajo cada golpe.
 const SFX_DIR = 'sfx/';
-const SFX = ['engine', 'impact', 'boom', 'riser', 'go', 'arrival', 'pass-1', 'pass-2', 'pass-3', 'pass-4', 'pass-5', 'ambience'];
+const SFX = ['engine', 'impact', 'boom', 'riser', 'go', 'arrival', 'pass-1', 'pass-2', 'pass-3', 'pass-4', 'pass-5'];   // sin 'ambience': la grabación traía un piano de fondo (6 dic 2026)
 const LOOP = { engine: [0.1, 2.48], ambience: [0.1, 23.17] };          // zona del bucle (pre/post-roll circular de 0,1 s)
 const PASSES = ['pass-1', 'pass-2', 'pass-3', 'pass-4', 'pass-5'];
 const rnd = (a, b) => a + Math.random() * (b - a);

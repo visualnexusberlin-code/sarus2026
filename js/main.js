@@ -1597,7 +1597,7 @@ function startIntro() {
   if (G.fx.rockets.enabled !== false) G.fx.rockets.launch(0, 1.4);        // un cohete despega junto al monolito del primer plano
   G.fx.rockets.timer = 40;
   audio.arrival();
-  audio.ambience(true);                    // cama de ambiente bajo el tema durante la intro
+  // sin cama de ambiente en las intros: la grabación traía un piano de fondo que no es del juego
 }
 
 function endIntro() {
