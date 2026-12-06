@@ -1597,7 +1597,7 @@ function startIntro() {
   if (G.fx.rockets.enabled !== false) G.fx.rockets.launch(0, 1.4);        // un cohete despega junto al monolito del primer plano
   G.fx.rockets.timer = 40;
   audio.arrival();
-  // sin cama de ambiente en las intros: la grabación traía un piano de fondo que no es del juego
+  audio.ambience(true);                    // cama de ambiente bajo el tema durante la intro
 }
 
 function endIntro() {
@@ -1763,7 +1763,7 @@ function updateRace(dt) {
       if (it.type === 'G') sh.boostPad(); else sh.ammo = Math.min(CONFIG.maxAmmo ?? 2, sh.ammo + 1);
       G.training?.onPick(sh, it);
       if (sh === ship) {
-        audio.chime(it.type === 'R');
+        if (it.type === 'G') audio.charge(); else audio.chime(true);
         hud.banner(it.type === 'G' ? tr('Energía de boost +45 %', 'Boost energy +45%') : tr('Cohete listo', 'Rocket ready'), it.type === 'R' ? (IS_TOUCH ? tr('Pulsa COHETE', 'Tap ROCKET') : `${ctlHint('fire')} · ${tr('disparar', 'fire')}`) : (IS_TOUCH ? tr('Toca BOOST para un impulso · mantén para más', 'Tap BOOST for a burst · hold for more') : `${ctlHint('boost')} · boost`), false, 1.2, true);
       }
     });

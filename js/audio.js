@@ -3,7 +3,7 @@
 // síntesis WebAudio como respaldo mientras cargan o si no están (visor de página única). La música manda: todos los
 // efectos van a un bus con compresor, a nivel bajo, y la turbina y el ambiente se apartan un instante bajo cada golpe.
 const SFX_DIR = 'sfx/';
-const SFX = ['engine', 'impact', 'boom', 'riser', 'go', 'arrival', 'pass-1', 'pass-2', 'pass-3', 'pass-4', 'pass-5'];   // sin 'ambience': la grabación traía un piano de fondo (6 dic 2026)
+const SFX = ['engine', 'impact', 'boom', 'riser', 'go', 'arrival', 'pass-1', 'pass-2', 'pass-3', 'pass-4', 'pass-5', 'ambience'];   // ambience sin el piano de fondo de la grabación (detone en tools/sfx/proc.py, 6 dic 2026)
 const LOOP = { engine: [0.1, 2.48], ambience: [0.1, 23.17] };          // zona del bucle (pre/post-roll circular de 0,1 s)
 const PASSES = ['pass-1', 'pass-2', 'pass-3', 'pass-4', 'pass-5'];
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -291,6 +291,32 @@ export class Audio {
       g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(red ? 0.08 : 0.12, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
       o.connect(g).connect(this.master); o.start(t0); o.stop(t0 + 0.4);
     });
+  }
+
+  // Toma de energía verde (boost): carga tecnológica corta. Siseo filtrado que sube, zumbido digital que acelera
+  // y un doble clic de cierre. Sin notas ni arpegio; ~0,26 s y discreto bajo la música.
+  charge() {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, out = this.fx || this.master;
+    const s = c.createBufferSource(); s.buffer = this.noiseBuf;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3.5;
+    bp.frequency.setValueAtTime(900, t); bp.frequency.exponentialRampToValueAtTime(5200, t + 0.16);
+    const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.13, t + 0.05); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    s.connect(bp).connect(ng).connect(out); s.start(t); s.stop(t + 0.25);
+    const o = c.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(420, t + 0.15);
+    const m = c.createOscillator(); m.type = 'square'; m.frequency.setValueAtTime(38, t); m.frequency.exponentialRampToValueAtTime(110, t + 0.15);
+    const mg = c.createGain(); mg.gain.value = 0.5; const og = c.createGain(); og.gain.value = 0.5;
+    m.connect(mg).connect(og.gain);                                       // pulsos de carga que se aceleran
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 4; lp.frequency.setValueAtTime(600, t); lp.frequency.exponentialRampToValueAtTime(2600, t + 0.16);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.04); g.gain.setValueAtTime(0.09, t + 0.14); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    o.connect(og).connect(lp).connect(g).connect(out); o.start(t); m.start(t); o.stop(t + 0.26); m.stop(t + 0.26);
+    for (const [dt, f, a] of [[0.17, 3200, 0.06], [0.215, 2400, 0.045]]) {   // doble clic de cierre
+      const k = c.createBufferSource(); k.buffer = this.noiseBuf;
+      const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.Q.value = 6; hp.frequency.value = f;
+      const kg = c.createGain(); kg.gain.setValueAtTime(a, t + dt); kg.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.025);
+      k.connect(hp).connect(kg).connect(out); k.start(t + dt); k.stop(t + dt + 0.03);
+    }
   }
 
   // anillo: barrido cristalino ascendente + soplo de aire filtrado

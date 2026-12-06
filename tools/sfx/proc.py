@@ -39,6 +39,24 @@ def lufs(a):  # integrado aproximado (K sin puerta): suficiente para igualar ent
   line = [l for l in r.stderr.decode().splitlines() if l.strip().startswith('I:')][-1]
   return float(line.split()[1])
 
+def detone(a, f0=330, k=2.2, win=21):
+  # Quita las notas (picos tonales estrechos) por encima de f0 y deja el aire, el rumor y el dron grave:
+  # en cada trama, los bins que superan k veces la mediana de su vecindad en frecuencia bajan a ese nivel.
+  # La grabación del ambiente traía un piano de fondo (6 dic 2026).
+  n, hop = 4096, 1024; w = np.hanning(n)
+  pad = np.pad(a, ((n, n), (0, 0))); out = np.zeros_like(pad); norm = np.zeros(len(pad))
+  fr = np.fft.rfftfreq(n, 1 / SR); hi = fr > f0
+  from numpy.lib.stride_tricks import sliding_window_view as sw
+  for i in range(0, len(pad) - n, hop):
+    X = [np.fft.rfft(pad[i:i + n, c] * w) for c in range(a.shape[1])]
+    m = np.abs(sum(X)) / a.shape[1]
+    med = np.median(sw(np.pad(m, win // 2, mode='edge'), win), axis=1)
+    g = np.where(hi & (m > k * med), (k * med) / np.maximum(m, 1e-12), 1.0)
+    g = np.convolve(g, np.ones(3) / 3, mode='same')
+    for c in range(a.shape[1]): out[i:i + n, c] += np.fft.irfft(X[c] * g, n) * w
+    norm[i:i + n] += w * w
+  return (out / np.maximum(norm, 1e-6)[:, None])[n:n + len(a)]
+
 def loopify(a, x):
   n = int(x * SR); L = len(a) - n
   r = np.linspace(0, 1, n)[:, None]
@@ -51,6 +69,7 @@ for name, (src, t0, t1, mono, target, fi, fo, loop) in CUTS.items():
   if name == 'engine':     # aplanar la caída de nivel de la toma para que el bucle no "respire"
     env = np.convolve(np.abs(a[:, 0]), np.ones(4410) / 4410, mode='same')
     a = a / np.maximum(env, env.mean() * 0.35)[:, None] * env.mean()
+  if name == 'ambience': a = detone(detone(detone(a), k=2.0), k=1.8)
   if loop:
     a = loopify(a, loop)
     pad = int(0.1 * SR)           # pre/post-roll circular: el retardo del codificador MP3 no rompe el bucle
