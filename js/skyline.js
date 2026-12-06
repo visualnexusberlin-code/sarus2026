@@ -47,10 +47,12 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
   for (let tries = 0; placed < n && tries < n * 20; tries++) {
     // la mayoría hacia el sol (contraluz), el resto alrededor
     const toSun = rnd() < (opts.sunBias ?? 0.65);
-    const az = toSun ? sunAz + (rnd() - 0.5) * 1.9 : rnd() * Math.PI * 2;
-    const r = near + Math.pow(rnd(), 0.8) * (far - near);
+    // `cluster`: todas en un sector junto al trazado, como un anexo (NUEVA ITAKA: barrio colgado del borde de la isla)
+    const K = opts.cluster;
+    const az = K ? sunAz + (K.az ?? 0) + (rnd() - 0.5) * (K.spread ?? 0.6) : toSun ? sunAz + (rnd() - 0.5) * 1.9 : rnd() * Math.PI * 2;
+    const r = near + Math.pow(rnd(), K ? 1.4 : 0.8) * (far - near);
     const x = C.x + Math.cos(az) * r, z = C.z + Math.sin(az) * r;
-    if (!clearOf(x, z, 600)) continue;
+    if (!clearOf(x, z, K ? (K.clear ?? 400) : 600)) continue;
     let gy = ground && !opts.free ? ground(x, z) : yMin; if (!Number.isFinite(gy)) gy = yMin;
     // `drop`: la torre baja esa altura bajo el suelo (en órbita o sobre un mar de nubes no se le ve el pie)
     const drop = opts.drop ? opts.drop * (0.6 + 0.8 * rnd()) : 0, lift = opts.lift ? (rnd() - 0.3) * opts.lift : 0;
@@ -81,6 +83,13 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
       }
       // montantes de andamio sueltos
       if (rnd() < 0.5) { const [sx, sz] = at(lx + w * 0.75, 0); const hs = h * (0.4 + rnd() * 0.4); box(body, sx, base + hs / 2, sz, w * 0.05, hs, w * 0.05, rot); }
+    }
+    // `cluster.link`: pasarelas y una losa que unen la torre con el borde (no flota suelta)
+    if (K && K.link) {
+      const [rIn, y0] = K.link, len = Math.max(0, r - (R + rIn)) + W, [mx, mz] = at(0, len * 0.5 - W * 0.5);
+      box(body, mx, yMin + y0, mz, W * 0.35, W * 0.22, len, rot);
+      box(body, mx, yMin + y0 - W * 1.6, mz, W * 0.6, W * 0.45, len, rot);
+      for (let k = 1; k < 4; k++) { const [tx, tz] = at(0, len * k / 4 - W * 0.5); box(body, tx, yMin + y0 - W * 0.8, tz, W * 0.08, W * 1.6, W * 0.08, rot); }
     }
     // grúa ocasional
     if (rnd() < 0.25) {
