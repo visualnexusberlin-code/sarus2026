@@ -871,7 +871,7 @@ function finishCircuit(def, world, track, t0) {
   G.missiles = new Missiles(world, track, { sparks: G.fx.sparks, smoke: G.fx.rockets.smoke });
 
   // lo que ya existía apunta a la pista nueva
-  for (const sh of G.fleet || G.ships || []) { sh.track = track; sh.frame = track.frame(); }
+  for (const sh of G.fleet || G.ships || []) { sh.branch = null; sh.track = track; sh.frame = track.frame(); }   // sin desvío pendiente: reset() volvería a la pista anterior (dic. 2026: naves que salían fuera del circuito)
   G.hud?.setTrack(track);
   rememberShape(def.id, track, G.structures?.tunnel);          // trazado para la vista previa del Solar Map
   if (G.lens[def.id] !== Math.round(track.length)) { G.lens[def.id] = Math.round(track.length); store.set('sarus-len', G.lens); }
@@ -916,6 +916,8 @@ function resetRace() {
   G.ai.clear();
   for (const [sh, slot] of order) {
     const g = gridSlot(slot);
+    // salvaguarda: toda nave sale de la pista principal del circuito actual, aunque la carrera anterior acabase en un desvío
+    sh.branch = null; if (sh.track !== track) { sh.track = track; sh.frame = track.frame(); }
     sh.reset(g.s, g.x);
     sh.trails.reset();
     sh.race = { lap: 1, halfway: false, prevS: sh.s, finished: false, finishTime: null, lapStart: 0, progress: 0, slot, hits: 0, kills: 0 };
