@@ -293,30 +293,24 @@ export class Audio {
     });
   }
 
-  // Toma de energía verde (boost): carga tecnológica corta. Siseo filtrado que sube, zumbido digital que acelera
-  // y un doble clic de cierre. Sin notas ni arpegio; ~0,26 s y discreto bajo la música.
+  // Toma de energía verde (boost): «bloom» cálido. Quinta grave y suave (sin arpegio ni agudos brillantes)
+  // que sube apenas de tono mientras se abre el filtro, con un soplo de aire debajo; ~0,4 s, discreto.
   charge() {
     if (!this.ctx) return;
-    const c = this.ctx, t = c.currentTime, out = this.fx || this.master;
-    const s = c.createBufferSource(); s.buffer = this.noiseBuf;
-    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3.5;
-    bp.frequency.setValueAtTime(900, t); bp.frequency.exponentialRampToValueAtTime(5200, t + 0.16);
-    const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.13, t + 0.05); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-    s.connect(bp).connect(ng).connect(out); s.start(t); s.stop(t + 0.25);
-    const o = c.createOscillator(); o.type = 'sawtooth';
-    o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(420, t + 0.15);
-    const m = c.createOscillator(); m.type = 'square'; m.frequency.setValueAtTime(38, t); m.frequency.exponentialRampToValueAtTime(110, t + 0.15);
-    const mg = c.createGain(); mg.gain.value = 0.5; const og = c.createGain(); og.gain.value = 0.5;
-    m.connect(mg).connect(og.gain);                                       // pulsos de carga que se aceleran
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 4; lp.frequency.setValueAtTime(600, t); lp.frequency.exponentialRampToValueAtTime(2600, t + 0.16);
-    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.04); g.gain.setValueAtTime(0.09, t + 0.14); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-    o.connect(og).connect(lp).connect(g).connect(out); o.start(t); m.start(t); o.stop(t + 0.26); m.stop(t + 0.26);
-    for (const [dt, f, a] of [[0.17, 3200, 0.06], [0.215, 2400, 0.045]]) {   // doble clic de cierre
-      const k = c.createBufferSource(); k.buffer = this.noiseBuf;
-      const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.Q.value = 6; hp.frequency.value = f;
-      const kg = c.createGain(); kg.gain.setValueAtTime(a, t + dt); kg.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.025);
-      k.connect(hp).connect(kg).connect(out); k.start(t + dt); k.stop(t + dt + 0.03);
+    const c = this.ctx, t = c.currentTime, out = this.master;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.9;
+    lp.frequency.setValueAtTime(700, t); lp.frequency.exponentialRampToValueAtTime(2200, t + 0.12); lp.frequency.exponentialRampToValueAtTime(900, t + 0.4);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.085, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    lp.connect(g).connect(out);
+    for (const [f, a] of [[220, 1], [330, 0.7], [440.5, 0.25]]) {
+      const o = c.createOscillator(); o.type = 'triangle';
+      o.frequency.setValueAtTime(f * 0.97, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.14);
+      const og = c.createGain(); og.gain.value = a; o.connect(og).connect(lp); o.start(t); o.stop(t + 0.45);
     }
+    const s = c.createBufferSource(); s.buffer = this.noiseBuf;
+    const nf = c.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.setValueAtTime(1200, t); nf.frequency.exponentialRampToValueAtTime(3000, t + 0.15);
+    const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.035, t + 0.06); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    s.connect(nf).connect(ng).connect(out); s.start(t); s.stop(t + 0.32);
   }
 
   // anillo: barrido cristalino ascendente + soplo de aire filtrado
