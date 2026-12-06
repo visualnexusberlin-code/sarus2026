@@ -271,7 +271,7 @@ function hullMaterial(uni, windows = true) {
         ${windows ? `{
           vec3 g = vec3(floor((vHL.x + vHL.z) / 4.0), floor(vHL.y / 6.0), vHS * 97.0);
           vec2 f = vec2(fract((vHL.x + vHL.z) / 4.0), fract(vHL.y / 6.0));
-          float r = wH(g), lit = step(0.84, r) * step(0.2, f.x) * step(f.x, 0.8) * step(0.35, f.y) * step(f.y, 0.65);
+          float zr = wH(vec3(floor(g.x / 5.0), floor(g.y / 3.0), vHS * 31.0)), r = wH(g), lit = step(mix(0.975, 0.7, step(0.6, zr)), r) * step(0.2, f.x) * step(f.x, 0.8) * step(0.35, f.y) * step(f.y, 0.65);
           float aa = clamp(1.6 - length(fwidth(vHL)) * 0.35, 0.0, 1.0);
           hWin = mix(vec3(1.0, 0.6, 0.25), vec3(0.6, 0.85, 1.0), step(0.93, r)) * lit * aa * (0.8 + 0.2 * sin(uT * 0.7 + r * 30.0));
         }` : ''}`)
@@ -800,36 +800,105 @@ export function buildEnceladus(def, { world, own, srcMat, renderer }) {
   }
 
   // ── Ruinas anteriores a SARUS: estaciones grises medio enterradas, mástiles, cúpulas, rejillas ──
+  // Cada estación: cúpulas facetadas sobre zócalo con nervios y esclusa, unidas por galerías con collares; módulos
+  // cápsula sobre patas (uno volcado y medio enterrado); mástil en celosía con riostras y antena de plato; campo de
+  // radiadores irregular, con paneles caídos; losa quebrada. Generador propio: no altera la secuencia global de rnd
+  // (se consumen las mismas tiradas que la versión anterior) y el vacío conserva su trazado.
+  const skipOld = () => { const n = 3 + Math.floor(rnd() * 3); for (let k = 0; k < 3 * n + 12 + 24; k++) rnd(); };
   const ruinAt = (cx, cz, scale, yaw) => {
-    const gy = natural(cx, cz);
-    const m4 = new THREE.Matrix4().makeRotationY(yaw).setPosition(cx, gy, cz);
-    const add = (list, g, x, y, z) => { g.translate(x, y, z); g.applyMatrix4(m4); list.push(g); };
-    const n = 3 + Math.floor(rnd() * 3);
-    for (let k = 0; k < n; k++) {                                    // cúpulas
-      const r = (10 + rnd() * 16) * scale, g = new THREE.SphereGeometry(r, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2);
-      add(arch.grey, g, (rnd() - 0.5) * 120 * scale, -r * 0.25, (rnd() - 0.5) * 120 * scale);
-      const rg = new THREE.TorusGeometry(r * 0.98, 0.5, 6, 32); rg.rotateX(Math.PI / 2); add(arch.dark, rg, 0, 0, 0); arch.dark.pop();
+    skipOld();
+    let sd = Math.floor(Math.abs(cx * 7.31 + cz * 3.17)) % 2147483646 + 1;
+    const R = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
+    const gy0 = natural(cx, cz), cs = Math.cos(yaw), sn = Math.sin(yaw);
+    const gl = (x, z) => natural(cx + x * cs + z * sn, cz - x * sn + z * cs) - gy0;      // suelo local
+    const m4 = new THREE.Matrix4().makeRotationY(yaw).setPosition(cx, gy0, cz);
+    const add = (list, g, x, y, z) => { g.translate(x, y, z); g.applyMatrix4(m4); list.push(g); return g; };
+    const sc = scale;
+    const tube = (list, a, b, r, seg = 10) => { const d = b.clone().sub(a), len = d.length(); if (len < 0.2) return; const g = new THREE.CylinderGeometry(r, r, len, seg, 1); g.translate(0, len / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); add(list, g, a.x, a.y, a.z); };
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    // cúpulas
+    const domes = [], nd = 2 + Math.floor(R() * 3);
+    for (let k = 0, t = 0; k < nd && t < 30; t++) {
+      const r = (11 + R() * 14) * sc, x = (R() - 0.5) * 110 * sc, z = (R() - 0.5) * 110 * sc;
+      if (domes.some((d) => Math.hypot(d.x - x, d.z - z) < d.r + r + 14 * sc)) continue;
+      const y = gl(x, z) - r * (0.05 + R() * 0.25), wall = r * 0.22;
+      add(arch.grey, new THREE.CylinderGeometry(r * 1.02, r * 1.08, wall, 28, 1), x, y + wall / 2, z);                       // zócalo
+      add(arch.dark, new THREE.CylinderGeometry(r * 1.1, r * 1.12, wall * 0.25, 28, 1), x, y + wall * 0.4, z);             // cinturón oscuro
+      add(arch.grey, new THREE.SphereGeometry(r, 14, 5, 0, Math.PI * 2, 0, Math.PI / 2), x, y + wall, z);                   // casquete facetado
+      const nr = 6 + Math.floor(R() * 4), a0 = R() * 6;
+      for (let i = 0; i < nr; i++) {                                                                                      // nervios
+        const tg = new THREE.TorusGeometry(r * 1.01, 0.32 * sc + 0.15, 4, 10, Math.PI / 2); tg.rotateZ(0); tg.rotateY(a0 + i * Math.PI * 2 / nr);
+        add(arch.dark, tg, x, y + wall, z);
+      }
+      const ring = new THREE.TorusGeometry(r * 0.28, 0.4, 5, 18); ring.rotateX(Math.PI / 2); add(arch.dark, ring, x, y + wall + r * 0.96, z);   // óculo
+      const ad = a0 + 0.3;                                                                                                // esclusa
+      const ex = x + Math.cos(ad) * r, ez = z + Math.sin(ad) * r;
+      const lk = new THREE.BoxGeometry(7 * sc, 6 * sc, 6 * sc); lk.rotateY(-ad); add(arch.grey, lk, ex + Math.cos(ad) * 3 * sc, y + 3 * sc, ez + Math.sin(ad) * 3 * sc);
+      const dr = new THREE.BoxGeometry(0.4, 3.6 * sc, 3 * sc); dr.rotateY(-ad); add(arch.dark, dr, ex + Math.cos(ad) * 6.6 * sc, y + 2 * sc, ez + Math.sin(ad) * 6.6 * sc);
+      if (R() < 0.6) add(arch.warm, new THREE.BoxGeometry(0.7, 0.7, 0.7), ex + Math.cos(ad) * 6.8 * sc, y + 4.6 * sc, ez + Math.sin(ad) * 6.8 * sc);
+      domes.push({ x, z, r, y });
     }
-    for (let k = 0; k < 4; k++) {                                    // mástiles con celosía y baliza roja
-      const x = (rnd() - 0.5) * 140 * scale, z = (rnd() - 0.5) * 140 * scale, h = (40 + rnd() * 60) * scale;
-      for (const [dx, dz] of [[-1.5, -1.5], [1.5, -1.5], [1.5, 1.5], [-1.5, 1.5]]) add(arch.grey, new THREE.CylinderGeometry(0.35, 0.5, h, 6), x + dx, h / 2 - 4, z + dz);
-      for (let y = 6; y < h - 4; y += 9) add(arch.grey, new THREE.BoxGeometry(3.6, 0.4, 3.6), x, y, z);
-      add(arch.red, new THREE.BoxGeometry(1.6, 1.6, 1.6), x, h - 3, z);
+    // galerías entre cúpulas vecinas, con collares
+    for (let i = 1; i < domes.length; i++) {
+      const A = domes[i - 1], B = domes[i], dx = B.x - A.x, dz = B.z - A.z, L0 = Math.hypot(dx, dz), ux = dx / L0, uz = dz / L0;
+      const pa = V(A.x + ux * A.r * 0.9, A.y + 3 * sc, A.z + uz * A.r * 0.9), pb = V(B.x - ux * B.r * 0.9, B.y + 3 * sc, B.z - uz * B.r * 0.9);
+      tube(arch.grey, pa, pb, 2.6 * sc, 12);
+      const n = Math.max(1, Math.floor(pa.distanceTo(pb) / (9 * sc)));
+      for (let k = 1; k < n; k++) { const p = pa.clone().lerp(pb, k / n); tube(arch.dark, p.clone().addScaledVector(pb.clone().sub(pa).normalize(), -0.4), p.clone().addScaledVector(pb.clone().sub(pa).normalize(), 0.4), 2.95 * sc, 12); }
+      for (let k = 1; k < n; k += 2) { const p = pa.clone().lerp(pb, (k + 0.5) / n); tube(arch.dark, V(p.x, gl(p.x, p.z) - 1, p.z), V(p.x, p.y - 2.4 * sc, p.z), 0.5 * sc, 6); }
     }
-    for (let k = 0; k < 3; k++) {                                    // bloques inclinados, hundidos en el hielo
-      const g = new THREE.BoxGeometry((18 + rnd() * 30) * scale, (8 + rnd() * 10) * scale, (10 + rnd() * 14) * scale);
-      g.rotateZ((rnd() - 0.5) * 0.35); g.rotateX((rnd() - 0.5) * 0.25);
-      add(rnd() < 0.5 ? arch.grey : arch.dark, g, (rnd() - 0.5) * 160 * scale, -2, (rnd() - 0.5) * 160 * scale);
+    // módulos cápsula sobre patas; el último, volcado y medio enterrado
+    const nm = 1 + Math.floor(R() * 2);
+    for (let k = 0; k <= nm; k++) {
+      const len = (16 + R() * 14) * sc, rr = (3.2 + R() * 1.6) * sc, x = (R() - 0.5) * 150 * sc, z = (R() - 0.5) * 150 * sc, ya = R() * 6.28;
+      if (domes.some((d) => Math.hypot(d.x - x, d.z - z) < d.r + len * 0.6)) continue;
+      const fallen = k === nm, g0 = gl(x, z), parts = [];
+      const body = new THREE.CylinderGeometry(rr, rr, len, 14, 1); body.rotateZ(Math.PI / 2); parts.push([arch.grey, body]);
+      for (const sgn of [-1, 1]) { const cap = new THREE.SphereGeometry(rr, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2); cap.rotateZ(-sgn * Math.PI / 2); cap.translate(sgn * len / 2, 0, 0); parts.push([arch.grey, cap]); }
+      for (const u of [-0.3, 0.05, 0.38]) { const c = new THREE.CylinderGeometry(rr * 1.07, rr * 1.07, 0.9, 14, 1); c.rotateZ(Math.PI / 2); c.translate(u * len, 0, 0); parts.push([arch.dark, c]); }
+      const band = new THREE.BoxGeometry(len * 0.72, rr * 0.28, rr * 2.06); band.translate(0, rr * 0.25, 0); parts.push([arch.dark, band]);
+      if (!fallen) for (const u of [-0.35, 0.35]) for (const sgn of [-1, 1]) { const lg = new THREE.CylinderGeometry(0.35 * sc, 0.5 * sc, rr * 1.6, 6); lg.rotateX(sgn * 0.35); lg.translate(u * len, -rr * 1.2, sgn * rr * 0.55); parts.push([arch.dark, lg]); }
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(fallen ? 0.5 : 0, ya, fallen ? 0.28 : 0));
+      const y = fallen ? g0 - rr * 0.35 : g0 + rr * 1.9;
+      for (const [list, g] of parts) { g.applyQuaternion(q); add(list, g, x, y, z); }
+      if (!fallen && R() < 0.7) add(arch.warm, new THREE.BoxGeometry(0.6, 0.6, 0.6), x, y + rr + 0.5, z);
     }
-    // rejilla de antenas (la «red» de la estación)
-    const gx = 5, gz = 4, step = 22 * scale;
-    for (let i = 0; i < gx; i++) for (let j = 0; j < gz; j++) {
-      const x = 90 * scale + i * step, z = -40 * scale + j * step;
-      add(arch.grey, new THREE.CylinderGeometry(0.3, 0.3, 14 * scale, 5), x, 7 * scale - 2, z);
-      if (i < gx - 1) { const b = new THREE.CylinderGeometry(0.18, 0.18, step, 4); b.rotateZ(Math.PI / 2); add(arch.grey, b, x + step / 2, 13 * scale, z); }
-      if (j < gz - 1) { const b = new THREE.CylinderGeometry(0.18, 0.18, step, 4); b.rotateX(Math.PI / 2); add(arch.grey, b, x, 13 * scale, z + step / 2); }
-      if ((i + j) % 3 === 0) add(arch.warm, new THREE.BoxGeometry(0.8, 0.8, 0.8), x, 14 * scale, z);
+    // mástil en celosía con riostras en cruz y antena de plato
+    for (let k = 0; k < 2; k++) {
+      const x = (R() - 0.5) * 160 * sc, z = (R() - 0.5) * 160 * sc, h = (k ? 34 : 58 + R() * 40) * sc, w = 1.7 * sc + 0.6, y0 = gl(x, z) - 3;
+      const C = [[-w, -w], [w, -w], [w, w], [-w, w]];
+      for (const [dx, dz] of C) tube(arch.grey, V(x + dx, y0, z + dz), V(x + dx * 0.55, y0 + h, z + dz * 0.55), 0.3 * sc + 0.12, 5);
+      const st = 8 * sc;
+      for (let y = 0; y + st <= h; y += st) {
+        const f0 = 1 - 0.45 * y / h, f1 = 1 - 0.45 * (y + st) / h;
+        for (let i = 0; i < 4; i++) { const [ax, az] = C[i], [bx, bz] = C[(i + 1) % 4];
+          tube(arch.grey, V(x + ax * f0, y0 + y, z + az * f0), V(x + bx * f1, y0 + y + st, z + bz * f1), 0.12 * sc + 0.06, 4);
+          tube(arch.grey, V(x + ax * f1, y0 + y + st, z + az * f1), V(x + bx * f1, y0 + y + st, z + bz * f1), 0.14 * sc + 0.06, 4); }
+      }
+      const top = y0 + h;
+      if (k === 0) { add(arch.red, new THREE.BoxGeometry(1.4, 1.4, 1.4), x, top + 1.2, z); tube(arch.dark, V(x, top, z), V(x, top + 9 * sc, z), 0.2, 5); }
+      else {                                                                                                               // plato
+        const dR = 9 * sc, pr = []; for (let i = 0; i <= 8; i++) { const t = i / 8; pr.push(new THREE.Vector2(t * dR, t * t * dR * 0.32)); } for (let i = 8; i >= 0; i--) { const t = i / 8; pr.push(new THREE.Vector2(Math.max(0.01, t * dR), t * t * dR * 0.32 - 0.5)); }
+        const dish = new THREE.LatheGeometry(pr, 20); dish.rotateX(-0.9 - R() * 0.4); dish.rotateY(R() * 6.28); add(arch.white, dish, x, top + 2.5 * sc, z);
+        tube(arch.dark, V(x, top - 1, z), V(x, top + 2.5 * sc, z), 0.8 * sc, 8);
+      }
     }
+    // campo de radiadores: filas irregulares, paneles inclinados, alguno caído
+    const fx0 = (R() - 0.5) * 60 * sc + 80 * sc, fz0 = (R() - 0.5) * 60 * sc - 50 * sc, fy = R() * 6.28;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      if (R() < 0.18) continue;
+      const lx = (i - 1.5) * 16 * sc + (R() - 0.5) * 5 * sc, lz = (j - 1.5) * 12 * sc + (R() - 0.5) * 4 * sc;
+      const x = fx0 + lx * Math.cos(fy) - lz * Math.sin(fy), z = fz0 + lx * Math.sin(fy) + lz * Math.cos(fy), g = gl(x, z);
+      const down = R() < 0.15, tilt = down ? 1.2 + R() * 0.3 : 0.45 + R() * 0.15;
+      const pn = new THREE.BoxGeometry(11 * sc, 0.25, 6 * sc); pn.rotateX(tilt); pn.rotateY(fy + (R() - 0.5) * 0.12);
+      add(i % 2 ? arch.dark : arch.grey, pn, x, g + (down ? 2.2 * sc : 4.6 * sc), z);
+      if (!down) tube(arch.dark, V(x, g - 1, z), V(x, g + 4.4 * sc, z), 0.25 * sc + 0.1, 5);
+    }
+    // losa quebrada, inclinada y hundida
+    { const sh = new THREE.Shape(); const w = (20 + R() * 16) * sc, d = (12 + R() * 8) * sc;
+      sh.moveTo(-w / 2, -d / 2); sh.lineTo(w / 2, -d / 2 + R() * 3); sh.lineTo(w / 2 - R() * 8 * sc, d / 2); sh.lineTo(-w / 2 + R() * 4, d / 2 - R() * 3);
+      const g = new THREE.ExtrudeGeometry(sh, { depth: (2.5 + R() * 2) * sc, bevelEnabled: false }); g.rotateX(-Math.PI / 2 + (R() - 0.5) * 0.4); g.rotateZ((R() - 0.5) * 0.5);
+      const x = (R() - 0.5) * 140 * sc, z = (R() - 0.5) * 140 * sc; add(arch.dark, g, x, gl(x, z) - 1.5, z); }
   };
   const ruins = [];
   for (let k = 0, tries = 0; k < (lite ? 6 : 11) && tries < 400; tries++) {
@@ -868,8 +937,19 @@ export function buildEnceladus(def, { world, own, srcMat, renderer }) {
   }
   {
     const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e = new THREE.Euler();
-    const ti = new THREE.InstancedMesh(box, hullW, towers.length);
-    towers.forEach((t, i) => { q4.setFromEuler(e.set(0, t.yaw, 0)); m4.compose(new THREE.Vector3(t.x, ENC.FLOOR, t.z), q4, new THREE.Vector3(t.w, t.h, t.d)); ti.setMatrixAt(i, m4); });
+    // retranqueos: el cuerpo baja y un remate más estrecho y desplazado llega a la misma cota (sin invadir el pasillo)
+    const inst = [];
+    for (const t of towers) {
+      const tier = t.h > 120 && ((t.x * 0.013 + t.z * 0.029) % 1 + 1) % 1 < 0.65;
+      const th = tier ? Math.min(90, t.h * 0.22) : 0, cs = Math.cos(t.yaw), sn = Math.sin(t.yaw), ox = t.w * 0.12, oz = -t.d * 0.08;
+      inst.push([t.x, ENC.FLOOR, t.z, t.w, t.h - th, t.d, t.yaw]);
+      if (tier) {
+        inst.push([t.x + ox * cs + oz * sn, ENC.FLOOR + t.h - th, t.z - ox * sn + oz * cs, t.w * 0.62, th, t.d * 0.7, t.yaw]);
+        inst.push([t.x, ENC.FLOOR + t.h - th, t.z, t.w * 1.04, 1.6, t.d * 1.04, t.yaw]);            // cornisa del retranqueo
+      }
+    }
+    const ti = new THREE.InstancedMesh(box, hullW, inst.length);
+    inst.forEach(([x, y, z, w, h, d, ya], i) => { q4.setFromEuler(e.set(0, ya, 0)); m4.compose(new THREE.Vector3(x, y, z), q4, new THREE.Vector3(w, h, d)); ti.setMatrixAt(i, m4); });
     ti.instanceMatrix.needsUpdate = true; ti.frustumCulled = false; world.add(ti);
     const pi = new THREE.InstancedMesh(pillarG, hullP, pillars.length);
     pillars.forEach((p, i) => { m4.compose(new THREE.Vector3(p.x, ENC.FLOOR, p.z), q4.identity(), new THREE.Vector3(p.r, p.top - ENC.FLOOR, p.r)); pi.setMatrixAt(i, m4); });

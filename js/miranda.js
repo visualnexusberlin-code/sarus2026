@@ -629,9 +629,13 @@ export function buildMiranda(def, { world, own, renderer }) {
     const x = side * 19.5 * track.wAt(s);
     const px = F.pos.x + F.right.x * x, pz = F.pos.z + F.right.z * x;
     if (rimQ(px, pz).sd > -2) continue;
-    atTrack(s, side * 19.5, 2.2, new THREE.CylinderGeometry(0.12, 0.18, 4.4, 6), parts.metal);
-    atTrack(s, side * 19.5, 4.5, new THREE.BoxGeometry(0.6, 0.3, 0.6), parts.lamp);
-    lamps.push(new THREE.Vector3(px, F.pos.y + F.right.y * x + 4.6, pz));
+    // farola: zócalo, fuste cónico, brazo volado hacia la pista y luminaria plana
+    atTrack(s, side * 19.5, 0.2, new THREE.BoxGeometry(0.9, 0.5, 0.9), parts.pale);
+    atTrack(s, side * 19.5, 2.7, new THREE.CylinderGeometry(0.09, 0.17, 5.0, 8), parts.metal);
+    { const arm = new THREE.BoxGeometry(2.3, 0.12, 0.14); arm.rotateZ(side * 0.12); arm.translate(side * 1.05, 0, 0); atTrack(s, side * 19.5, 5.05, arm, parts.metal); }
+    { const hd = new THREE.BoxGeometry(1.1, 0.2, 0.5); hd.translate(side * 2.1, 0, 0); atTrack(s, side * 19.5, 5.2, hd, parts.metal); }
+    { const lt = new THREE.BoxGeometry(0.9, 0.06, 0.36); lt.translate(side * 2.1, 0, 0); atTrack(s, side * 19.5, 5.08, lt, parts.lamp); }
+    { const x2 = side * (19.5 - 2.1) * track.wAt(s); lamps.push(new THREE.Vector3(F.pos.x + F.right.x * x2, F.pos.y + F.right.y * x2 + 4.95, F.pos.z + F.right.z * x2)); }
   }
 
   // ── Carteles de curva numerados (fuera de la curva, junto a la cuerda) ──
@@ -673,40 +677,70 @@ export function buildMiranda(def, { world, own, renderer }) {
     while (smp[Math.floor(track.wrap(b0 - 4) / 4)]?.bridge) b0 -= 4;
     while (smp[Math.floor(track.wrap(b1 + 4) / 4) % smp.length]?.bridge) b1 += 4;
     b0 -= 10; b1 += 10;
+    // tablero: viga cajón con frentes oscuros, goterón y costillas transversales por debajo
     parts.pale.push(sweepSeg(b0, b1, 3, [[-17.2, -0.3], [17.2, -0.3], [12, -5.5], [-12, -5.5]], true));
+    parts.metal.push(sweepSeg(b0, b1, 3, [[-17.35, -0.25], [-17.35, -1.5], [-16.2, -2.4]], false), sweepSeg(b0, b1, 3, [[16.2, -2.4], [17.35, -1.5], [17.35, -0.25]], false));
     parts.cyan.push(sweepSeg(b0, b1, 3, [[-12.6, -4.6], [-12.0, -5.2]], false), sweepSeg(b0, b1, 3, [[12.0, -5.2], [12.6, -4.6]], false));
+    for (let s = b0 + 4; s < b1 - 2; s += 7) { const rb = new THREE.BoxGeometry(23, 0.7, 0.5); atTrack(s, 0, -5.85, rb, parts.metal); }
     const lower = smp.filter((q) => !q.bridge);
     const distLower = (x, z) => { let d = Infinity; for (const q of nearSamples(x, z, 60)) if (!q.bridge) d = Math.min(d, Math.hypot(q.x - x, q.z - z)); return d; };
     void lower;
-    // arco: dos costillas que nacen del suelo a ±85 m del cruce y tocan el tablero en el centro
-    const A0 = sHi - 85, A1 = sHi + 85;
+    const tubeAB = (a, b, r, list, seg = 8) => { const d = b.clone().sub(a), len = d.length(); if (len < 0.2) return; const g = new THREE.CylinderGeometry(r, r, len, seg, 1); g.translate(0, len / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(a.x, a.y, a.z); list.push(g); };
+    // arco en celosía: dos costillas de doble cordón con celosía en zigzag, arriostradas entre sí cerca de la clave,
+    // zapatas en los arranques y péndolas dobles de acero hasta el tablero
+    const A0 = sHi - 85, A1 = sHi + 85, NA = 40;
+    const ribs = [];
     for (const side of [-1, 1]) {
-      const ptsA = [];
-      for (let k = 0; k <= 40; k++) {
-        const u = k / 40, s = lerp(A0, A1, u); track.sample(s, F);
+      const top = [], bot = [];
+      for (let k = 0; k <= NA; k++) {
+        const u = k / NA, s = lerp(A0, A1, u); track.sample(s, F);
         const x = side * 10, px = F.pos.x + F.right.x * x, pz = F.pos.z + F.right.z * x;
-        const gy = natural(px, pz), top = F.pos.y - 6;
-        const yy = gy + (top - gy) * (1 - Math.pow(2 * u - 1, 2));
-        ptsA.push(new THREE.Vector3(px, yy, pz));
+        const gy = natural(px, pz), tp = F.pos.y - 6;
+        const yy = gy + (tp - gy) * (1 - Math.pow(2 * u - 1, 2));
+        const dep = 0.6 + 3.4 * (1 - Math.abs(2 * u - 1));
+        top.push(new THREE.Vector3(px, yy, pz)); bot.push(new THREE.Vector3(px, yy - dep, pz));
       }
-      const cv = new THREE.CatmullRomCurve3(ptsA);
-      parts.pale.push(new THREE.TubeGeometry(cv, 80, 2.0, 10, false));
-      const lit = new THREE.CatmullRomCurve3(ptsA.map((p) => p.clone().add(new THREE.Vector3(0, -1.9, 0))));
-      parts.cyan.push(new THREE.TubeGeometry(lit, 80, 0.25, 6, false));
-      // montantes del arco al tablero
-      for (let k = 2; k < 40; k += 3) {
-        const p = ptsA[k], u = k / 40, s = lerp(A0, A1, u); track.sample(s, F);
-        const top = F.pos.y - 5.5, h = top - p.y; if (h < 1.5) continue;
-        const col = new THREE.BoxGeometry(1.2, h, 1.2); col.translate(p.x, p.y + h / 2, p.z); parts.pale.push(col);
+      ribs.push({ top, bot });
+      parts.pale.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(top), 80, 1.15, 8, false));
+      parts.pale.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bot), 80, 0.9, 8, false));
+      for (let k = 1; k < NA; k++) tubeAB(top[k], bot[k + (k % 2 ? 1 : -1)], 0.32, parts.metal, 6);          // celosía
+      const lit = new THREE.CatmullRomCurve3(bot.map((p) => p.clone().add(new THREE.Vector3(0, -0.95, 0))));
+      parts.cyan.push(new THREE.TubeGeometry(lit, 80, 0.2, 6, false));
+      // péndolas dobles con placa en cabeza
+      for (let k = 2; k < NA; k += 3) {
+        const p = top[k], u = k / NA, s = lerp(A0, A1, u); track.sample(s, F);
+        const tp = F.pos.y - 5.5, h = tp - p.y; if (h < 1.5) continue;
+        for (const o of [-0.7, 0.7]) { const c = new THREE.CylinderGeometry(0.22, 0.22, h, 6); c.translate(p.x + F.tan.x * o, p.y + h / 2, p.z + F.tan.z * o); parts.metal.push(c); }
+        const pl = new THREE.BoxGeometry(2.2, 0.5, 2.2); pl.translate(p.x, tp - 0.25, p.z); parts.metal.push(pl);
+      }
+      // zapatas en los arranques
+      for (const k of [0, NA]) {
+        const p = top[k], q = top[k ? NA - 2 : 2], d = q.clone().sub(p).setY(0).normalize();
+        const g = new THREE.BoxGeometry(7, 5, 9); g.rotateY(Math.atan2(d.x, d.z)); g.translate(p.x + d.x * 1.5, natural(p.x, p.z) + 0.6, p.z + d.z * 1.5); parts.pale.push(g);
       }
     }
-    // pilas fuera del arco, lejos de la pista inferior
+    // arriostramiento entre costillas solo cerca de la clave (bajo el tablero, fuera del paso de la pista inferior)
+    for (let k = 6; k <= NA - 6; k += 2) {
+      const [L0, R0] = ribs; const tp = L0.top[k];
+      if (tp.y < L0.top[NA / 2].y - 9) continue;
+      tubeAB(L0.top[k], R0.top[k], 0.42, parts.metal, 6);
+      if (k + 2 <= NA - 6) tubeAB(L0.top[k], R0.top[k + 2], 0.3, parts.metal, 6);
+    }
+    // pilas fuera del arco: dos hojas troncopiramidales con dintel, lejos de la pista inferior
     for (let s = b0 + 12; s < b1 - 6; s += 34) {
       if (s > A0 - 6 && s < A1 + 6) continue;
       track.sample(s, F);
       if (distLower(F.pos.x, F.pos.z) < 30) continue;
-      const gy = natural(F.pos.x, F.pos.z) - 2, top = F.pos.y - 5.4, h = top - gy; if (h < 2) continue;
-      const pg = new THREE.CylinderGeometry(2.2, 3.2, h, 10); pg.translate(F.pos.x, gy + h / 2, F.pos.z); parts.pale.push(pg);
+      const gy = natural(F.pos.x, F.pos.z) - 2, tp = F.pos.y - 5.4, h = tp - gy; if (h < 2) continue;
+      const R = new THREE.Vector3(F.right.x, 0, F.right.z).normalize(), T = new THREE.Vector3(F.tan.x, 0, F.tan.z).normalize();
+      const M = new THREE.Matrix4().makeBasis(R, new THREE.Vector3(0, 1, 0), T);
+      for (const sd of [-1, 1]) {
+        const sh = new THREE.Shape(); sh.moveTo(-3.4, 0); sh.lineTo(3.4, 0); sh.lineTo(2.1, h); sh.lineTo(-2.1, h);
+        const g = new THREE.ExtrudeGeometry(sh, { depth: 1.8, bevelEnabled: false }); g.rotateY(Math.PI / 2); g.translate(sd * 4.6 - 0.9, 0, 0);
+        g.rotateZ(-sd * 0.03); g.applyMatrix4(M); g.translate(F.pos.x, gy, F.pos.z); parts.pale.push(g);
+      }
+      const cap = new THREE.BoxGeometry(14, 1.6, 4.4); cap.translate(0, h - 0.8, 0); cap.applyMatrix4(M); cap.translate(F.pos.x, gy, F.pos.z); parts.metal.push(cap);
+      const pl = new THREE.BoxGeometry(14, 1.2, 6); pl.translate(0, 0.6, 0); pl.applyMatrix4(M); pl.translate(F.pos.x, gy + 1.4, F.pos.z); parts.pale.push(pl);
     }
   }
   const aoFeet = [];
