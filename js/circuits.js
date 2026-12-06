@@ -220,7 +220,7 @@ CIRCUITS.push({
     sunDir: new THREE.Vector3(0.95, 0.1, 0.2).normalize(),
     baseDensity: 0.00008, heightDensity: 0.00042, heightFalloff: 0.0042, fogMax: 0.84,
     exposure: 0.82, saturation: 0.95, redKeep: 0.85,
-    bloom: { strength: 0.56, radius: 0.7, threshold: 0.8 },
+    bloom: { strength: 0.44, radius: 0.65, threshold: 0.86 },   // (dic. 2026) contraluz sin quemar la recta a blanco
     sky: {
       horizon: [0.98, 0.5, 0.22], zenith: [0.66, 0.5, 0.4], below: [0.58, 0.32, 0.18], zLow: -0.02, zHigh: 0.55,
       glowMix: { color: [1.0, 0.8, 0.5], exp: 3, k: 0.7 },

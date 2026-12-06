@@ -62,8 +62,9 @@ function windowMaterial(color, { rough = 0.55, metal = 0.2, win = 1.6, cell = [3
 
 // Cubierta de las tribunas: casetones en relieve que se subdividen por zonas, algunos como lucernarios
 function roofMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0xd9cdbd, roughness: 0.45, metalness: 0.25, side: THREE.DoubleSide });
-  const o = { cell: 8, levels: 3, zone: 36, depth: 1.1, recess: 0.3, roofs: true, windows: { lit: 0.3, warm: [1.0, 0.62, 0.3], cool: [1.0, 0.8, 0.55], k: 0.9 } };
+  // (dic. 2026) menos contraste y polvo: la retícula clara con lucernarios encendidos se leía como un truco
+  const m = new THREE.MeshStandardMaterial({ color: 0xa99b8b, roughness: 0.72, metalness: 0.15, side: THREE.DoubleSide });
+  const o = { cell: 8, levels: 3, zone: 36, depth: 0.6, recess: 0.16, roofs: true, windows: { lit: 0.08, warm: [1.0, 0.62, 0.3], cool: [1.0, 0.8, 0.55], k: 0.7 } };
   m.onBeforeCompile = (sh) => cofferPatch(sh, o);
   m.customProgramCacheKey = () => 'roof' + cofferKey(o);
   return m;
@@ -98,11 +99,19 @@ function plazaMaterial(track, city) {
           { float crF = smoothstep(3.0, 24.0, -vRel), rimF = smoothstep(4.0, 12.0, vRel);
             reg = mix(reg, reg * vec3(0.58, 0.54, 0.53), crF * 0.8); reg = mix(reg, reg * 1.24 + vec3(0.035, 0.016, 0.0), rimF * 0.6); }
         // ciudad: losas de 24 m con juntas, piedra rosada; arena del estadio junto a la pista
-        vec2 g = abs(fract(p / 24.0) - 0.5);
-        float joint = 1.0 - smoothstep(0.0, 0.012, min(g.x, g.y));
-        vec2 g2 = abs(fract(p / 6.0) - 0.5);
-        float joint2 = 1.0 - smoothstep(0.0, 0.02, min(g2.x, g2.y));
-        vec3 stone = mix(vec3(0.5, 0.38, 0.32), vec3(0.62, 0.48, 0.4), vn2(floor(p / 6.0) * 1.7));
+        // (dic. 2026) aparejo irregular: hiladas desplazadas, losas que se parten distinto en cada paño,
+        // juntas que se pierden bajo el polvo y con la distancia (la rejilla regular delataba el truco)
+        vec2 q = p / 24.0; float rowI = floor(q.y); q.x += hh(vec2(rowI, 3.1)) * 0.9;
+        vec2 cid = floor(q), fq = fract(q);
+        vec2 g = abs(fq - 0.5);
+        float hs = hh(cid + 7.3), sub = hs < 0.35 ? 1.0 : (hs < 0.75 ? 2.0 : 3.0);
+        vec2 q2 = fq * sub; q2.x += step(1.0, mod(floor(q2.y), 2.0)) * 0.5 * step(1.5, sub);
+        vec2 sid = cid * 4.0 + floor(q2), g2 = abs(fract(q2) - 0.5);
+        float camD = length(vMW - cameraPosition);
+        float jFade = (1.0 - smoothstep(50.0, 420.0, camD)) * (1.0 - 0.75 * smoothstep(0.35, 0.75, vn2(p * 0.013 + 5.0)));
+        float joint = (1.0 - smoothstep(0.0, 0.012, min(g.x, g.y))) * jFade;
+        float joint2 = (1.0 - smoothstep(0.0, 0.02 * sub, min(g2.x, g2.y))) * jFade;
+        vec3 stone = mix(vec3(0.5, 0.38, 0.32), vec3(0.62, 0.48, 0.4), mix(hh(sid * 1.7), vn2(p * 0.02), 0.55));
         stone *= 1.0 - joint * 0.45 - joint2 * 0.18;
         float r = length(p - vec2(${track.cx.toFixed(1)}, ${track.cz.toFixed(1)}));
         float city = 1.0 - smoothstep(${(track.r0 + 30).toFixed(1)}, ${(track.r0 + 230).toFixed(1)}, r + (n - 0.5) * 160.0);   // losas solo en el recinto del estadio: fuera, regolito con calles y solares
@@ -125,7 +134,7 @@ function plazaMaterial(track, city) {
         float sdP = (cm.g - 0.5) * 96.0, aaP = clamp(fwidth(sdP), 0.25, 6.0);
         float pad = smoothstep(-aaP, aaP, sdP) * flat_;                                   // solar enlosado alrededor de cada edificio
         float seam = smoothstep(-1.4 - aaP, -1.4 + aaP, sdP) * (1.0 - smoothstep(-0.5 - aaP, -0.5 + aaP, sdP));   // bordillo del solar
-        vec3 slab = mix(vec3(0.34, 0.27, 0.24), vec3(0.43, 0.34, 0.3), vn2(floor(p / 6.0) * 1.7)) * (1.0 - joint2 * 0.3) * (0.85 + 0.3 * n);
+        vec3 slab = mix(vec3(0.34, 0.27, 0.24), vec3(0.43, 0.34, 0.3), mix(hh(sid * 1.7), vn2(p * 0.02), 0.55)) * (1.0 - joint2 * 0.3) * (0.85 + 0.3 * n);
         gcol = mix(gcol, gcol * 0.68, verge);
         gcol = mix(gcol, slab, pad * (1.0 - cityK));
         gcol = mix(gcol, vec3(0.6, 0.5, 0.44), seam * 0.6 * flat_);
@@ -148,7 +157,7 @@ function plazaMaterial(track, city) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += cityGlow;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${REG_BUMP}`);
   };
-  m.customProgramCacheKey = () => 'tharsisGround';
+  m.customProgramCacheKey = () => 'tharsisGround2';
   return m;
 }
 
@@ -421,7 +430,7 @@ export function buildTharsis(def, { world, own, srcMat }) {
   // ── Tribunas cubiertas con público ──
   const uni = { uTime: { value: 0 } };
   const SM = {
-    stand: (() => { const m = windowMaterial(0xb8a48e, { rough: 0.7, metal: 0.05, win: 1.1, lit: 0.24, cell: [3.2, 4.2], dim: 0.3 }); m.side = THREE.DoubleSide; return m; })(),
+    stand: (() => { const m = windowMaterial(0xa8957f, { rough: 0.75, metal: 0.05, win: 1.0, lit: 0.12, cell: [3.2, 4.2], dim: 0.3 }); m.side = THREE.DoubleSide; return m; })(),
     standDark: new THREE.MeshStandardMaterial({ color: 0x2b2624, roughness: 0.6, metalness: 0.3 }),
     roof: roofMaterial(),
     glow: new THREE.MeshStandardMaterial({ color: 0x2a1405, emissive: 0xffa04a, emissiveIntensity: 2.4, side: THREE.DoubleSide }),
