@@ -58,6 +58,7 @@ import { SHADOW_ONLY } from './ship.js';
 import { TrackPreview, rememberShape, shapeFor, sampleShape } from './trackshape.js';
 import { QUALITY, LITE, setQuality } from './quality.js';
 import { L as tr, LANG, setLang, applyDom, ord } from './i18n.js';
+import { openAtlas, atlasEarn, atlasLine, atlasReset } from './atlas.js';
 import { NODES, FAMILIES, LINEAGES, MOTTO } from './lore.js';
 import { SolarMap } from './solarmap.js';
 import { Training } from './training.js';
@@ -974,7 +975,7 @@ function ensureStarted() {
 }
 
 function hideLayers() {
-  for (const id of ['select', 'map', 'pause', 'results', 'settings', 'ctlPanel']) $(id).hidden = true;
+  for (const id of ['select', 'map', 'pause', 'results', 'settings', 'ctlPanel', 'atlas']) $(id).hidden = true;
   $('title').classList.add('gone');
   G.paused = false;
   if (G.map) G.map.controls.enabled = false;
@@ -1000,6 +1001,7 @@ function showMenu() {
   const open = CIRCUITS.filter((x) => G.unlocked.has(x.id)).length;
   $('menuMapSub').textContent = `${open} / ${CIRCUITS.length} ${tr('fases abiertas', 'phases open')}`;
   if (!IS_TOUCH) document.querySelector('.mbtn.primary')?.focus();
+  $('menuAtlasSub').textContent = `${CIRCUITS.filter((x) => G.done.has(x.id)).length} / ${CIRCUITS.length} ${tr('lugares anotados', 'places logged')}`;
 }
 
 function menuAction(k) {
@@ -1014,6 +1016,7 @@ function menuAction(k) {
   else if (k === 'map') goMap();
   else if (k === 'training') startTraining('menu');
   else if (k === 'settings') openSettings();
+  else if (k === 'atlas') openAtlas($('atlas'), { circuits: CIRCUITS, done: G.done, beep: () => audio.beep(false), onClose: () => { if (!IS_TOUCH) document.querySelector('[data-menu="atlas"]')?.focus(); } });
 }
 document.querySelectorAll('[data-menu]').forEach((b) => b.addEventListener('click', () => menuAction(b.dataset.menu)));
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { audio.beep(false); if (b.dataset.go === 'map') goMap(); else showMenu(); }));
@@ -1049,7 +1052,7 @@ document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click
 $('setBack').addEventListener('click', () => { $('settings').hidden = true; audio.beep(false); });
 $('setReset').addEventListener('click', () => {
   if (!confirm(tr('¿Borrar el progreso del campeonato (circuitos abiertos, récords, entrenamiento)?', 'Erase championship progress (open circuits, records, training)?'))) return;
-  for (const k of ['sarus-unlocked', 'sarus-done', 'sarus-best', 'sarus-trained', 'sarus-lineage']) { try { localStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ } }
+  atlasReset(); for (const k of ['sarus-unlocked', 'sarus-done', 'sarus-best', 'sarus-trained', 'sarus-lineage']) { try { localStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ } }
   location.reload();
 });
 
@@ -1620,6 +1623,7 @@ function introCards() {
     [0.9, 4.6, round, c.cards[1]],
     [6.6, 10.4, `${c.sub} · ${G.ships.length} ${tr('naves', 'ships')} · ${CONFIG.laps} ${tr('vueltas', 'laps')}`, `${(G.track.length / 1000).toFixed(2).replace('.', DEC)} KM`],
     [12.6, 16.4, `${tr('Piloto · sale', 'Pilot · starts')} ${ord(CONFIG.playerSlot + 1)}`, G.ship.name],
+    ...(atlasLine(G.circuitId) ? [[17.4, 21.4, atlasLine(G.circuitId)[1], atlasLine(G.circuitId)[0].toUpperCase()]] : []),
   ];
 }
 
@@ -1937,6 +1941,7 @@ function finish() {
   const unlocking = nx && !G.unlocked.has(nx.id) && nx.unlockAfter === G.circuitId;
   if (unlocking) unlock(nx.id);
   if (!G.ship.out) { G.done.add(G.circuitId); store.set('sarus-done', [...G.done]); }
+  const atlasNew = atlasEarn(G.circuitId, r.pos, G.ship.out);
   if (r.best < (G.best[G.circuitId] ?? Infinity)) { G.best[G.circuitId] = r.best; store.set('sarus-best', G.best); }
   const last = G.cup && G.cup.round === CIRCUITS.length - 1;
   const dnf = G.ship.out;
@@ -1961,6 +1966,8 @@ function finish() {
   for (const k of ['KeyR', 'KeyV']) { const b = document.querySelector(`#results [data-key="${k}"]`); if (b) b.hidden = !!meOut; }
   $('resUnlock').hidden = !unlocking;
   if (unlocking) $('resUnlock').textContent = `${tr('Desbloqueado', 'Unlocked')} · ${nx.name}`;
+  $('resAtlas').hidden = !atlasNew.length;
+  if (atlasNew.length) $('resAtlas').textContent = `${tr('Nuevo en tu Atlas', 'New in your Atlas')} · ${atlasLine(G.circuitId)?.[0] || ''} · ${atlasNew.join(' · ')}`;
   r.resultsTimer = 0;
   if (!dnf) G.hud.banner(r.pos === 1 ? tr('Victoria', 'Victory') : `${tr('Meta', 'Finish')} · ${ord(r.pos)}`, fmt(r.finishedAt), false, 3);
   setTimeout(() => { if (G.state === 'finished') { renderStandings(); $('results').hidden = false; } }, dnf ? 500 : 1600);
@@ -2314,8 +2321,9 @@ function tick(dt) {
   input.poll();
   // teclas globales
   if (ctlUI.isOpen()) { if (!ctlUI.isListening() && input.hit('Escape', 'PadB')) ctlUI.close(); }
-  else if (G.state === 'menu' && $('settings').hidden && input.hit('PadA', 'PadStart')) menuAction('race');
+  else if (G.state === 'menu' && $('settings').hidden && $('atlas').hidden && input.hit('PadA', 'PadStart')) menuAction('race');
   else if (G.state === 'menu' && !$('settings').hidden && input.hit('Escape', 'PadB')) $('settings').hidden = true;
+  else if (G.state === 'menu' && !$('atlas').hidden && input.hit('Escape', 'PadB')) $('atlas').querySelector('[data-at="close"]')?.click();
   else if (G.state === 'map' && input.hit('Escape', 'PadB')) showMenu();
   else if (G.state === 'select' && !$('plateBox').hidden) { if (input.hit('Escape', 'Enter', 'Space', 'PadA', 'PadB', 'PadStart')) closePlate(); }
   else if (G.state === 'select') {
