@@ -149,7 +149,8 @@ CIRCUITS.push({
   },
   light: { sun: 0xffc994, sunI: 2.9, hemiSky: 0xd29466, hemiGround: 0x4a2212, hemiI: 0.72, env: 0.7 },
   grade: { tint: [1.06, 0.97, 0.88], vignette: 0.5, grain: 0.05, contrast: 0.36 },
-  skyline: { n: 64, near: 600, far: 6000, sunBias: 0.7, h: [260, 1100], color: 0x1a100a, seed: 11 },
+  skyline: { n: 64, near: 600, far: 6000, sunBias: 0.7, h: [260, 1100], color: 0x1a100a, seed: 11, lamp: 0xff3a1a, blink: true,
+    windows: { color: 0xffb46a, density: 0.5, k: 1.4, cell: [4.5, 4.2], zones: { k: 0.16 } }, streak: [0.7, 0.62, 0.55] },   // torres industriales: zonas habitadas sueltas, de lejos a oscuras (dic. 2026)
   paint: {
     edge: [0.9, 0.88, 0.84], chev: [0.95, 0.38, 0.1], lane: [0.8, 0.78, 0.74],
     kerbA: [0.86, 0.84, 0.8], kerbB: [0.9, 0.32, 0.08], edgeGlow: 0.3, chevGlow: 0.2, kerbGlow: 0.12,

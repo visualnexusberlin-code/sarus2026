@@ -278,6 +278,8 @@ export function buildMars(def, { world, own, srcMat }) {
   };
   const geoNear = grid(near.x0, near.x1, near.z0, near.z1, 18, ground, portalSkip, (x, z) => relief(x, z, 'near'));
   // fachada de roca con el arco abierto en cada boca
+  const portalM = marsPortalMaterial(), frameM = new THREE.MeshStandardMaterial({ color: 0x4a3f38, roughness: 0.78, metalness: 0.35 });
+  own.push(portalM, frameM);
   if (tunnel) {
     const outer = [[-23, -1.5], [-23, 10], [-18, 16], [-7, 18.5], [7, 18.5], [18, 16], [23, 10], [23, -1.5]];
     for (const [s, sgn] of [[tunnel.s - 3, -1], [tunnel.s + tunnel.len + 3, 1]]) {
@@ -289,7 +291,21 @@ export function buildMars(def, { world, own, srcMat }) {
       g.applyMatrix4(new THREE.Matrix4().makeBasis(F.right.clone().negate(), F.up, F.tan));
       g.translate(F.pos.x, F.pos.y, F.pos.z);
       g.computeVertexNormals();
-      const fm = new THREE.Mesh(g, tmat); fm.receiveShadow = true; world.add(fm);
+      const fm = new THREE.Mesh(g, portalM); fm.receiveShadow = true; world.add(fm);
+      // marco de ingeniería en la boca (dic. 2026): anillo de hormigón gastado con una junta de luz ámbar
+      const ring = new THREE.Shape(outer.map(([x, h]) => new THREE.Vector2(x * 1.16, h * 1.12 - 0.4)));
+      ring.holes.push(new THREE.Path(outer.map(([x, h]) => new THREE.Vector2(x * 0.97, h * 0.97)).reverse()));
+      const rg = new THREE.ExtrudeGeometry(ring, { depth: 3.2, bevelEnabled: true, bevelSize: 0.5, bevelThickness: 0.5, bevelSegments: 1, curveSegments: 4 });
+      rg.translate(0, 0, sgn > 0 ? -1.6 : -1.6);
+      rg.applyMatrix4(new THREE.Matrix4().makeBasis(F.right.clone().negate(), F.up, F.tan));
+      rg.translate(F.pos.x + F.tan.x * sgn * -0.2, F.pos.y, F.pos.z + F.tan.z * sgn * -0.2); rg.computeVertexNormals();
+      own.push(rg); const rm = new THREE.Mesh(rg, frameM); rm.castShadow = rm.receiveShadow = true; world.add(rm);
+      const strip = new THREE.Shape(outer.map(([x, h]) => new THREE.Vector2(x * 1.07, h * 1.05 - 0.2)));
+      strip.holes.push(new THREE.Path(outer.map(([x, h]) => new THREE.Vector2(x * 1.05, h * 1.035 - 0.2)).reverse()));
+      const sg = new THREE.ExtrudeGeometry(strip, { depth: 0.4, bevelEnabled: false, curveSegments: 4 });
+      sg.translate(0, 0, sgn > 0 ? -2.3 : 1.9);
+      sg.applyMatrix4(new THREE.Matrix4().makeBasis(F.right.clone().negate(), F.up, F.tan)); sg.translate(F.pos.x, F.pos.y, F.pos.z);
+      own.push(sg); world.add(new THREE.Mesh(sg, M.lit));
     }
   }
   const MID = 22000;
@@ -401,6 +417,37 @@ export function buildMars(def, { world, own, srcMat }) {
 }
 
 // ── Regolito marciano: polvo óxido, basalto oscuro en coladas, estratos en paredes, vetas de viento ──
+// Fachada de las bocas del túnel (dic. 2026): antes el mismo suelo que el terreno, plano, sobre una pared vertical de
+// 140 m (se leía como cartón). Roca en estratos horizontales con repisas, fracturas y relieve por derivadas.
+function marsPortalMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0.0 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vPW; float ph(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float pn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(ph(i), ph(i+vec2(1,0)), f.x), mix(ph(i+vec2(0,1)), ph(i+vec2(1,1)), f.x), f.y); }
+      float pf(vec2 p){ float a = 0.0, w = 0.5; for (int i = 0; i < 5; i++) { a += pn(p) * w; p = p * 2.07 + vec2(3.1, 1.7); w *= 0.5; } return a; }
+      float portH(vec3 P) { vec2 q = vec2(P.x + P.z, P.y);
+        float ledge = smoothstep(0.0, 0.3, fract(P.y / (5.5 + 3.0 * pn(vec2(q.x * 0.01, 1.0))) + pf(q * 0.03) * 0.5));
+        float crack = 1.0 - smoothstep(0.0, 0.05, abs(pf(q * vec2(0.05, 0.02)) - 0.5));
+        return ledge * 0.7 + pf(q * 0.12) * 0.4 - crack * 0.3; }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec2 q = vec2(vPW.x + vPW.z, vPW.y); float st = pf(vec2(vPW.y * 0.12, q.x * 0.004)), n = pf(q * 0.05);
+          vec3 c = mix(vec3(0.3, 0.13, 0.07), vec3(0.62, 0.32, 0.16), smoothstep(0.3, 0.75, st));
+          c = mix(c, vec3(0.2, 0.12, 0.09), smoothstep(0.62, 0.8, pn(vec2(vPW.y * 0.4, q.x * 0.02))) * 0.6);   // vetas de basalto
+          float crack = 1.0 - smoothstep(0.0, 0.1, abs(pf(q * vec2(0.025, 0.012)) - 0.5));
+          c *= (0.78 + 0.4 * n) * (1.0 - 0.22 * crack);
+          diffuseColor.rgb = c; }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { float hR = portH(vPW); vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float dhx = dFdx(hR), dhy = dFdy(hR);
+          vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
+          float k = 1.0 - smoothstep(300.0, 1500.0, length(vPW - cameraPosition));
+          normal = normalize(abs(det) * normal - sign(det) * (dhx * r1 + dhy * r2) * k * 1.6); }`);
+  };
+  m.customProgramCacheKey = () => 'marsPortal2';
+  return m;
+}
+
 function marsTerrainMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0.0 });
   m.onBeforeCompile = (sh) => {
