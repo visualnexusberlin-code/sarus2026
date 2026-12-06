@@ -283,7 +283,15 @@ export function buildMars(def, { world, own, srcMat }) {
   if (tunnel) {
     const outer = [[-23, -1.5], [-23, 10], [-18, 16], [-7, 18.5], [7, 18.5], [18, 16], [23, 10], [23, -1.5]];
     for (const [s, sgn] of [[tunnel.s - 3, -1], [tunnel.s + tunnel.len + 3, 1]]) {
-      const sh = new THREE.Shape([new THREE.Vector2(-70, -30), new THREE.Vector2(70, -30), new THREE.Vector2(70, 52), new THREE.Vector2(-70, 52)]);
+      // silueta de roca redondeada: cúpula achatada con relieve suave, sin esquinas que asomen de la ladera
+      const rim = [], ph = sgn * 1.7;
+      for (let i = 0; i <= 36; i++) {
+        const a = Math.PI * i / 36, c = Math.cos(a), sn = Math.sin(a);
+        const r = 0.92 + 0.05 * Math.sin(a * 3 + ph) + 0.03 * Math.sin(a * 7 + ph * 2.3);
+        const sx = Math.sign(c) * Math.pow(Math.abs(c), 0.8), sy = Math.pow(sn, 0.7);
+        rim.push(new THREE.Vector2(sx * 70 * r, -30 + sy * 74 * r));
+      }
+      const sh = new THREE.Shape(rim);
       sh.holes.push(new THREE.Path(outer.map(([x, h]) => new THREE.Vector2(x * 0.97, h * 0.97)).reverse()));
       const g = new THREE.ExtrudeGeometry(sh, { depth: 22, bevelEnabled: false, curveSegments: 4 });
       g.translate(0, 0, sgn > 0 ? 0 : -22);
