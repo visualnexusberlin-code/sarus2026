@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { reshapeLoop, mx } from './reshape.js';
 const MX = mx('miranda');                      // trazado en espejo (reshape.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { contactShadows } from './contact.js';
+import { tagParts, AO_ATTRS, archAO, contactFeet } from './archao.js';
 import { Track } from './track.js';
 import { buildRaceRings } from './rings.js';
 
@@ -606,6 +608,7 @@ export function buildMiranda(def, { world, own, renderer }) {
   }
   const metal = new THREE.MeshStandardMaterial({ color: 0x2c2f33, roughness: 0.5, metalness: 0.7 }); own.push(metal);
   const pale = new THREE.MeshStandardMaterial({ color: 0xc8ccd0, roughness: 0.6, metalness: 0.2 }); own.push(pale);
+  archAO(metal, 'mirMetal', { grime: 0.5, tint: [0.85, 0.88, 0.92] }); archAO(pale, 'mirPale', { grime: 0.6, tint: [0.82, 0.84, 0.86] });   // oclusión y desgaste (archao.js)
   const lampM = new THREE.MeshStandardMaterial({ color: 0x303438, emissive: 0xfff2dc, emissiveIntensity: 4 }); own.push(lampM);
   const cyanM = new THREE.MeshStandardMaterial({ color: 0x0a2030, emissive: 0x5fe0ff, emissiveIntensity: 3 }); own.push(cyanM);
   const parts = { metal: [], pale: [], lamp: [], cyan: [] };
@@ -706,12 +709,16 @@ export function buildMiranda(def, { world, own, renderer }) {
       const pg = new THREE.CylinderGeometry(2.2, 3.2, h, 10); pg.translate(F.pos.x, gy + h / 2, F.pos.z); parts.pale.push(pg);
     }
   }
+  const aoFeet = [];
   for (const [k, list] of Object.entries(parts)) {
     if (!list.length) continue;
-    const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!['position', 'normal'].includes(a)) q.deleteAttribute(a); if (!q.index) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
+    tagParts(list); contactFeet(list, (x, z) => heightAt(x, z, 1)[1], aoFeet);     // pie y altura de cada pieza para la oclusión; sombras de contacto (archao.js)
+    const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!AO_ATTRS.includes(a)) q.deleteAttribute(a); if (!q.index) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
     list.forEach((q) => q.dispose());
     const mesh = new THREE.Mesh(gg, { metal, pale, lamp: lampM, cyan: cyanM }[k]); mesh.castShadow = k !== 'lamp' && k !== 'cyan'; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
   }
+  contactShadows(world, aoFeet, own, { strength: 0.5, name: 'ESTRUCTURAS | sombras de contacto' });
+
   // destellos de las balizas
   {
     const c = document.createElement('canvas'); c.width = c.height = 64; const gx = c.getContext('2d');

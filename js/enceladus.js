@@ -11,6 +11,8 @@
 import { DECK_SOLID } from './deckprofile.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { contactShadows } from './contact.js';
+import { tagParts, AO_ATTRS, archAO, contactFeet } from './archao.js';
 import { Track } from './track.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { buildRaceRings } from './rings.js';
@@ -696,13 +698,14 @@ export function buildEnceladus(def, { world, own, srcMat, renderer }) {
   const SM = {
     white: new THREE.MeshStandardMaterial({ color: 0xd9dcdc, roughness: 0.4, metalness: 0.1 }),
     grey: new THREE.MeshStandardMaterial({ color: 0x9aa1a6, roughness: 0.7, metalness: 0.2, emissive: 0x141a1e }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x15191c, roughness: 0.6, metalness: 0.6 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x252a2e, roughness: 0.6, metalness: 0.6 }),
     hazard: new THREE.MeshStandardMaterial({ color: 0xe8a316, roughness: 0.5, metalness: 0.1, emissive: 0x2a1a02 }),
     cold: new THREE.MeshStandardMaterial({ color: 0x0a2030, emissive: 0xbfeaff, emissiveIntensity: 3.0 }),
     warm: new THREE.MeshStandardMaterial({ color: 0x2a1405, emissive: 0xffa050, emissiveIntensity: 3.0 }),
     red: new THREE.MeshStandardMaterial({ color: 0x2a0505, emissive: 0xff3a20, emissiveIntensity: 3.2 }),
   };
   Object.values(SM).forEach((m) => own.push(m));
+  for (const [k, m] of Object.entries(SM)) if (m.emissiveIntensity <= 1 && k !== 'glass') archAO(m, 'enc' + k, { k: 1, grime: 0.45, tint: [0.86, 0.9, 0.95] });   // oclusión y desgaste (archao.js)
   const arch = { white: [], grey: [], dark: [], hazard: [], cold: [], warm: [], red: [] };
   const cyl = (a, b, r, list, seg = 10, r2 = r) => {
     const d = b.clone().sub(a), len = d.length(); if (len < 0.1) return;
@@ -988,12 +991,16 @@ export function buildEnceladus(def, { world, own, srcMat, renderer }) {
   }
 
   // fusiona estructuras
+  const aoFeet = [];
   for (const [k, list] of Object.entries(arch)) {
     if (!list.length) continue;
-    const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!['position', 'normal'].includes(a)) q.deleteAttribute(a); if (!q.index) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
+    tagParts(list); contactFeet(list, (x, z) => terrain(x, z), aoFeet);     // pie y altura de cada pieza para la oclusión; sombras de contacto (archao.js)
+    const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!AO_ATTRS.includes(a)) q.deleteAttribute(a); if (!q.index) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
     list.forEach((q) => q.dispose()); gg.computeVertexNormals();
     const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = (k === 'white' || k === 'grey' || k === 'dark') && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
   }
+  contactShadows(world, aoFeet, own, { strength: 0.5, name: 'ESTRUCTURAS | sombras de contacto' });
+
 
   // ── Anillos de cohetes en las galerías ──
   const rr = buildRaceRings(world, track, ENC.rings.map(sOf), own, { kind: 'rockets', R: 17, lift: TC, color: [0.45, 0.85, 1.0] });

@@ -10,6 +10,8 @@
 import { DECK_SOLID } from './deckprofile.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { contactShadows } from './contact.js';
+import { tagParts, AO_ATTRS, archAO, contactFeet } from './archao.js';
 import { Track } from './track.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { buildRaceRings } from './rings.js';
@@ -631,9 +633,9 @@ export function buildTriton(def, { world, own, srcMat }) {
 
   // ── Materiales de estructura ──
   const SM = {
-    steel: new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 0.55, metalness: 0.75 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x252a30, roughness: 0.55, metalness: 0.75 }),
     grey: new THREE.MeshStandardMaterial({ color: 0x4c535a, roughness: 0.7, metalness: 0.35, emissive: 0x06080a }),
-    slab: new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.9, metalness: 0.05, emissive: 0x05070a }),
+    slab: new THREE.MeshStandardMaterial({ color: 0x3c4249, roughness: 0.9, metalness: 0.05, emissive: 0x05070a }),
     pale: new THREE.MeshStandardMaterial({ color: 0x9aa4ad, roughness: 0.82, metalness: 0.05, emissive: 0x161c22 }),
     hazard: new THREE.MeshStandardMaterial({ color: 0xc98a12, roughness: 0.55, metalness: 0.1, emissive: 0x2a1802 }),
     cold: new THREE.MeshStandardMaterial({ color: 0x0a1626, emissive: 0x7fc4ff, emissiveIntensity: 3.2 }),
@@ -652,6 +654,7 @@ export function buildTriton(def, { world, own, srcMat }) {
     warm: [0.7, 0.85, 1.0], cool: [1.0, 0.82, 0.6], coolK: 0.12, floor: 3.0, attr: false, key: 'tritonGlass' });   // sala de control: vidrio oscuro con puestos encendidos
   blinkByPos(SM.blink, uni.uT, 'triBlink');
   own.push(...Object.values(SM));
+  for (const [k, m] of Object.entries(SM)) if (m.emissiveIntensity <= 1 && k !== 'glass') archAO(m, 'tri' + k, { k: 1, grime: 0.5, tint: [0.86, 0.9, 0.96] });   // oclusión y desgaste (archao.js)
   const arch = Object.fromEntries(Object.keys(SM).map((k) => [k, []]));
   const cyl = (a, b, r, list, seg = 10, r2 = r) => {
     const d = b.clone().sub(a), len = d.length(); if (len < 0.1) return;
@@ -910,12 +913,16 @@ export function buildTriton(def, { world, own, srcMat }) {
   }
 
   // fusiona estructuras
+  const aoFeet = [];
   for (const [k, list] of Object.entries(arch)) {
     if (!list.length) continue;
-    const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!['position', 'normal'].includes(a)) q.deleteAttribute(a); if (q.index === null) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
+    tagParts(list); contactFeet(list, (x, z) => terrain(x, z), aoFeet);     // pie y altura de cada pieza para la oclusión; sombras de contacto (archao.js)
+    const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!AO_ATTRS.includes(a)) q.deleteAttribute(a); if (q.index === null) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
     list.forEach((q) => q.dispose()); gg.computeVertexNormals();
     const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = ['steel', 'slab', 'grey', 'pale', 'hab'].includes(k) && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
   }
+  contactShadows(world, aoFeet, own, { strength: 0.5, name: 'ESTRUCTURAS | sombras de contacto' });
+
 
   // ── Anillo de cohetes en el fondo de la sima ──
   const rr = buildRaceRings(world, track, [sM.deep + 60], own, { kind: 'rockets', R: 17, lift: 8, color: [0.45, 0.75, 1.0] });

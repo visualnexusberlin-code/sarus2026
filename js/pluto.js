@@ -10,6 +10,8 @@
 import { DECK_SOLID } from './deckprofile.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { contactShadows } from './contact.js';
+import { tagParts, AO_ATTRS, archAO, contactFeet } from './archao.js';
 import { Track } from './track.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { buildRaceRings } from './rings.js';
@@ -613,9 +615,9 @@ export function buildPluto(def, { world, own, srcMat }) {
 
   // ── Materiales de estructura: acero oscuro, hormigón, óxido, luces ámbar escasas ──
   const SM = {
-    steel: new THREE.MeshStandardMaterial({ color: 0x141213, roughness: 0.55, metalness: 0.75 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x272223, roughness: 0.55, metalness: 0.75 }),
     grey: new THREE.MeshStandardMaterial({ color: 0x3e3836, roughness: 0.7, metalness: 0.35, emissive: 0x050404 }),
-    slab: new THREE.MeshStandardMaterial({ color: 0x2a2523, roughness: 0.9, metalness: 0.05, emissive: 0x050303 }),
+    slab: new THREE.MeshStandardMaterial({ color: 0x3b3430, roughness: 0.9, metalness: 0.05, emissive: 0x050303 }),
     rust: new THREE.MeshStandardMaterial({ color: 0x4a2414, roughness: 0.8, metalness: 0.4, emissive: 0x080302 }),
     hazard: new THREE.MeshStandardMaterial({ color: 0xc98a12, roughness: 0.55, metalness: 0.1, emissive: 0x2a1802 }),
     warm: new THREE.MeshStandardMaterial({ color: 0x2a1405, emissive: 0xffa04a, emissiveIntensity: 3.2 }),
@@ -635,6 +637,7 @@ export function buildPluto(def, { world, own, srcMat }) {
     warm: [1.0, 0.72, 0.42], cool: [0.75, 0.88, 1.0], coolK: 0.1, floor: 3.0, attr: false, key: 'plutoGlass' });   // sala de control: vidrio oscuro con puestos encendidos
   blinkByPos(SM.blink, uni.uT, 'pluBlink');
   own.push(...Object.values(SM));
+  for (const [k, m] of Object.entries(SM)) if (m.emissiveIntensity <= 1 && k !== 'glass') archAO(m, 'plu' + k, { k: 1, grime: 0.7, tint: [0.82, 0.7, 0.6] });   // oclusión y desgaste (archao.js)
   const arch = Object.fromEntries(Object.keys(SM).map((k) => [k, []]));
   const cyl = (a, b, r, list, seg = 10, r2 = r) => {
     const d = b.clone().sub(a), len = d.length(); if (len < 0.1) return;
@@ -891,12 +894,16 @@ export function buildPluto(def, { world, own, srcMat }) {
     if (tubes.length) { const gg = mergeGeometries(tubes, false); tubes.forEach((t) => t.dispose()); const m = new THREE.Mesh(gg, pm); m.renderOrder = 6; m.frustumCulled = false; world.add(m); own.push(gg); }
   }
 
+  const aoFeet = [];
   for (const [k, list] of Object.entries(arch)) {
     if (!list.length) continue;
-    const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!['position', 'normal'].includes(a)) q.deleteAttribute(a); if (q.index === null) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
+    tagParts(list); contactFeet(list, (x, z) => terrain(x, z), aoFeet);     // pie y altura de cada pieza para la oclusión; sombras de contacto (archao.js)
+    const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!AO_ATTRS.includes(a)) q.deleteAttribute(a); if (q.index === null) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
     list.forEach((q) => q.dispose()); gg.computeVertexNormals();
     const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = ['steel', 'slab', 'grey', 'rust', 'hab'].includes(k) && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
   }
+  contactShadows(world, aoFeet, own, { strength: 0.5, name: 'ESTRUCTURAS | sombras de contacto' });
+
 
   // ── Anillo de cohetes en lo más hondo de las minas ──
   const rr = buildRaceRings(world, track, [sM.mine + 360], own, { kind: 'rockets', ammo: 3, R: 17, lift: 8, color: [1.0, 0.6, 0.3] });
