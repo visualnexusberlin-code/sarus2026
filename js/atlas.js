@@ -6,6 +6,7 @@
 // Progreso solo en este navegador (localStorage 'sarus-atlas'), sin cuentas ni datos personales.
 import { L as tr, EN } from './i18n.js';
 import { mountHolo } from './holo.js';
+import { mountEmblem, EMB } from './emblems.js';
 
 const C_KMS = 299792.458;
 // d: distancia media al Sol (millones de km) · D: diámetro (km) · g: gravedad (m/s²) · day: día solar (h) · T: temperatura media (°C)
@@ -202,6 +203,8 @@ export function openAtlas(root, { circuits, done, onClose, beep }) {
     const c = circuits.find((x) => x.id === sel), a = ATLAS[sel], b = B[a.b], t = tiers[sel];
     const lock = (n, what) => `<div class="at-lock"><span class="label">${what}</span><p>${n === 2 ? tr('Sube al podio en esta fase para abrirla.', 'Finish on the podium here to unlock it.') : tr('Gana esta fase para abrirla.', 'Win this phase to unlock it.')}</p></div>`;
     return `<div class="at-head"><span class="label">${esc(c.num || '')} · ${esc(c.name)}</span><h2>${esc(nm(b))}</h2><span class="at-kind">${esc(EN ? b.kind[1] : b.kind[0])}</span></div>
+      ${EMB[sel] ? `<figure class="at-emb"><canvas data-emb="${sel}" role="img" aria-label="${tr('Holograma animado', 'Animated hologram')}: ${esc(EN ? EMB[sel][0][1] : EMB[sel][0][0])}"></canvas>
+        <figcaption><span class="label">${tr('Holograma', 'Hologram')} · ${esc(EN ? EMB[sel][0][1] : EMB[sel][0][0])}</span><p>${esc(EN ? EMB[sel][1][1] : EMB[sel][1][0])}</p></figcaption></figure>` : ''}
       ${facts(b).length ? `<dl class="at-facts">${facts(b).map(([k, v, cmp]) => `<dt>${esc(k)}</dt><dd><b class="num">${esc(v)}</b><small>${esc(cmp)}</small></dd>`).join('')}</dl>` : ''}
       <div class="at-star"><span class="label">${tr('Dato estrella', 'Key fact')}</span><p>${esc(EN ? a.star[1] : a.star[0])}</p></div>
       ${t >= 2 ? `<div class="at-probe"><span class="label">${tr('Sonda', 'Probe')}</span><p>${esc(EN ? a.probe[1] : a.probe[0])}</p></div>` : lock(2, tr('Sonda', 'Probe'))}
@@ -225,6 +228,7 @@ export function openAtlas(root, { circuits, done, onClose, beep }) {
         </div>
         <section class="at-detail">${view === 'chart' ? chart() : detail()}</section>
       </div></div>`;
+    root.querySelectorAll('canvas[data-emb]').forEach((c) => unholo.push(mountEmblem(c, c.dataset.emb)));
     root.querySelectorAll('canvas[data-holo]').forEach((c) => unholo.push(mountHolo(c, c.dataset.holo)));
   };
   root.onclick = (e) => {
