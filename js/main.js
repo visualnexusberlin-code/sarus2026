@@ -58,7 +58,7 @@ import { SHADOW_ONLY } from './ship.js';
 import { TrackPreview, rememberShape, shapeFor, sampleShape } from './trackshape.js';
 import { QUALITY, LITE, setQuality } from './quality.js';
 import { L as tr, LANG, setLang, applyDom, ord } from './i18n.js';
-import { openAtlas, atlasEarn, atlasLine, atlasReset } from './atlas.js';
+import { openAtlas, atlasEarn, atlasLine, atlasReset, jaqueSave } from './atlas.js';
 import { NODES, FAMILIES, LINEAGES, MOTTO } from './lore.js';
 import { SolarMap } from './solarmap.js';
 import { Training } from './training.js';
@@ -1052,7 +1052,7 @@ document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click
 $('setBack').addEventListener('click', () => { $('settings').hidden = true; audio.beep(false); });
 $('setReset').addEventListener('click', () => {
   if (!confirm(tr('¿Borrar el progreso del campeonato (circuitos abiertos, récords, entrenamiento)?', 'Erase championship progress (open circuits, records, training)?'))) return;
-  atlasReset(); for (const k of ['sarus-unlocked', 'sarus-done', 'sarus-best', 'sarus-trained', 'sarus-lineage']) { try { localStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ } }
+  atlasReset(); for (const k of ['sarus-jaque', 'sarus-unlocked', 'sarus-done', 'sarus-best', 'sarus-trained', 'sarus-lineage']) { try { localStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ } }
   location.reload();
 });
 
@@ -1944,6 +1944,7 @@ function finish() {
   const atlasNew = atlasEarn(G.circuitId, r.pos, G.ship.out);
   if (r.best < (G.best[G.circuitId] ?? Infinity)) { G.best[G.circuitId] = r.best; store.set('sarus-best', G.best); }
   const last = G.cup && G.cup.round === CIRCUITS.length - 1;
+  if (last && !G.ship.out) jaqueSave({ house: G.ship.name, circuit: G.circuit.name, pos: ord(r.pos), time: fmt(r.finishedAt) });
   const dnf = G.ship.out;
   $('resLabel').textContent = last ? tr('Campeonato · clasificación final', 'Championship · final standings') : `${G.circuit.name} · ${dnf ? tr('Eliminado', 'Eliminated') : tr('Carrera terminada', 'Race finished')}`;
   $('resPos').textContent = dnf ? 'DNF' : ord(r.pos);

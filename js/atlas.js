@@ -5,6 +5,7 @@
 // Cifras de planetas: NASA Planetary Fact Sheet (nssdc.gsfc.nasa.gov). Lunas: páginas de NASA Science.
 // Progreso solo en este navegador (localStorage 'sarus-atlas'), sin cuentas ni datos personales.
 import { L as tr, EN } from './i18n.js';
+import { mountHolo } from './holo.js';
 
 const C_KMS = 299792.458;
 // d: distancia media al Sol (millones de km) · D: diámetro (km) · g: gravedad (m/s²) · day: día solar (h) · T: temperatura media (°C)
@@ -67,7 +68,7 @@ export const ATLAS = {
   tiphares: { b: 'venus',
     star: ['Venus gira tan despacio que su rotación sideral (243 días) dura más que su año (225). Entre dos mediodías pasan unos 117 días: su día solar.', 'Venus spins so slowly that its sidereal rotation (243 days) outlasts its year (225). Noon to noon takes about 117 days: its solar day.'],
     probe: ['Magellan (1990–1994) cartografió casi toda la superficie con radar, a través de las nubes.', 'Magellan (1990–1994) mapped almost the whole surface with radar, straight through the clouds.'],
-    log: ['Más caliente que Mercurio aunque está el doble de lejos del Sol: sus nubes atrapan el calor. La ciudadela flota por encima, donde se puede vivir.', 'Hotter than Mercury despite being twice as far from the Sun: its clouds trap the heat. The citadel floats above, where life is possible.'] },
+    log: ['Más caliente que Mercurio aunque está el doble de lejos del Sol: sus nubes atrapan el calor. Arriba, donde se puede vivir, de momento solo están la plataforma y nuestra pista; la ciudad llegará después.', 'Hotter than Mercury despite being twice as far from the Sun: its clouds trap the heat. Up where life is possible there is only the platform and our track for now; the city comes later.'] },
   europa: { b: 'europa',
     star: ['Bajo el hielo de Europa hay un océano. Las estimaciones científicas le atribuyen unas dos veces el agua de todos los océanos de la Tierra.', 'Beneath Europa’s ice lies an ocean. Scientific estimates put it at about twice the water of all Earth’s oceans.'],
     probe: ['Galileo (1995–2003) encontró los indicios del océano; Europa Clipper llegará en 2030 para estudiarlo.', 'Galileo (1995–2003) found the first signs of the ocean; Europa Clipper arrives in 2030 to study it.'],
@@ -146,10 +147,23 @@ const METRICS = [
   ['T', tr('Temperatura', 'Temperature'), (b) => b.T, false, (v) => `${num(v)} °C`],
 ];
 
+function archHtml(a) {
+  const L2 = (v) => (EN ? v[1] : v[0]), e = (x) => String(x).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  return `<div class="at-arch"><span class="label">${tr('Archivo 2266', '2266 archive')} · ${e(L2(a.t))}</span>
+    ${a.holo ? `<canvas class="at-holo" data-holo="${a.holo}" aria-label="${tr('Holograma', 'Hologram')}"></canvas>` : ''}
+    <p class="at-find">${e(L2(a.f))}</p><p>${e(L2(a.x))}</p></div>`;
+}
+
+// epílogo: la última carrera del campeonato, vista en Jaque (Belial, 2356)
+const JKEY = 'sarus-jaque';
+export function jaqueSave(o) { try { localStorage.setItem(JKEY, JSON.stringify(o)); } catch (e) { /* */ } }
+function jaqueLoad() { try { return JSON.parse(localStorage.getItem(JKEY) || 'null'); } catch (e) { return null; } }
+
 export function openAtlas(root, { circuits, done, onClose, beep }) {
   const tiers = Object.fromEntries(circuits.map((c) => [c.id, atlasTier(c.id, done)]));
   const open = circuits.filter((c) => tiers[c.id] > 0 && ATLAS[c.id]);
-  let sel = open[0]?.id || null, metric = 'd', view = 'cards';
+  let sel = open[0]?.id || null, metric = 'd', view = 'cards', unholo = [];
+  const jq = jaqueLoad();
   const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
   const chart = () => {
@@ -176,7 +190,14 @@ export function openAtlas(root, { circuits, done, onClose, beep }) {
       <p class="at-note">${M[3] ? tr('Escala logarítmica: cada marca es diez veces la anterior.', 'Log scale: each step is ten times the last.') : ''} ${tr('La Tierra siempre está, como referencia; cada fase terminada añade su astro.', 'Earth is always there as a reference; every finished phase adds its body.')}</p>`;
   };
 
+  const jaque = () => `<div class="at-head"><span class="label">${tr('Epílogo · Orbital Belial, 2356', 'Epilogue · Belial Orbital, 2356')}</span><h2>Jaque</h2><span class="at-kind">${tr('Simulador holográfico de carreras históricas', 'Holographic simulator of historic races')}</span></div>
+      <div class="at-jaque"><span class="label">${tr('Temporada 2266 · última carrera', '2266 season · final race')}</span>
+        <p class="num"><b>${esc(jq.house || '')}</b> · ${esc(jq.circuit || '')} · ${esc(jq.pos || '')} · ${esc(jq.time || '')}</p></div>
+      <div class="at-star"><p>${tr('Noventa años después, en un orbital escondido entre los anillos de Saturno, alguien pide volver a ver la llegada. En Jaque, los habitantes de Belial reviven y apuestan sobre episodios de la historia; esta vez, la tuya.', 'Ninety years later, in an orbital hidden among Saturn’s rings, someone asks to see the finish again. In Jaque, the people of Belial relive and bet on moments of history; this time, yours.')}</p></div>
+      <div class="at-log"><p>${tr('«¿Me pones otra vez la última curva? Mi abuelo decía que ahí se ganó la carrera. Esta vez déjame ver la nave que iba segunda.»', '“Can you play the last corner again? Grandad said that was where the race was won. This time I want to watch the ship in second.”')}</p></div>`;
+
   const detail = () => {
+    if (sel === 'jaque' && jq) return jaque();
     if (!sel) return `<p class="at-empty">${tr('Termina tu primera fase para abrir el atlas.', 'Finish your first phase to open the atlas.')}</p>`;
     const c = circuits.find((x) => x.id === sel), a = ATLAS[sel], b = B[a.b], t = tiers[sel];
     const lock = (n, what) => `<div class="at-lock"><span class="label">${what}</span><p>${n === 2 ? tr('Sube al podio en esta fase para abrirla.', 'Finish on the podium here to unlock it.') : tr('Gana esta fase para abrirla.', 'Win this phase to unlock it.')}</p></div>`;
@@ -184,27 +205,32 @@ export function openAtlas(root, { circuits, done, onClose, beep }) {
       ${facts(b).length ? `<dl class="at-facts">${facts(b).map(([k, v, cmp]) => `<dt>${esc(k)}</dt><dd><b class="num">${esc(v)}</b><small>${esc(cmp)}</small></dd>`).join('')}</dl>` : ''}
       <div class="at-star"><span class="label">${tr('Dato estrella', 'Key fact')}</span><p>${esc(EN ? a.star[1] : a.star[0])}</p></div>
       ${t >= 2 ? `<div class="at-probe"><span class="label">${tr('Sonda', 'Probe')}</span><p>${esc(EN ? a.probe[1] : a.probe[0])}</p></div>` : lock(2, tr('Sonda', 'Probe'))}
+      ${t >= 2 && ARCH[sel] ? archHtml(ARCH[sel]) : ARCH[sel] ? lock(2, tr('Archivo 2266', '2266 archive')) : ''}
       ${t >= 3 ? `<div class="at-log"><span class="label">${tr('Bitácora de la piloto', "Pilot's logbook")}</span><p>${esc(EN ? a.log[1] : a.log[0])}</p></div>` : lock(3, tr('Bitácora de la piloto', "Pilot's logbook"))}`;
   };
 
   const render = () => {
+    unholo.forEach((f) => f()); unholo = [];
     const nOpen = open.length, nAll = circuits.filter((c) => ATLAS[c.id]).length;
     root.innerHTML = `<div class="at-wrap">
       <div class="at-top"><button class="btn" type="button" data-at="close">${tr('Menú', 'Menu')}</button>
         <div><span class="label">${tr('SARUS · Atlas del piloto', "SARUS · Pilot's atlas")}</span><p class="map-sub">${nOpen} / ${nAll} ${tr('lugares anotados', 'places logged')}</p></div>
         <div class="diff"><button class="chip" type="button" data-view="cards" aria-pressed="${view === 'cards'}">${tr('Fichas', 'Cards')}</button><button class="chip" type="button" data-view="chart" aria-pressed="${view === 'chart'}">${tr('Comparar', 'Compare')}</button></div></div>
       <div class="at-body">
-        <ol class="at-grid">${circuits.filter((c) => ATLAS[c.id]).map((c) => { const t = tiers[c.id], b = B[ATLAS[c.id].b];
+        <div class="at-left"><ol class="at-grid">${circuits.filter((c) => ATLAS[c.id]).map((c) => { const t = tiers[c.id], b = B[ATLAS[c.id].b];
           return `<li><button type="button" class="at-tile${t ? '' : ' locked'}${c.id === sel ? ' on' : ''}" data-id="${c.id}" ${t ? '' : 'disabled'}>
             <span class="at-n num">${esc(c.num || '')}</span><b>${t ? esc(nm(b)) : '· · ·'}</b><small>${t ? esc(c.name) : tr('Por descubrir', 'Undiscovered')}</small>
             <i class="at-pips">${[1, 2, 3].map((k) => `<em class="${t >= k ? 'on' : ''}"></em>`).join('')}</i></button></li>`; }).join('')}</ol>
+        ${jq ? `<button type="button" class="at-tile at-epi${sel === 'jaque' ? ' on' : ''}" data-id="jaque"><span class="at-n num">2356</span><b>Jaque</b><small>${tr('Epílogo · Belial', 'Epilogue · Belial')}</small></button>` : ''}
+        </div>
         <section class="at-detail">${view === 'chart' ? chart() : detail()}</section>
       </div></div>`;
+    root.querySelectorAll('canvas[data-holo]').forEach((c) => unholo.push(mountHolo(c, c.dataset.holo)));
   };
   root.onclick = (e) => {
     const q = e.target.closest('[data-at],[data-id],[data-view],[data-metric]'); if (!q) return;
     beep?.();
-    if (q.dataset.at === 'close') { root.hidden = true; root.innerHTML = ''; onClose?.(); return; }
+    if (q.dataset.at === 'close') { unholo.forEach((f) => f()); unholo = []; root.hidden = true; root.innerHTML = ''; onClose?.(); return; }
     if (q.dataset.id) { sel = q.dataset.id; view = 'cards'; }
     if (q.dataset.view) view = q.dataset.view;
     if (q.dataset.metric) metric = q.dataset.metric;
@@ -212,3 +238,56 @@ export function openAtlas(root, { circuits, done, onClose, beep }) {
   };
   render(); root.hidden = false;
 }
+
+// ── Archivo 2266 (propuesta de Dear, 7 dic 2026): un hallazgo real y una pieza de la temporada por fase.
+// Coherencia con *Crónicas de las Guerras de Marte y Nueva Itaka* y *Cortesía del tiempo*. Se abre con el podio (capa 2).
+export const ARCH = {
+  saturn: { t: ['El mapa que necesita luz', 'The map that needs light'],
+    f: ['Cerca del polo sur hay fondos de cráter en sombra permanente: la altura del borde y el ángulo rasante del Sol importan tanto como la latitud.', 'Near the south pole some crater floors lie in permanent shadow: rim height and the grazing Sun matter as much as latitude.'],
+    x: ['CALIBUR entrega dos relieves idénticos iluminados en dos momentos distintos. El fondo que sigue oscuro en ambos es el que nunca ve el Sol.', 'CALIBUR hands over two identical reliefs lit at two different moments. The floor that stays dark in both is the one that never sees the Sun.'] },
+  arcadia: { t: ['La grada bajo la sombra', 'The stand under the shadow'],
+    f: ['Un eclipse deja dos mapas distintos de una misma sombra: el de la umbra y el de la penumbra.', 'An eclipse leaves two different maps of one shadow: the umbra and the penumbra.'],
+    x: ['Un archivo de observación pasa del disco solar cubierto que ve una espectadora en la grada a la pequeña sombra que cruza la Tierra vista desde la Luna.', 'An observation file moves from the covered solar disc a spectator sees from the stand to the small shadow crossing Earth seen from the Moon.'] },
+  olympus: { t: ['La última fila del Olimpo · «Por Marte»', 'The last row of Olympus · “For Mars”'],
+    f: ['Desde cerca, el borde del Olimpo muestra escarpes, desprendimientos y coladas superpuestas: un perfil explica la montaña mejor que una vista entera.', 'Up close, the rim of Olympus shows scarps, landslides and stacked lava flows: a profile explains the mountain better than a full view.'],
+    x: ['ILION marca sobre un corte del volcán dónde se levantó una grada; al alejarse, grada y circuito caben en un tramo minúsculo de la ladera. En el archivo del podio de 2200, Noor, con dieciséis años, corrige al locutor que la presenta por su casa de origen: «Por Marte».', 'On a cross-section of the volcano, ILION marks where a stand once rose; pull back and stand and circuit fit in a tiny stretch of slope. In the archive of the 2200 podium, sixteen-year-old Noor corrects the announcer who introduces her by her home house: “For Mars”.'] },
+  itaka: { t: ['El turno de guardia', 'The watch shift'],
+    f: ['Los puntos de Lagrange no son igual de estables: en el sistema Tierra–Luna, una órbita cerca de L1 exige correcciones periódicas.', 'Lagrange points are not equally stable: in the Earth–Moon system, an orbit near L1 needs regular corrections.'],
+    x: ['El parte del muelle muestra, a tiempo acelerado, cómo se apartarían la estación y su corredor de llegada si se omitiera una sola corrección. En la primera hoja de homologación, junto a «altitud sobre el mar», alguien dibujó la Tierra y la Luna.', 'The dock log shows, sped up, how the station and its approach corridor would drift if a single correction were skipped. On the first certification sheet, next to “altitude above sea level”, someone drew Earth and the Moon.'] },
+  tharsis: { t: ['La baliza de Raya', "Raya's beacon"],
+    f: ['Noctis Labyrinthus, entre Tharsis y Valles Marineris, es una red de valles que se cruzan: en las imágenes de Mars Express cuesta seguir una sola fractura.', 'Noctis Labyrinthus, between Tharsis and Valles Marineris, is a web of crossing valleys: in Mars Express images it is hard to follow a single fracture.'],
+    x: ['En 2185, en la sexta noche, Raya volvió sobre sus pasos para socorrer a Irun en el cañón de Ares. El cronómetro siguió corriendo; su baliza acabó la noche en manos de Irun. De aquella carrera nació el estatuto de los correos de NEXUS-82.', 'In 2185, on the sixth night, Raya turned back to help Irun in the Ares canyon. The clock kept running; by the end of the night Irun was holding her beacon. The NEXUS-82 couriers’ charter was born from that race.'] },
+  phobos: { t: ['Memorial Stickney', 'Stickney Memorial'],
+    f: ['Stickney es un cráter real de unos 9 km, comparable en extensión a un circuito entero de SARUS.', 'Stickney is a real crater about 9 km wide, comparable in size to a whole SARUS circuit.'],
+    x: ['El 12 de octubre de 2182 Fobos y Deimos se pierden y Puerto Stickney deja de emitir. El circuito de 2266 es un recinto en órbita marciana levantado según el plano del puerto; una línea en el suelo marca el antiguo borde del cráter.', 'On 12 October 2182 Phobos and Deimos are lost and Port Stickney falls silent. The 2266 circuit is a venue in Mars orbit built from the port’s survey; a line on the floor marks the old crater rim.'] },
+  ceres: { t: ['La carga de la Gaviota', 'The Gaviota’s cargo'],
+    f: ['Las manchas claras de Occator son depósitos de sales; Dawn distinguió el material brillante del terreno oscuro que lo rodea.', 'Occator’s bright spots are salt deposits; Dawn told the bright material apart from the dark ground around it.'],
+    x: ['El manifiesto del carguero que salió de Ceres y llegó a Tharsis: 800 kg de semillas, tres toneladas de medicina y catorce pasajeros. La ruta sirvió para vivir antes de servir para ganar trofeos.', 'The manifest of the freighter that left Ceres for Tharsis: 800 kg of seeds, three tonnes of medicine and fourteen passengers. The route kept people alive before it ever won trophies.'] },
+  cassini: { t: ['La sombra tiene altura', 'The shadow has height'],
+    f: ['Dafnis levanta ondas en los bordes de la división de Keeler, en el anillo A. Cerca del equinoccio de 2009, Cassini fotografió sus sombras.', 'Daphnis raises waves on the edges of the Keeler gap in the A ring. Near the 2009 equinox, Cassini photographed their shadows.'],
+    x: ['PHANTOM conserva la silueta de 2009 en un calco negro: el relieve de las ondas solo aparece al mirar la pieza de canto, como en la fotografía del equinoccio.', 'PHANTOM keeps the 2009 silhouette as a black tracing: the waves’ relief only shows when you look at it edge-on, as in the equinox photograph.'] },
+  enceladus: { t: ['Un grano, dos destinos', 'One grain, two fates'], holo: 'antares',
+    f: ['Parte del hielo expulsado por las fracturas del polo sur alimenta el tenue anillo E de Saturno: la luna y el anillo comparten materia.', 'Some of the ice blown out of the south-pole fractures feeds Saturn’s faint E ring: moon and ring share material.'],
+    x: ['ANTARES guarda el filtro de muestreo de un transporte polar, con la escarcha aún en el borde. El trazo sigue un grano expulsado al espacio hasta el anillo E, por fuera de los anillos principales que se ven en CASSINI.', 'ANTARES keeps the sampling filter of a polar transport, frost still on its rim. The trace follows one ejected grain out to the E ring, beyond the main rings seen at CASSINI.'] },
+  tiphares: { t: ['La primera tribuna · Entrada de obra, 2266', 'The first stand · Site pass, 2266'], holo: 'tiphares',
+    f: ['A unos 50 km de altitud, la presión de Venus se parece a la terrestre al nivel del mar y las temperaturas rondan los 30–70 °C, bajo nubes de ácido sulfúrico.', 'About 50 km up, Venus’s pressure is close to Earth’s at sea level and temperatures sit around 30–70 °C, under sulphuric acid clouds.'],
+    x: ['En 2266 la plataforma de adaptación vive su montaje final: empezará a transmitir a la Tierra y a la base del cráter Platón en 2267. Los pétalos de la ciudad aún son plano. «Mi madre pidió un piso cuando Típhares aún cabía en un plano de papel. Hoy, desde la recta de meta, le he enseñado dónde irá su ventana.»', 'In 2266 the adaptation platform is in its final assembly: it will start transmitting to Earth and to the Plato crater base in 2267. The city’s petals are still a plan. “My mother put her name down for a flat when Típhares still fitted on a sheet of paper. Today I stood on the home straight and showed her where her window would go.”'] },
+  europa: { t: ['La firma de Hellas', 'The Hellas signature'],
+    f: ['En Conamara Chaos, Galileo vio bloques de hielo fracturados, desplazados y girados: aún se reconoce qué bordes encajaron.', 'In Conamara Chaos, Galileo saw ice blocks broken, shifted and turned: you can still tell which edges once fitted.'],
+    x: ['La piloto de SCUBA recompone dos fragmentos; al dorso, el calco de la firma curva de una instaladora formada en Hellas. Hacia 2252, los luminarios de Hellas ya habían llevado su oficio a Europa y Calisto.', 'The SCUBA pilot fits two fragments back together; on the back, a tracing of the curved signature of an installer trained in Hellas. By 2252 the Hellas luminaries had taken their craft to Europa and Callisto.'] },
+  io: { t: ['El reloj de Ío', 'The clock of Io'],
+    f: ['Juno registró un reflejo especular en Loki Patera, señal de superficies muy lisas. En 1676 los eclipses de Ío permitieron a Ole Rømer deducir que la luz tarda en viajar.', 'Juno caught a specular glint on Loki Patera, a sign of very smooth surfaces. In 1676 Io’s eclipses let Ole Rømer work out that light takes time to travel.'],
+    x: ['HUE-MING guarda una esfera con dos agujas: una marca la predicción del eclipse de Ío, la otra la hora observada desde la Tierra. Al mover la Tierra en su órbita, el eclipse parece adelantarse o retrasarse.', 'HUE-MING keeps a dial with two hands: one shows the predicted eclipse of Io, the other the time seen from Earth. Move Earth along its orbit and the eclipse seems to come early or late.'] },
+  miranda: { t: ['El puente visto desde abajo', 'The bridge seen from below'],
+    f: ['Voyager 2 registró grandes surcos en forma de V. La altura de Verona Rupes es una estimación a partir de las imágenes.', 'Voyager 2 recorded huge V-shaped grooves. The height of Verona Rupes is an estimate from the images.'],
+    x: ['THULE deja en el hangar la sección de Verona con la marca del puente: lo que se cruzó en segundos recupera su escala. Es la misma sombra en la que, mucho después, se internará la Suspiro Estelar.', 'THULE leaves the Verona cross-section in the hangar with the bridge marked: what you crossed in seconds gets its scale back. It is the same shadow the Suspiro Estelar will enter, long afterwards.'] },
+  caloris: { t: ['El segundo amanecer', 'The second sunrise'],
+    f: ['Desde ciertas longitudes, cerca del perihelio, el Sol asoma, retrocede bajo el horizonte y vuelve a salir: la rotación lenta compite con la velocidad orbital.', 'From certain longitudes, near perihelion, the Sun rises, slips back below the horizon and rises again: slow rotation competes with orbital speed.'],
+    x: ['Una estación de observación en la longitud justa deja una tira de tres exposiciones del mismo amanecer, con una escala del tiempo real transcurrido.', 'An observation post at the right longitude leaves a strip of three exposures of the same sunrise, with a scale of the real time elapsed.'] },
+  triton: { t: ['La manga de viento más larga', 'The longest windsock'],
+    f: ['Voyager 2 fotografió trazas oscuras sobre el casquete austral; su orientación conserva el viento que arrastró el material.', 'Voyager 2 photographed dark streaks on the southern cap; their direction preserves the wind that carried the material.'],
+    x: ['AKO RESEARCH emite partes de visibilidad desde su base Loki, un topónimo local de SARUS, distinto de la Loki Patera de Ío. Sobre el mapa polar, las direcciones de las manchas se leen como un registro meteorológico.', 'AKO RESEARCH issues visibility reports from its Loki base, a local SARUS place name, not Io’s Loki Patera. On the polar map, the streak directions read like a weather log.'] },
+  pluto: { t: ['¿Dónde está Caronte?', 'Where is Charon?'],
+    f: ['Plutón y Caronte se muestran siempre la misma cara. Desde Virgil Fossae (unos 108°–136° E), Caronte queda bajo el horizonte; el nombre recuerda al Virgilio que guía a Dante.', 'Pluto and Charon always show each other the same face. From Virgil Fossae (about 108°–136° E), Charon stays below the horizon; the name recalls Virgil, Dante’s guide.'],
+    x: ['En el mirador de SAILETOR solo hay una flecha grabada que apunta bajo los pies: para ver la luna hay que ir al otro hemisferio.', 'The SAILETOR lookout has a single engraved arrow pointing beneath your feet: to see the moon you must go to the other hemisphere.'] },
+};
