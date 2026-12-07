@@ -65,11 +65,11 @@ export const ATLAS = {
     probe: ['Cassini descubrió los penachos en 2005 y llegó a volar a través de ellos.', 'Cassini discovered the plumes in 2005 and later flew right through them.'],
     log: ['Bajo la corteza hay un océano. Los géiseres son su respiración: si pasas cerca, vuelas dentro de agua de otro mundo.', 'Under the crust lies an ocean. The geysers are its breath: fly close and you pass through another world’s water.'] },
   tiphares: { b: 'venus',
-    star: ['Venus gira tan despacio que tarda más en dar una vuelta sobre sí mismo (243 días) que en rodear el Sol (225).', 'Venus spins so slowly that one turn on its axis (243 days) takes longer than one orbit of the Sun (225).'],
+    star: ['Venus gira tan despacio que su rotación sideral (243 días) dura más que su año (225). Entre dos mediodías pasan unos 117 días: su día solar.', 'Venus spins so slowly that its sidereal rotation (243 days) outlasts its year (225). Noon to noon takes about 117 days: its solar day.'],
     probe: ['Magellan (1990–1994) cartografió casi toda la superficie con radar, a través de las nubes.', 'Magellan (1990–1994) mapped almost the whole surface with radar, straight through the clouds.'],
     log: ['Más caliente que Mercurio aunque está el doble de lejos del Sol: sus nubes atrapan el calor. La ciudadela flota por encima, donde se puede vivir.', 'Hotter than Mercury despite being twice as far from the Sun: its clouds trap the heat. The citadel floats above, where life is possible.'] },
   europa: { b: 'europa',
-    star: ['Bajo el hielo de Europa hay un océano con unas dos veces el agua de todos los océanos de la Tierra.', 'Beneath Europa’s ice lies an ocean holding about twice the water of all Earth’s oceans.'],
+    star: ['Bajo el hielo de Europa hay un océano. Las estimaciones científicas le atribuyen unas dos veces el agua de todos los océanos de la Tierra.', 'Beneath Europa’s ice lies an ocean. Scientific estimates put it at about twice the water of all Earth’s oceans.'],
     probe: ['Galileo (1995–2003) encontró los indicios del océano; Europa Clipper llegará en 2030 para estudiarlo.', 'Galileo (1995–2003) found the first signs of the ocean; Europa Clipper arrives in 2030 to study it.'],
     log: ['El hielo canta bajo la nave. Debajo, a decenas de kilómetros, hay más agua que en casa.', 'The ice sings under the ship. Tens of kilometres below there is more water than at home.'] },
   io: { b: 'io',
@@ -108,7 +108,7 @@ function facts(b) {
     [tr('Distancia al Sol', 'Distance to Sun'), `${num(b.d, 1)} M km · ${num(b.d / E.d, 2)} UA`, `${tr('luz del Sol', 'sunlight')}: ${lightTime(b.d)}`],
     [tr('Diámetro', 'Diameter'), `${num(b.D)} km`, b === E ? tr('la regla del atlas', 'the atlas yardstick') : b.D > E.D ? `${num(b.D / E.D, 1)} × ${tr('la Tierra', 'Earth')}` : `${num(100 * b.D / E.D, b.D / E.D < 0.01 ? 2 : 0)} % ${tr('de la Tierra', "of Earth's")}`],
     [tr('Gravedad', 'Gravity'), `${num(gx, gx < 0.01 ? 4 : 2)} g`, gx < 0.98 ? `${tr('saltarías', 'you would jump')} ${num(1 / gx, 1 / gx < 10 ? 1 : 0)} × ${tr('más alto', 'higher')}` : gx > 1.02 ? tr('pesarías más', 'you would weigh more') : tr('como en casa', 'just like home')],
-    [tr('Duración del día', 'Length of day'), dayFmt(b.day), b === E ? '24 h' : `${num(b.day / 24, b.day / 24 < 10 ? 1 : 0)} × ${tr('un día terrestre', 'an Earth day')}`],
+    [tr('Día solar', 'Solar day'), dayFmt(b.day), b === E ? '24 h' : `${num(b.day / 24, b.day / 24 < 10 ? 1 : 0)} × ${tr('un día terrestre', 'an Earth day')}`],
     [tr('Temperatura media', 'Mean temperature'), `${num(b.T)} °C`, `${b.T >= E.T ? '+' : '−'}${num(Math.abs(b.T - E.T))} °C ${tr('frente a la Tierra', 'vs Earth')}`],
   ];
 }
@@ -142,7 +142,7 @@ const METRICS = [
   ['d', tr('Distancia al Sol', 'Distance to Sun'), (b) => b.d, true, (v) => `${num(v, 0)} M km`],
   ['D', tr('Diámetro', 'Diameter'), (b) => b.D, true, (v) => `${num(v)} km`],
   ['g', tr('Gravedad', 'Gravity'), (b) => b.g / E.g, false, (v) => `${num(v, v < 0.01 ? 4 : 2)} g`],
-  ['day', tr('Día', 'Day'), (b) => b.day, true, (v) => dayFmt(v)],
+  ['day', tr('Día solar', 'Solar day'), (b) => b.day, true, (v) => dayFmt(v)],
   ['T', tr('Temperatura', 'Temperature'), (b) => b.T, false, (v) => `${num(v)} °C`],
 ];
 
