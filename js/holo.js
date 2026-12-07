@@ -91,3 +91,53 @@ export function mountHolo(canvas, kind) {
   loop();
   return () => { alive = false; cancelAnimationFrame(raf); sc.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); r.dispose(); r.forceContextLoss?.(); };
 }
+
+// ── Cajón de escudería: la nave del hangar proyectada en holograma, con su logo y la plataforma del proyector ──
+// node: el modelo de la nave (se comparte su geometría: no se libera al cerrar) · logo: función que devuelve las formas del logo o null
+export function mountShipHolo(canvas, node, { color = 0x7fe8ff, logo = null } = {}) {
+  let r;
+  try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' }); } catch (e) { return () => {}; }
+  r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); r.setClearColor(0x000000, 0);
+  const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, 0.1, 60); cam.position.set(0, 1.35, 5.6); cam.lookAt(0, 0.15, 0);
+  const uni = { uT: { value: 0 } }, own = [];
+  const mat = (a, col) => { const m = holoMat(uni, a, col); own.push(m); return m; };
+  const tint = (Array.isArray(color) ? new THREE.Color().fromArray(color) : new THREE.Color(color)).lerp(new THREE.Color(0x7fe8ff), 0.45).getHex();
+  const ship = new THREE.Group(); sc.add(ship);
+  if (node) {
+    node.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(node.matrixWorld).invert(), box = new THREE.Box3();
+    const body = mat(0.85, tint), lm = lineMat(0.28, tint); own.push(lm);
+    node.traverse((o) => {
+      if (!o.isMesh || !o.geometry?.attributes?.position || o.material?.blending === THREE.AdditiveBlending || o.renderOrder === 2) return;
+      const m = new THREE.Mesh(o.geometry, body); m.matrixAutoUpdate = false; m.matrix.multiplyMatrices(inv, o.matrixWorld); m.userData.shared = true; ship.add(m);
+      o.geometry.computeBoundingBox?.(); box.union(o.geometry.boundingBox.clone().applyMatrix4(m.matrix));
+      if (o.geometry.attributes.position.count < 60000) { const eg = new THREE.EdgesGeometry(o.geometry, 30); const e = new THREE.LineSegments(eg, lm); e.matrixAutoUpdate = false; e.matrix.copy(m.matrix); ship.add(e); }
+    });
+    const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()), k = 4.0 / Math.max(s.x, s.z, 0.001);
+    ship.children.forEach((o) => { o.matrix.premultiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z)).premultiply(new THREE.Matrix4().makeScale(k, k, k)); });
+  }
+  // plataforma del proyector: anillos y radios
+  const base = new THREE.Group(); base.position.y = -0.75; sc.add(base);
+  for (const [rr, a] of [[1.9, 0.5], [1.55, 0.3], [1.2, 0.22]]) { const g = new THREE.TorusGeometry(rr, 0.01, 4, 96); g.rotateX(Math.PI / 2); base.add(new THREE.Mesh(g, mat(a, tint))); }
+  const sp = []; for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; sp.push(Math.cos(a) * 1.25, 0, Math.sin(a) * 1.25, Math.cos(a) * 1.9, 0, Math.sin(a) * 1.9); }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); const sl = lineMat(0.25, tint); own.push(sl); base.add(new THREE.LineSegments(sg, sl));
+  // haz de proyección
+  const cone = new THREE.CylinderGeometry(1.9, 0.6, 1.4, 48, 1, true); cone.translate(0, 0.7, 0); const cm = holoMat(uni, 0.12, tint); own.push(cm); base.add(new THREE.Mesh(cone, cm));
+  // barrido: un plano fino que recorre la nave
+  const sw = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.006, 3, 96), mat(0.9, 0xbff6ff)); sw.rotation.x = Math.PI / 2; sc.add(sw);
+  // logo de la casa, flotando detrás
+  let lg = null;
+  if (logo) { try { const g = new THREE.ShapeGeometry(logo(), 10); lg = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    own.push(lg.material); lg.scale.setScalar(0.5); lg.position.set(0, 1.3, -1.6); sc.add(lg);
+    const eg = new THREE.EdgesGeometry(g); const el = new THREE.LineSegments(eg, lineMat(0.75, tint)); own.push(el.material); lg.add(el); } catch (e) { lg = null; } }
+  let raf = 0, alive = true; const t0 = performance.now();
+  const size = () => { const w = canvas.clientWidth || 320, h = canvas.clientHeight || 220; r.setSize(w, h, false); cam.aspect = w / h; const k = Math.max(1, 2.0 / cam.aspect); cam.position.set(0, 1.35 * k, 5.6 * k); cam.lookAt(0, 0.15, 0); cam.updateProjectionMatrix(); };
+  const loop = () => { if (!alive) return; size(); const t = (performance.now() - t0) / 1000; uni.uT.value = t;
+    ship.rotation.y = t * 0.35; ship.position.y = 0.05 * Math.sin(t * 1.3); sw.position.y = -0.55 + ((t * 0.45) % 1) * 1.3; sw.material.uniforms.uA.value = 0.9 * Math.sin(((t * 0.45) % 1) * Math.PI);
+    if (lg) lg.rotation.y = Math.sin(t * 0.4) * 0.5;
+    r.render(sc, cam); raf = requestAnimationFrame(loop); };
+  loop();
+  return () => { alive = false; cancelAnimationFrame(raf);
+    sc.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); });
+    own.forEach((m) => m.dispose?.()); r.dispose(); r.forceContextLoss?.(); };
+}

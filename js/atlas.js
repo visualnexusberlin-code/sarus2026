@@ -5,7 +5,9 @@
 // Cifras de planetas: NASA Planetary Fact Sheet (nssdc.gsfc.nasa.gov). Lunas: páginas de NASA Science.
 // Progreso solo en este navegador (localStorage 'sarus-atlas'), sin cuentas ni datos personales.
 import { L as tr, EN } from './i18n.js';
-import { mountHolo } from './holo.js';
+import { mountHolo, mountShipHolo } from './holo.js';
+import { SHIP_LORE } from './lore.js';
+import { LOGOS } from '../shipyard/logos.js';
 import { mountEmblem, EMB } from './emblems.js';
 
 const C_KMS = 299792.458;
@@ -160,10 +162,11 @@ const JKEY = 'sarus-jaque';
 export function jaqueSave(o) { try { localStorage.setItem(JKEY, JSON.stringify(o)); } catch (e) { /* */ } }
 function jaqueLoad() { try { return JSON.parse(localStorage.getItem(JKEY) || 'null'); } catch (e) { return null; } }
 
-export function openAtlas(root, { circuits, done, onClose, beep }) {
+export function openAtlas(root, { circuits, done, onClose, beep, fleet = [] }) {
   const tiers = Object.fromEntries(circuits.map((c) => [c.id, atlasTier(c.id, done)]));
   const open = circuits.filter((c) => tiers[c.id] > 0 && ATLAS[c.id]);
   let sel = open[0]?.id || null, metric = 'd', view = 'cards', unholo = [];
+  const hs = hload(); let hsel = fleet.find((f) => hs.has(f.def.node))?.def.node || null;
   const jq = jaqueLoad();
   const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
@@ -209,8 +212,24 @@ export function openAtlas(root, { circuits, done, onClose, beep }) {
       <div class="at-star"><span class="label">${tr('Dato estrella', 'Key fact')}</span><p>${esc(EN ? a.star[1] : a.star[0])}</p></div>
       ${t >= 2 ? `<div class="at-probe"><span class="label">${tr('Sonda', 'Probe')}</span><p>${esc(EN ? a.probe[1] : a.probe[0])}</p></div>` : lock(2, tr('Sonda', 'Probe'))}
       ${t >= 2 && ARCH[sel] ? archHtml(ARCH[sel]) : ARCH[sel] ? lock(2, tr('Archivo 2266', '2266 archive')) : ''}
+      ${(() => { const hh = fleet.filter((f) => hs.has(f.def.node) && HOUSES[f.def.node]?.at === sel); return hh.length ? `<div class="at-find-h"><span class="label">${tr('En el hangar', 'In the hangar')}</span><div class="diff">${hh.map((f) => `<button class="chip" type="button" data-house="${f.def.node}" data-view="hangar">${esc(f.def.name)} · ${esc(EN ? HOUSES[f.def.node].t[1] : HOUSES[f.def.node].t[0])}</button>`).join('')}</div></div>` : ''; })()}
       ${t >= 3 ? `<div class="at-log"><span class="label">${tr('Bitácora de la piloto', "Pilot's logbook")}</span><p>${esc(EN ? a.log[1] : a.log[0])}</p></div>` : lock(3, tr('Bitácora de la piloto', "Pilot's logbook"))}`;
   };
+
+  const logoKey = (d) => (d.logo || d.node.split('_')[0]);
+  const hangarDetail = () => {
+    if (!hsel) return `<p class="at-empty">${tr('Termina una carrera con una escudería para abrir su cajón.', 'Finish a race with a house to open its drawer.')}</p>`;
+    const f = fleet.find((x) => x.def.node === hsel), d = f.def, lo = SHIP_LORE[hsel] || {}, h = HOUSES[hsel], c = circuits.find((x) => x.id === h.at), here = tiers[h.at] > 0;
+    return `<div class="at-head"><span class="label">${esc(d.num)} · ${esc(lo.model || d.name)}</span><h2>${esc(lo.house || d.name)}</h2><span class="at-kind">${esc(lo.cls || '')}</span></div>
+      <canvas class="at-holo at-ship" data-ship="${hsel}" aria-label="${tr('Holograma de la nave', 'Ship hologram')}"></canvas>
+      <div class="at-hgrid"><figure class="at-plate"><img src="pilots/${hsel.toLowerCase()}-s.webp" alt="${tr('Lámina del piloto', 'Pilot plate')}" loading="lazy"><figcaption>${esc(lo.dock || '')}</figcaption></figure>
+        <div class="at-arch"><span class="label">${tr('Objeto de colección · 2266', 'Collection piece · 2266')}</span><p><b>${esc(EN ? h.t[1] : h.t[0])}</b></p><p>${esc(EN ? h.x[1] : h.x[0])}</p>
+          ${c ? (here ? `<button class="chip" type="button" data-id="${h.at}">${tr('Se guarda en', 'Kept at')} · ${esc(c.name)}</button>` : `<p class="at-find">${tr('Se guarda en una fase que aún no has descubierto.', 'Kept at a phase you have not discovered yet.')}</p>`) : ''}</div></div>
+      ${lo.doctrine ? `<div class="at-log"><span class="label">${tr('Doctrina', 'Doctrine')}</span><p>${esc(lo.doctrine)}</p></div>` : ''}`;
+  };
+  const hangarGrid = () => `<ol class="at-grid at-hgrid24">${fleet.map((f) => { const d = f.def, on = hs.has(d.node), lo = SHIP_LORE[d.node] || {};
+    return `<li><button type="button" class="at-tile${on ? '' : ' locked'}${d.node === hsel ? ' on' : ''}" data-house="${d.node}" ${on ? '' : 'disabled'}>
+      <span class="at-n num">${esc(d.num)}</span><b>${on ? esc(d.name) : '· · ·'}</b><small>${on ? esc((lo.house || '').replace(d.name, '').trim() || lo.model || '') : tr('Cajón cerrado', 'Drawer locked')}</small></button></li>`; }).join('')}</ol>`;
 
   const render = () => {
     unholo.forEach((f) => f()); unholo = [];
@@ -218,24 +237,26 @@ export function openAtlas(root, { circuits, done, onClose, beep }) {
     root.innerHTML = `<div class="at-wrap">
       <div class="at-top"><button class="btn" type="button" data-at="close">${tr('Menú', 'Menu')}</button>
         <div><span class="label">${tr('SARUS · Atlas del piloto', "SARUS · Pilot's atlas")}</span><p class="map-sub">${nOpen} / ${nAll} ${tr('lugares anotados', 'places logged')}</p></div>
-        <div class="diff"><button class="chip" type="button" data-view="cards" aria-pressed="${view === 'cards'}">${tr('Fichas', 'Cards')}</button><button class="chip" type="button" data-view="chart" aria-pressed="${view === 'chart'}">${tr('Comparar', 'Compare')}</button></div></div>
+        <div class="diff"><button class="chip" type="button" data-view="cards" aria-pressed="${view === 'cards'}">${tr('Fichas', 'Cards')}</button><button class="chip" type="button" data-view="chart" aria-pressed="${view === 'chart'}">${tr('Comparar', 'Compare')}</button><button class="chip" type="button" data-view="hangar" aria-pressed="${view === 'hangar'}">${tr('Hangar', 'Hangar')} <small class="num">${hs.size}/${fleet.length}</small></button></div></div>
       <div class="at-body">
-        <div class="at-left"><ol class="at-grid">${circuits.filter((c) => ATLAS[c.id]).map((c) => { const t = tiers[c.id], b = B[ATLAS[c.id].b];
+        <div class="at-left">${view === 'hangar' ? hangarGrid() : `<ol class="at-grid">${circuits.filter((c) => ATLAS[c.id]).map((c) => { const t = tiers[c.id], b = B[ATLAS[c.id].b];
           return `<li><button type="button" class="at-tile${t ? '' : ' locked'}${c.id === sel ? ' on' : ''}" data-id="${c.id}" ${t ? '' : 'disabled'}>
             <span class="at-n num">${esc(c.num || '')}</span><b>${t ? esc(nm(b)) : '· · ·'}</b><small>${t ? esc(c.name) : tr('Por descubrir', 'Undiscovered')}</small>
-            <i class="at-pips">${[1, 2, 3].map((k) => `<em class="${t >= k ? 'on' : ''}"></em>`).join('')}</i></button></li>`; }).join('')}</ol>
-        ${jq ? `<button type="button" class="at-tile at-epi${sel === 'jaque' ? ' on' : ''}" data-id="jaque"><span class="at-n num">2356</span><b>Jaque</b><small>${tr('Epílogo · Belial', 'Epilogue · Belial')}</small></button>` : ''}
+            <i class="at-pips">${[1, 2, 3].map((k) => `<em class="${t >= k ? 'on' : ''}"></em>`).join('')}</i></button></li>`; }).join('')}</ol>`}
+        ${jq && view !== 'hangar' ? `<button type="button" class="at-tile at-epi${sel === 'jaque' ? ' on' : ''}" data-id="jaque"><span class="at-n num">2356</span><b>Jaque</b><small>${tr('Epílogo · Belial', 'Epilogue · Belial')}</small></button>` : ''}
         </div>
-        <section class="at-detail">${view === 'chart' ? chart() : detail()}</section>
+        <section class="at-detail">${view === 'chart' ? chart() : view === 'hangar' ? hangarDetail() : detail()}</section>
       </div></div>`;
+    root.querySelectorAll('canvas[data-ship]').forEach((c) => { const f = fleet.find((x) => x.def.node === c.dataset.ship); if (f) unholo.push(mountShipHolo(c, f.node, { color: f.def.flame, logo: LOGOS[logoKey(f.def)] || null })); });
     root.querySelectorAll('canvas[data-emb]').forEach((c) => unholo.push(mountEmblem(c, c.dataset.emb)));
     root.querySelectorAll('canvas[data-holo]').forEach((c) => unholo.push(mountHolo(c, c.dataset.holo)));
   };
   root.onclick = (e) => {
-    const q = e.target.closest('[data-at],[data-id],[data-view],[data-metric]'); if (!q) return;
+    const q = e.target.closest('[data-at],[data-id],[data-view],[data-metric],[data-house]'); if (!q) return;
     beep?.();
     if (q.dataset.at === 'close') { unholo.forEach((f) => f()); unholo = []; root.hidden = true; root.innerHTML = ''; onClose?.(); return; }
     if (q.dataset.id) { sel = q.dataset.id; view = 'cards'; }
+    if (q.dataset.house) hsel = q.dataset.house;
     if (q.dataset.view) view = q.dataset.view;
     if (q.dataset.metric) metric = q.dataset.metric;
     render();
@@ -295,3 +316,61 @@ export const ARCH = {
     f: ['Plutón y Caronte se muestran siempre la misma cara. Desde Virgil Fossae (unos 108°–136° E), Caronte queda bajo el horizonte; el nombre recuerda al Virgilio que guía a Dante.', 'Pluto and Charon always show each other the same face. From Virgil Fossae (about 108°–136° E), Charon stays below the horizon; the name recalls Virgil, Dante’s guide.'],
     x: ['En el mirador de SAILETOR solo hay una flecha grabada que apunta bajo los pies: para ver la luna hay que ir al otro hemisferio.', 'The SAILETOR lookout has a single engraved arrow pointing beneath your feet: to see the moon you must go to the other hemisphere.'] },
 };
+
+// ── Cajones de las escuderías (propuesta de Dear, 7 dic 2026): un objeto de colección por casa.
+// Se abre al terminar por primera vez una carrera con esa escudería (localStorage 'sarus-houses'). at: fase donde se guarda la pieza.
+export const HOUSES = {
+  KIBEROS_17: { at: 'phobos', t: ['Placa del último recorrido de evacuación de una tribuna de Stickney', 'Plate of the last evacuation route from a Stickney stand'],
+    x: ['La misma persona que revisa el blindaje tiene que responder por quienes están sentados detrás.', 'The same person who checks the armour has to answer for the people seated behind it.'] },
+  ANTARES_20: { at: 'enceladus', t: ['Filtro de muestreo de un transporte polar de Encélado', 'Sampling filter from an Enceladus polar transport'],
+    x: ['La escarcha en el borde conserva una historia de logística y hielo.', 'The frost on its rim keeps a story of logistics and ice.'] },
+  THULE_3: { at: 'miranda', t: ['Croquis de regreso a casa desde Verona Rupes', 'Sketch of the way home from Verona Rupes'],
+    x: ['La reserva de autonomía está anotada a lápiz en cada desvío del recorrido.', 'The range reserve is pencilled in at every turn-off along the route.'] },
+  ADAX_7: { at: 'tiphares', t: ['Muestra de revestimiento del primer balcón de Típhares', 'Cladding sample from the first balcony of Típhares'],
+    x: ['Una mitad estuvo al abrigo y la otra se expuso a las nubes. La diferencia se aprecia al girarla.', 'One half was sheltered and the other exposed to the clouds. Turn it and you see the difference.'] },
+  X3LEE_11: { at: 'tiphares', t: ['Perfil de una aproximación entre nubes, firmado por dos generaciones de pilotos de pruebas', 'Profile of an approach through clouds, signed by two generations of test pilots'],
+    x: ['Las dos trazadas responden de manera distinta al mismo viento lateral.', 'The two lines answer the same crosswind in different ways.'] },
+  RAMA_14: { at: 'arcadia', t: ['Maqueta de un trofeo encargado a un taller de Ciudad Caronte', 'Model of a trophy commissioned from a Charon City workshop'],
+    x: ['Una pequeña marca de soldadura delata que la pieza fue una cabina de carguero. El encargo es un homenaje nuevo a los anacronópteros.', 'A small weld mark gives away that the piece was once a freighter cockpit. The commission is a new homage to the anachronopters.'] },
+  ORION_18: { at: 'ceres', t: ['Carta plegada de la ruta Ceres–Tharsis de la Gaviota', 'Folded chart of the Gaviota’s Ceres–Tharsis route'],
+    x: ['Una marca de atraque abre el testimonio de la mujer que recibió a la piloto con una taza.', 'A docking mark opens the account of the woman who welcomed the pilot with a cup.'] },
+  ILION_1: { at: 'olympus', t: ['Sección de la cercha de una grada del Olimpo', 'Section of a truss from an Olympus grandstand'],
+    x: ['Los nombres punzonados en el metal son los de quienes montaron la estructura.', 'The names punched into the metal belong to the people who built it.'] },
+  LUDOX_4: { at: 'saturn', t: ['Dos placas de calibración tomadas al borde de la sombra lunar', 'Two calibration plates taken at the edge of the lunar shadow'],
+    x: ['Una hendidura casi invisible en la primera se vuelve inequívoca en la segunda.', 'A nearly invisible notch on the first becomes unmistakable on the second.'] },
+  NEXUS_8: { at: 'tharsis', t: ['Copia prestada de una baliza blanca y carmesí de NEXUS-82', 'Borrowed copy of a white-and-crimson NEXUS-82 beacon'],
+    x: ['La escudería orbital rinde homenaje a los correos de Raya. Es un préstamo de archivo: los une el recuerdo, no una genealogía de empresa.', 'The orbital house honours Raya’s couriers. It is an archive loan: memory links them, not a corporate lineage.'] },
+  HUEMING_12: { at: 'io', t: ['Esfera del reloj de Rømer con sus dos agujas', 'Rømer’s clock face with its two hands'],
+    x: ['Una indica la predicción del eclipse de Ío y la otra la hora observada desde la Tierra. La diferencia es el tiempo que tarda la luz.', 'One shows the predicted eclipse of Io and the other the time observed from Earth. The gap is the time light takes to travel.'] },
+  PHANTOM_19: { at: 'cassini', t: ['Calco en negro de las ondas de Dafnis', 'Black rubbing of the Daphnis waves'],
+    x: ['El relieve aparece cuando se mira la pieza de canto, como en la fotografía del equinoccio.', 'The relief appears when you look at the piece edge-on, as in the equinox photograph.'] },
+  SCUBA_2: { at: 'europa', t: ['Calco de la firma de una instaladora formada en Hellas', 'Tracing of the signature of an installer trained in Hellas'],
+    x: ['La firma curva permite seguir el viaje de un oficio desde Marte hasta el hielo de Europa.', 'The curved signature lets you follow a craft’s journey from Mars to the ice of Europa.'] },
+  PRIMEX_5: { at: 'itaka', t: ['Primera hoja de homologación de Nueva Itaka', 'First homologation sheet from Nueva Itaka'],
+    x: ['Junto a la casilla impresa «altitud sobre el mar» alguien ha dibujado la Tierra y la Luna.', 'Next to the printed box “altitude above sea level” someone has drawn the Earth and the Moon.'] },
+  MANTA_9: { at: 'ceres', t: ['Dos muestras de la misma vista de Occator', 'Two prints of the same view of Occator'],
+    x: ['Una es la vista visible y la otra la composición en falso color de Dawn: en la segunda, la sal brilla como otra cosa.', 'One is the visible view and the other Dawn’s false-colour composite: in the second, the salt shines like something else.'] },
+  VEGA_13: { at: 'cassini', t: ['Tira de telemetría de dos salidas de curva en Saturno', 'Telemetry strip of two corner exits at Saturn'],
+    x: ['Las dos naves alcanzaron la misma velocidad punta. Las marcas del motor muestran cuál empezó a ganar terreno antes.', 'Both ships reached the same top speed. The engine marks show which one started gaining ground first.'] },
+  UBIK_15: { at: 'miranda', t: ['Patín de prueba que rozó el pretil del puente de Miranda', 'Test skid that grazed the parapet of the Miranda bridge'],
+    x: ['La marca del roce se puede comparar con el punto correspondiente del registro de cabina.', 'The scrape mark can be matched against the same moment in the cockpit log.'] },
+  WOLFEN_6: { at: 'phobos', t: ['Tarjeta de cierre de pista en el Memorial Stickney', 'Track-closing card from the Stickney Memorial'],
+    x: ['La última firma es de la patrulla que comprobó que todos los vehículos habían vuelto.', 'The last signature belongs to the patrol that checked every vehicle had come back.'] },
+  BERLIN_10: { at: 'arcadia', t: ['Lámina de las dos rectas del viejo circuito berlinés', 'Print of the two straights of the old Berlin circuit'],
+    x: ['Superpuesta a un ensayo de SARUS, se ve qué reconocería un espectador del antiguo automovilismo.', 'Laid over a SARUS test run, it shows what a spectator of old motor racing would recognise.'] },
+  ALTAIR_16: { at: 'olympus', t: ['Resguardo de un resultado enviado de Marte a la Tierra', 'Receipt for a result sent from Mars to Earth'],
+    x: ['Dos sellos dan la hora de salida y la de llegada. En la fecha conmemorativa, el 12 de octubre de 2266, los separan unos catorce minutos: lo que tarda la luz.', 'Two stamps give the time sent and the time received. On the memorial date, 12 October 2266, about fourteen minutes separate them: the time light takes.'] },
+  EOS_24: { at: 'phobos', t: ['Plano de Stickney que la IA de a bordo proyecta sobre el hangar', 'Map of Stickney that the onboard AI projects over the hangar'],
+    x: ['Una sola coordenada recupera la puerta del antiguo puerto y deja ver qué ocupa su lugar en 2266.', 'A single coordinate brings back the gate of the old port and shows what stands in its place in 2266.'] },
+  VOSTOK_21: { at: 'triton', t: ['Cuaderno de patrulla orbital de Tritón', 'Triton orbital patrol notebook'],
+    x: ['Un esquema visto desde el polo norte de Neptuno muestra a Tritón recorriendo su órbita en sentido contrario al giro del planeta.', 'A sketch seen from Neptune’s north pole shows Triton running its orbit against the planet’s spin.'] },
+  AKO_23: { at: 'triton', t: ['Parte de visibilidad de largo alcance emitido desde la base de Tritón', 'Long-range visibility report issued from the Triton base'],
+    x: ['Anotadas sobre el mapa polar, las direcciones de las manchas oscuras se leen como un registro del viento.', 'Marked on the polar map, the directions of the dark streaks read like a wind record.'] },
+  SAILETOR_22: { at: 'pluto', t: ['Disco de horizonte de Virgil Fossae con la marca de Caronte en el reverso', 'Horizon disc from Virgil Fossae with Charon’s mark on the back'],
+    x: ['Para encontrar la luna, la piloto tiene que darle la vuelta al disco.', 'To find the moon, the pilot has to turn the disc over.'] },
+};
+const HKEY = 'sarus-houses';
+const hload = () => { try { return new Set(JSON.parse(localStorage.getItem(HKEY) || '[]')); } catch (e) { return new Set(); } };
+// devuelve true si el cajón se abre ahora por primera vez
+export function houseEarn(node, out) { if (out || !HOUSES[node]) return false; const s = hload(); if (s.has(node)) return false; s.add(node); try { localStorage.setItem(HKEY, JSON.stringify([...s])); } catch (e) { /* */ } return true; }
+export function housesReset() { try { localStorage.removeItem(HKEY); } catch (e) { /* */ } }

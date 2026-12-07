@@ -58,7 +58,7 @@ import { SHADOW_ONLY } from './ship.js';
 import { TrackPreview, rememberShape, shapeFor, sampleShape } from './trackshape.js';
 import { QUALITY, LITE, setQuality } from './quality.js';
 import { L as tr, LANG, setLang, applyDom, ord } from './i18n.js';
-import { openAtlas, atlasEarn, atlasLine, atlasReset, jaqueSave } from './atlas.js';
+import { openAtlas, atlasEarn, atlasLine, atlasReset, jaqueSave, houseEarn, housesReset } from './atlas.js';
 import { NODES, FAMILIES, LINEAGES, MOTTO } from './lore.js';
 import { SolarMap } from './solarmap.js';
 import { Training } from './training.js';
@@ -1016,7 +1016,7 @@ function menuAction(k) {
   else if (k === 'map') goMap();
   else if (k === 'training') startTraining('menu');
   else if (k === 'settings') openSettings();
-  else if (k === 'atlas') openAtlas($('atlas'), { circuits: CIRCUITS, done: G.done, beep: () => audio.beep(false), onClose: () => { if (!IS_TOUCH) document.querySelector('[data-menu="atlas"]')?.focus(); } });
+  else if (k === 'atlas') openAtlas($('atlas'), { circuits: CIRCUITS, done: G.done, fleet: G.fleet.map((s) => ({ def: s.def, node: s.model })), beep: () => audio.beep(false), onClose: () => { if (!IS_TOUCH) document.querySelector('[data-menu="atlas"]')?.focus(); } });
 }
 document.querySelectorAll('[data-menu]').forEach((b) => b.addEventListener('click', () => menuAction(b.dataset.menu)));
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { audio.beep(false); if (b.dataset.go === 'map') goMap(); else showMenu(); }));
@@ -1052,7 +1052,7 @@ document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click
 $('setBack').addEventListener('click', () => { $('settings').hidden = true; audio.beep(false); });
 $('setReset').addEventListener('click', () => {
   if (!confirm(tr('¿Borrar el progreso del campeonato (circuitos abiertos, récords, entrenamiento)?', 'Erase championship progress (open circuits, records, training)?'))) return;
-  atlasReset(); for (const k of ['sarus-jaque', 'sarus-unlocked', 'sarus-done', 'sarus-best', 'sarus-trained', 'sarus-lineage']) { try { localStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ } }
+  atlasReset(); housesReset(); for (const k of ['sarus-jaque', 'sarus-unlocked', 'sarus-done', 'sarus-best', 'sarus-trained', 'sarus-lineage']) { try { localStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ } }
   location.reload();
 });
 
@@ -1942,6 +1942,7 @@ function finish() {
   if (unlocking) unlock(nx.id);
   if (!G.ship.out) { G.done.add(G.circuitId); store.set('sarus-done', [...G.done]); }
   const atlasNew = atlasEarn(G.circuitId, r.pos, G.ship.out);
+  if (houseEarn(G.ship.def.node, G.ship.out)) atlasNew.push(`${tr('cajón de', 'drawer of')} ${G.ship.def.name}`);
   if (r.best < (G.best[G.circuitId] ?? Infinity)) { G.best[G.circuitId] = r.best; store.set('sarus-best', G.best); }
   const last = G.cup && G.cup.round === CIRCUITS.length - 1;
   if (last && !G.ship.out) jaqueSave({ house: G.ship.name, circuit: G.circuit.name, pos: ord(r.pos), time: fmt(r.finishedAt) });
