@@ -1,10 +1,13 @@
 {
   "name": "speed-racing-skies",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "",
   "scripts": {
     "build": "node build.mjs",
-    "dev": "npx http-server -c-1 ."
+    "dev": "npx http-server -c-1 .",
+    "build:android": "TARGET=android node build.mjs",
+    "android:sync": "npm run build:android && npx cap sync android",
+    "android:open": "npx cap open android"
   },
   "keywords": [],
   "author": "",
@@ -14,6 +17,9 @@
     "three": "^0.170.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
     "esbuild": "^0.24.0"
   },
   "private": true

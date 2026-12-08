@@ -1,0 +1,11 @@
+{
+  "appId": "com.visualnexusberlin.sarus",
+  "appName": "SARUS",
+  "webDir": "www",
+  "backgroundColor": "#0c0d0e",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}
