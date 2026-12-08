@@ -1,0 +1,52 @@
+# SARUS para Android (Capacitor): construye el APK de prueba y el paquete AAB para Google Play.
+# No publica nada en Play: deja los archivos como «artifacts» de la ejecución para descargarlos.
+# - APK de depuración: se instala directamente en un móvil Android para probar.
+# - AAB de lanzamiento: es lo que se sube a Play Console. Se firma solo si existen los secretos
+#   SARUS_UPLOAD_KEYSTORE_B64 (el .jks en base64), SARUS_UPLOAD_STORE_PASSWORD, SARUS_UPLOAD_KEY_ALIAS
+#   y SARUS_UPLOAD_KEY_PASSWORD; sin ellos sale sin firmar (sirve para comprobar que compila).
+name: Android SARUS
+on:
+  push:
+    branches: ['android/**', 'claude/google-play**']
+  workflow_dispatch:
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    env:
+      SARUS_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - name: Juego web en www/ y copia al proyecto Android
+        run: npm run android:sync
+      - name: Clave de subida (si está configurada)
+        env:
+          KS_B64: ${{ secrets.SARUS_UPLOAD_KEYSTORE_B64 }}
+        if: ${{ env.KS_B64 != '' }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "SARUS_UPLOAD_STORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+      - name: Compilar APK de prueba y AAB
+        working-directory: android
+        env:
+          SARUS_UPLOAD_STORE_PASSWORD: ${{ secrets.SARUS_UPLOAD_STORE_PASSWORD }}
+          SARUS_UPLOAD_KEY_ALIAS: ${{ secrets.SARUS_UPLOAD_KEY_ALIAS }}
+          SARUS_UPLOAD_KEY_PASSWORD: ${{ secrets.SARUS_UPLOAD_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug bundleRelease
+          ls -la app/build/outputs/apk/debug app/build/outputs/bundle/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sarus-${{ github.run_number }}-apk-prueba
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sarus-${{ github.run_number }}-aab-play
+          path: android/app/build/outputs/bundle/release/*.aab
+          retention-days: 14
