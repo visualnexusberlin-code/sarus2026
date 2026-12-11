@@ -217,6 +217,7 @@ export class Ship {
       const mi = this.midIdx && this.midIdx.get(o.geometry.attributes.position); if (mi) midOf.set(g, mi);
       g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
       for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', '_rim'].includes(k)) g.deleteAttribute(k);
+      for (const k of Object.keys(g.attributes)) if (g.attributes[k].isInterleavedBufferAttribute) g.setAttribute(k, g.attributes[k].clone());   // ships45_lite trae atributos intercalados: sin esto mergeGeometries falla (gpuType distinto) en móvil/lite
       if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
       if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
       if (!groups.has(o.material)) groups.set(o.material, []);

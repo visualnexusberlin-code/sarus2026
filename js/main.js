@@ -78,12 +78,14 @@ console.info(`[SRS] build ${BUILD}`);
 // ── Renderer / escena ──
 const canvas = document.getElementById('view');
 let renderer;
+window.__srsStage = 'webgl';
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', logarithmicDepthBuffer: !NOLOG });
 } catch (e) {
   window.__srsFail?.(tr('Este visor no permite gráficos 3D (WebGL). Ábrelo en Chrome, Safari o Firefox, desde una web o el enlace del juego.', 'This viewer does not support 3D graphics (WebGL). Open it in Chrome, Safari or Firefox, from a website or the game link.'));
   throw e;
 }
+window.__srsStage = 'escena';
 renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY.prStart));   // arranca prudente; la resolución adaptativa sube a 2 si sobra
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = QUALITY.shadows;

@@ -926,7 +926,19 @@
       if (!window.__srs || window.__srs.state === 'loading') window.__srsFail(ev.reason && ev.reason.message || ev.reason);
     });
     setTimeout(function () {
-      if (!window.__srs) window.__srsFail(/^es/i.test(navigator.language || '') ? 'El motor 3D no llegó a arrancar. Prueba a recargar la página.' : 'The 3D engine did not start. Try reloading the page.');
+      if (window.__srs) return;
+      // etapa a la que llegó el arranque: sin etapa = el código del juego ni empezó; 'webgl' = el navegador no entregó
+      // el contexto 3D (aceleración por hardware desactivada o GPU bloqueada); 'script'/'escena' = se quedó a medias.
+      var es = /^es/i.test(navigator.language || ''), st = window.__srsStage || 'none', gl = '?';
+      try { var c = document.createElement('canvas'); gl = c.getContext('webgl2') ? 'webgl2' : c.getContext('webgl') ? 'webgl1' : 'no-webgl'; } catch (x) { gl = 'no-webgl'; }
+      var hint = (st === 'webgl' || gl === 'no-webgl')
+        ? (es ? 'El navegador no da acceso a la tarjeta gráfica. Cierra el navegador del todo y vuelve a abrirlo, o activa la aceleración por hardware en Ajustes.' : 'The browser is not giving access to the graphics card. Quit the browser completely and reopen it, or turn on hardware acceleration in Settings.')
+        : (es ? 'El motor 3D no llegó a arrancar. Prueba a recargar la página.' : 'The 3D engine did not start. Try reloading the page.');
+      // estado de la descarga de la propia página: 'loading' = el HTML (con el código del juego dentro) aún no ha llegado entero
+      var rs = document.readyState, kb = '?';
+      try { var n = performance.getEntriesByType('navigation')[0]; if (n) kb = Math.round((n.transferSize || n.encodedBodySize || 0) / 1024) + 'KB' + (n.responseEnd ? '' : '…'); } catch (x) { /* */ }
+      if (st === 'none' && rs === 'loading') hint = es ? 'La página no ha terminado de descargarse. Revisa la conexión y recarga.' : 'The page has not finished downloading. Check the connection and reload.';
+      window.__srsFail(hint + ' [' + st + ' · ' + gl + ' · ' + rs + ' · ' + kb + ']');
     }, 30000);
   })();
 </script>
