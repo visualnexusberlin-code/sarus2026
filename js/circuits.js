@@ -721,13 +721,13 @@ CIRCUITS.push({
   far: 60000,
   rockets: true,
   sunFrom: 'helix',
-  camTrackUp: true,                // en el loop la cámara sigue la vertical del tablero
+  camTrackUp: true, dof: { race: [750, 3600, 2.2], intro: [700, 3300, 3.2] },                // en el loop la cámara sigue la vertical del tablero
   motes: true,
   atmosphere: {
     sunDir: new THREE.Vector3(-0.84, 0.49, 0.28).normalize(),
     baseDensity: 0.000022, heightDensity: 0.0, heightFalloff: 0.002, fogMax: 0.45,
     exposure: 1.0, saturation: 1.1, redKeep: 1,
-    bloom: { strength: 0.42, radius: 0.6, threshold: 0.86 },
+    bloom: { strength: 0.54, radius: 0.7, threshold: 0.86 },
     sky: {
       horizon: [0.016, 0.012, 0.022], zenith: [0.004, 0.004, 0.008], below: [0.014, 0.01, 0.018], zLow: -0.4, zHigh: 0.6,
       glow: [0.95, 0.73, 0.4], glowK: 0.05, glowExp: 8, haloCol: [0.95, 0.76, 0.55], halo: 0.04, haloExp: 60,

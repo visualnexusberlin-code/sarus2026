@@ -145,6 +145,28 @@ const sanitize = new ShaderPass({
     void main(){ vec4 c = texture2D(tDiffuse, vUv); gl_FragColor = vec4(sf(c.r), sf(c.g), sf(c.b), c.a == c.a ? c.a : 1.0); }`,
 });
 composer.addPass(sanitize);
+// profundidad de campo lejana (HELIX): lee la profundidad logarítmica que N8AO ya guarda; solo con AO (escritorio) y si la fase la pide
+const dof = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uFar: { value: 60000 }, uMax: { value: 0 }, uF0: { value: 700 }, uF1: { value: 3500 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse, tDepth; uniform float uFar, uMax, uF0, uF1; uniform vec2 uTexel; varying vec2 vUv;
+    float coc(vec2 uv){ float w = exp2(texture2D(tDepth, uv).r * log2(uFar + 1.0)) - 1.0; return uMax * smoothstep(uF0, uF1, w); }
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv); float r0 = coc(vUv);
+      if (r0 < 0.3) { gl_FragColor = c; return; }
+      vec3 acc = c.rgb; float wsum = 1.0;
+      for (int i = 0; i < 16; i++) {
+        float r = sqrt((float(i) + 0.5) / 16.0) * r0, a = float(i) * 2.39996;
+        vec2 uv = vUv + vec2(cos(a), sin(a)) * r * uTexel;
+        float w = smoothstep(r - 1.0, r + 0.5, coc(uv));          // lo nítido de delante no se derrama sobre el fondo
+        acc += texture2D(tDiffuse, uv).rgb * w; wsum += w;
+      }
+      gl_FragColor = vec4(acc / wsum, c.a);
+    }`,
+});
+dof.enabled = false;
+composer.addPass(dof);
 const B = CONFIG.atmosphere.bloom;
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth * QUALITY.bloomScale, innerHeight * QUALITY.bloomScale), B.strength, B.radius, B.threshold);
 // ligera: bloom a media resolución (la de serie) y sin los dos niveles más bajos, que a tan poca resolución
@@ -2434,6 +2456,15 @@ function tick(dt) {
   grade.uniforms.uAberr.value += ((sp * sp * 0.006 + (boostOn ? 0.008 : 0) + (inCircuit && G.ship.mega > 0 ? 0.008 : 0)) - grade.uniforms.uAberr.value) * Math.min(1, dt * 4);
   grade.uniforms.uBlur.value += ((Math.max(boostOn ? sp : 0, inCircuit && G.circuit?.cine !== false ? 0.5 * sp * sp : 0)) - grade.uniforms.uBlur.value) * Math.min(1, dt * 4);
 
+  { // profundidad de campo por fase (def.dof: [inicio, plena, píxeles] en carrera e intro)
+    const D = inCircuit && G.circuit?.dof, tgt = aoPass.enabled && aoPass.beautyRenderTarget?.depthTexture;
+    dof.enabled = !!(D && tgt && QUALITY.ao);
+    if (dof.enabled) {
+      const [f0, f1, px] = G.state === 'intro' ? D.intro : D.race, u = dof.uniforms;
+      u.tDepth.value = tgt; u.uFar.value = camera.far; u.uF0.value = f0; u.uF1.value = f1;
+      u.uMax.value = px * renderer.getPixelRatio(); u.uTexel.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
+    }
+  }
   updateLods(inCircuit, dt);
   if (!G.noRender) { if (CONFIG.post) composer.render(dt); else renderer.render(renderPass.scene, renderPass.camera); }
   input.endFrame();

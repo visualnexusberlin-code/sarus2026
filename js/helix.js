@@ -15,6 +15,7 @@ import { Track } from './track.js';
 import { DECK_SOLID } from './deckprofile.js';
 import { deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { LITE } from './quality.js';
+import { buildRaceRings } from './rings.js';
 
 const R = 36000 / (2 * Math.PI), XA = new THREE.Vector3(1, 0, 0), SPIN = 0.033;
 const SUN_ST = new THREE.Vector3(-0.84, 0.49, 0.28).normalize();     // sol en coordenadas de estación (prototipo)
@@ -63,9 +64,11 @@ export function helixSunDir() { return SUN_ST.clone().applyQuaternion(route().Q)
 
 // ── Atmósfera del prototipo: densidades gaussianas integradas a lo largo del rayo (haces de luz y vapor) ──
 function atmosphereGLSL(lite) {
+  const K = lite ? 1 : 3;          // bahías a cada lado del ojo con haz propio
   return /* glsl */`
  uniform vec3 eyeLocal;
- uniform float rays,steam,epoch,spinRad,lin;
+ uniform float rays,steam,epoch,spinRad,lin,aura;
+ uniform float openA[31],openB[31];
  vec3 OUT(vec3 c){ return pow(max(c,vec3(0.)),vec3(2.2))*lin; }     // el prototipo pintaba en pantalla: aquí pasa a lineal (tono y bloom del juego)
  vec3 localDir(vec3 d){ float ca=cos(spinRad),sa=sin(spinRad); return vec3(d.x,ca*d.y+sa*d.z,ca*d.z-sa*d.y); }
  float density(vec3 a,vec3 b,float depth,float unit){
@@ -74,6 +77,15 @@ function atmosphereGLSL(lite) {
   return exp(-radial)*max(0.,limit)*min(2.4,inv/unit);
  }
  float beam(vec3 a,vec3 d,float dist,vec3 center,vec3 width){ return density((a-center)/width,d/width,dist,width.z); }
+ // haz que entra por una abertura del costado al sol (ángulo ang, semiancho hw) en la bahía z0: elipsoide largo a lo largo de la luz
+ const vec3 BD=vec3(.8395,-.4897,-.2349);
+ float shaft(vec3 o,vec3 d,float depth,float ang,float hw,float z0){
+  vec3 P0=vec3(sin(ang)*1186.,-cos(ang)*1186.,z0), C=P0+BD*1500.;
+  vec3 T=vec3(cos(ang),sin(ang),0.), U=normalize(T-BD*dot(BD,T)), W=normalize(cross(BD,U));
+  vec3 sg=vec3(1500.,max(38.,1186.*hw*.5*length(T-BD*dot(BD,T))),70.);
+  vec3 a=o-C;
+  return density(vec3(dot(a,BD),dot(a,U),dot(a,W))/sg,vec3(dot(d,BD),dot(d,U),dot(d,W))/sg,depth,sg.y);
+ }
  float plume(vec3 a,vec3 d,float depth,vec3 origin,vec3 size){
   vec3 t=a-origin; float drift=sin(epoch*.6+origin.z); t.x-=.27*t.y+drift*4.; d.x-=d.y*.27;
   float v=density(t/size,d/size,depth,size.z);
@@ -82,7 +94,7 @@ function atmosphereGLSL(lite) {
  }
  vec3 atmosphereAt(vec3 colour,vec3 dir,float depth,float energy){
   vec3 o=eyeLocal;
-  if(abs(o.x)>2200.||depth<8.)return colour;
+  if(abs(o.x)>2200.||depth<4.)return colour;
   float f=0.;
   if(rays>0.){
    vec3 a=vec3(o.x,o.y+.58333*o.x,o.z+.33333*o.x); vec3 d=vec3(dir.x,dir.y+.58333*dir.x,dir.z+.33333*dir.x);
@@ -90,9 +102,17 @@ function atmosphereGLSL(lite) {
    f+=.56*beam(a,d,depth,vec3(-138.,-364.,-1134.),vec3(960.,197.,116.));
    f+=.59*beam(a,d,depth,vec3(-91.,-72.,756.),vec3(921.,156.,96.));
    f+=.66*beam(a,d,depth,vec3(-254.,-206.,-2243.),vec3(840.,158.,105.));
-   ${lite ? '' : `f+=.48*beam(a,d,depth,vec3(-204.,-394.,-64.),vec3(884.,43.,82.));
-   f+=.24*beam(a,d,depth,vec3(-154.,-105.,-1125.),vec3(870.,53.,92.));`}
-   f*=rays*energy*(.72+.48*max(0.,dot(dir,vec3(-.84,.49,.28))));
+   f*=.5;
+   // haces por cada abertura abierta del costado al sol, en las bahías cercanas (las cubiertas del prototipo deciden cuáles)
+   float kc=floor(o.z/375.+.5);
+   for(int j=-${K};j<=${K};j++){
+    float k=clamp(kc+float(j),-15.,15.); int ki=int(k+15.);
+    float z0=k*375.;
+    if(openA[ki]>.5) f+=1.15*shaft(o,dir,depth,-1.934,.31,z0);
+    if(openB[ki]>.5) f+=.8*shaft(o,dir,depth,-2.246,.104,z0);
+   }
+   float shimmer=.86+.14*sin(epoch*.37+o.z*.002);
+   f*=rays*energy*shimmer*(.62+.7*max(0.,dot(dir,vec3(-.84,.49,.28))));
   }
   float m=0.;
   if(steam>0.){
@@ -103,18 +123,33 @@ function atmosphereGLSL(lite) {
    m*=steam*(.94+.06*sin(epoch*.83));
   }
   float range=1.-smoothstep(1220.,2160.,abs(o.x));
-  vec3 c=mix(colour,vec3(.62,.656,.719),min(.68,m*.53*range));
-  return c+(vec3(1.,.836,.681)-.62*c)*min(.67,.325*f*range);
+  // bruma baja: se posa entre las torres sobre el suelo de la ciudad (y local −832) y se va con la altura
+  float y0=max(o.y+832.,0.), dy=dir.y, D=min(depth,7000.), H=95.;
+  float mv=abs(dy)<1.e-4 ? exp(-y0/H)*D : H/dy*exp(-y0/H)*(1.-exp(-clamp(dy*D/H,-30.,30.)));
+  mv=max(mv,0.)*(.8+.2*sin(o.z*.0021+epoch*.07));
+  float gm=(1.-exp(-mv/650.))*.55*range;
+  vec3 c=mix(colour,vec3(.47,.44,.47),gm);
+  c=mix(c,vec3(.62,.656,.719),min(.68,m*.53*range));
+  // el aire en sombra apaga lo lejano; los haces encienden el aire: contraste de catedral
+  c*=1.-.34*(1.-exp(-depth*.00045))*range;
+  c+=vec3(1.,.79,.56)*(1.-exp(-.8*f))*.82*range;
+  // aura: el aire del cilindro brilla hacia el sol y se carga de luz con la distancia
+  float fs=pow(max(0.,dot(dir,vec3(-.84,.49,.28))),5.);
+  c+=vec3(1.,.8,.6)*(.008+.12*fs)*(1.-exp(-depth*.0004))*aura*range;
+  return c;
  }
 `;
 }
+// aberturas del costado al sol que quedan abiertas en cada bahía k = −15…15 (misma lógica que las cubiertas)
+const OPEN_A = [], OPEN_B = [];
+for (let k = -15; k <= 15; k++) { OPEN_A.push((((k + 12) % 4 === 2 && k !== -2) || k === -1 || k === -4) ? 0 : 1); OPEN_B.push(k % 3 !== 0 ? 1 : 0); }
 
 // ── Ciudad y estructura del anillo (prototipo HELIX 06, sin cambios de diseño) ──
 function buildCity(T, skin, glow, lite, rt) {
   const root = new T.Group(), batches = {}, M = new T.Matrix4(), C = new T.Color(), pi = Math.PI, V = T.Vector3;
   const { frames, L } = rt, steps = frames.length;
   const atmosphere = atmosphereGLSL(lite);
-  root.userData.fx = { eyeLocal: { value: new V() }, rays: { value: 1 }, steam: { value: 1 }, epoch: { value: 0 }, spinRad: { value: 0 }, lin: { value: 1 } };
+  root.userData.fx = { eyeLocal: { value: new V() }, rays: { value: 1 }, steam: { value: 1 }, epoch: { value: 0 }, spinRad: { value: 0 }, lin: { value: 1 }, aura: { value: 1 }, openA: { value: OPEN_A }, openB: { value: OPEN_B } };
   root.userData.setView = function (camera, seconds) {
     const u = this.fx;
     u.eyeLocal.value.copy(camera.position).sub(root.position).applyAxisAngle(XA, -root.rotation.x);
@@ -196,8 +231,9 @@ function buildCity(T, skin, glow, lite, rt) {
     if (H > 107) {
       const cap = Math.min(39, H * 0.18);
       block(1 - t, x, -832 + H + cap / 2, z, w * 0.68, cap, d * 0.74, v * 1.1);
-      if (H > 355) { block(1, x, -832 + H + cap + 27, z, w * 0.51, 54, d * 0.43, 1.24); block(2, x, -832 + H + cap + 82, z, 4, 58, 4, 1.1); }
-      else if (H > 166) block(2, x, -832 + H + cap + 21, z, 5, 42, 5, 1.25);
+      // coronas redondeadas en lugar de agujas (Dear, 16 dic.: contornos demasiado picudos)
+      if (H > 355) { block(1, x, -832 + H + cap + 27, z, w * 0.51, 54, d * 0.43, 1.24); block(3, x, -832 + H + cap + 60, z, w * 0.42, 12, w * 0.42, 0.9, true); block(2, x, -832 + H + cap + 69, z, w * 0.3, 6, w * 0.3, 1.2, true); }
+      else if (H > 166) { block(2, x, -832 + H + cap + 6, z, w * 0.46, 10, w * 0.46, 1.1, true); block(3, x, -832 + H + cap + 13, z, w * 0.3, 5, w * 0.3, 0.9, true); }
     } else if (!lite && H > 51) block(3, x, -828 + H, z, w * 0.69, 8, d * 0.65, 1);
   }
   // costillas de servicio y bahías numeradas del collar; el detalle fino se queda cerca de la pista
@@ -252,14 +288,38 @@ function buildCity(T, skin, glow, lite, rt) {
       if (h > 220) block(2, x, -832 + h + 31, z, 315 / m, 62, 90, 0.9);
     }
   }
+  // ── Torre colgante (Dear, 16 dic.): nace en la bóveda y baja por debajo de la cima del loop (y 532), a ~300 m del tablero ──
+  {
+    const X = 250, Z = -450, top = 880, bottom = 392;
+    let near = 1e9; for (const { local: q } of frames) if (q.y > bottom - 120) near = Math.min(near, Math.hypot(q.x - X, q.z - Z));
+    root.userData.spireClear = near;
+    block(3, X, top + 20, Z, 230, 40, 230, 0.62, true);                       // collar de anclaje bajo los bloques de la bóveda
+    block(2, X, top - 2, Z, 236, 5, 236, 1.25, true);
+    for (const a of [0, 1, 2, 3]) { const c = Math.cos(a * Math.PI / 2 + 0.4) * 96, sn = Math.sin(a * Math.PI / 2 + 0.4) * 96; block(3, X + c, top - 70, Z + sn, 10, 150, 10, 0.7); }
+    block(3, X, (top + bottom) / 2, Z, 34, top - bottom, 34, 0.8, true);       // núcleo
+    const tiers = 11;
+    for (let n = 0; n < tiers; n++) {
+      const t = n / (tiers - 1), y = top - 30 - n * 40, w = 168 * (1 - t) ** 1.25 + 46;
+      block(n % 2, X, y, Z, w, 31, w, 0.9 + 0.12 * (n % 3), true);              // pisos con ventanas
+      block(2, X, y - 17.5, Z, w + 5, 4, w + 5, n % 3 === 1 ? 1.35 : 0.95, true); // cornisas, una de cada tres encendida
+      if (n % 3 === 2) block(3, X, y - 26, Z, w * 0.7, 10, w * 0.7, 0.6, true);
+    }
+    block(1, X, bottom + 18, Z, 40, 30, 40, 1.15, true);
+    block(2, X, bottom, Z, 30, 6, 30, 1.4, true);                             // farol inferior
+    block(3, X, bottom - 14, Z, 16, 22, 16, 0.95, 'orb');
+  }
   for (const [x, y, z, r] of [[-497, -313, 655, 26], [-584, -231, 532, 13], [-587, -282, 495, 8], [632, -187, -473, 34], [695, -125, -340, 16]]) { block(3, x, y, z, r * 2, r * 2, r * 2, 1.08, 'orb'); block(2, x, y, z, 2 * r + 2, 1.6, 2 * r + 2, 0.98, true); }
   const grid = (m) => { const e = m.elements, i = Math.round(e[12] / 55) + 12, j = Math.round((5970 - e[14]) / 60); return i >= 0 && i < nx && j >= 0 && j < nz && e[13] < -400 && e[13] > -840 ? j * nx + i : -1; };
   const cover = (k, h) => { let sum = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { if (!(i || j) || k % nx + i < 0 || k % nx + i >= nx) continue; const rise = Math.max(0, (heights[k + nx * j + i] || 0) - h); sum += rise / Math.sqrt(rise * rise + (i && j ? 4600 : 1820)); } return sum / 8; };
   const cityVS = /* glsl */`
-  varying vec3 cityPos;varying vec3 solar;varying float localHeight;varying vec2 st;varying vec3 P,N,col;
+  #include <common>
+  #include <logdepthbuf_pars_vertex>
+  varying vec3 cityPos;varying vec3 solar;varying float localHeight;varying vec2 st;varying vec3 P,N,col;varying float seed;varying vec3 base;
   attribute vec4 tile;attribute vec2 occlusion;varying float occ;
-  void main(){solar=mat3(modelMatrix)*normalize(vec3(-.84,.49,.28));cityPos=(instanceMatrix*vec4(position,1.)).xyz;localHeight=5729.578-length(vec2(5729.578-cityPos.y,cityPos.z));occ=mix(occlusion.x,occlusion.y,position.y+.5);st=.5*(floor(uv*2.)+fract(uv*2.)*tile.xy+tile.zw);P=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
-  N=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);col=instanceColor;gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);}`;
+  void main(){seed=fract(sin(float(gl_InstanceID)*12.9898+tile.x*78.233)*43758.5453);base=(instanceMatrix*vec4(0.,-.5,0.,1.)).xyz;solar=mat3(modelMatrix)*normalize(vec3(-.84,.49,.28));cityPos=(instanceMatrix*vec4(position,1.)).xyz;localHeight=5729.578-length(vec2(5729.578-cityPos.y,cityPos.z));occ=mix(occlusion.x,occlusion.y,position.y+.5);st=.5*(floor(uv*2.)+fract(uv*2.)*tile.xy+tile.zw);P=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+  N=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);col=instanceColor;gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
+  #include <logdepthbuf_vertex>
+  }`;
   const cityFS = /* glsl */`${atmosphere}
  uniform sampler2D sunDepth;uniform float omitRoad;
  float castLight(vec3 q){
@@ -270,8 +330,12 @@ function buildCity(T, skin, glow, lite, rt) {
   return 1.-t*smoothstep(8.,23.,delta);
  }
   uniform sampler2D skin,glow;uniform float power,air,aoPower;
-  varying vec3 cityPos;varying vec3 solar;varying float localHeight;varying vec2 st;varying vec3 P,N,col;varying float occ;
+  #include <logdepthbuf_pars_fragment>
+  varying vec3 cityPos;varying vec3 solar;varying float localHeight;varying vec2 st;varying vec3 P,N,col;varying float occ;varying float seed;varying vec3 base;
+  float h1(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
   void main(){
+   #include <logdepthbuf_fragment>
    vec3 L=normalize(solar),V=normalize(cameraPosition-P),n=normalize(N);
    float depth=length(P-cameraPosition),r=length(vec2(cityPos.x,localHeight));
    float shade=mix(.07,1.,castLight(cityPos));
@@ -281,12 +345,31 @@ function buildCity(T, skin, glow, lite, rt) {
    float ao=clamp(1.-aoPower*(occ*.81+.18*smoothstep(990.,1130.,r)+.26*max(0.,dot(vec2(n.x,n.y),vec2(cityPos.x,localHeight)/max(1.,r)))),.11,1.);
    vec3 texel=texture2D(skin,st).rgb;
    vec3 al=max(vec3(.02),(texel-.35)*1.24+.35)*col;
+   // volumen y desgaste (segunda pasada, 16 dic.): tono propio por pieza, chorreones verticales, base más oscura
+   float hb=localHeight-(5729.578-length(vec2(5729.578-base.y,base.z)));          // altura sobre la base de la pieza
+   bool inner=localHeight<-300.&&length(vec2(cityPos.x,localHeight))<1100.;
+   al*=.78+.42*seed;
+   float face=cityPos.x*abs(n.z)+cityPos.z*abs(n.x);
+   float streak=vn(vec2(face*.35,localHeight*.012))*.6+vn(vec2(face*1.7,localHeight*.05))*.4;
+   al*=1.-.28*smoothstep(.45,.95,streak)*(1.-abs(n.y));
+   if(inner) al*=mix(.42,1.,smoothstep(0.,90.,hb))*(.9+.2*smoothstep(-830.,-500.,localHeight));
    float civic=step(.5,st.y);
    float trim=smoothstep(.02,.05,abs(fract(localHeight*.026)-.5));
    al*=1.-.33*civic*(1.-trim);
    vec3 c=al*(vec3(.29,.335,.425)*ao*(1.-.5*canopy)+sun*power*vec3(1.87,1.47,1.25)*sqrt(ao));
    vec3 lit=texture2D(glow,st).rgb;
    vec3 halo=texture2D(glow,st,2.4).rgb;
+   {   // ventanas por zonas: barrios enteros a media luz, plantas apagadas, tonos distintos; de lejos, brillo suave sin rejilla
+    vec2 cell=vec2(floor(face/5.3),floor(localHeight/4.1));
+    float district=vn(vec2(cityPos.x,cityPos.z)*.0021+3.1)*.7+vn(vec2(cityPos.x,cityPos.z)*.009)*.3;
+    float on=step(mix(.9,.55,smoothstep(.25,.8,district)),h1(cell+seed*91.));
+    on*=step(.38,h1(vec2(cell.y,seed*37.)));                              // plantas enteras a oscuras
+    vec3 tone=mix(vec3(1.,.72,.42),vec3(1.,.9,.76),h1(cell*1.7));
+    tone=mix(tone,vec3(.78,.8,1.),step(.9,h1(cell*2.3)));
+    float far=smoothstep(500.,2600.,length(P-cameraPosition));
+    lit=lit*tone*mix(on*1.15,.32,far);
+    halo*=mix(.55,.9,district);
+   }
    c+=(lit*vec3(1.12,1.02,.96)+halo*vec3(.35,.25,.19))*(1.-.4*sun);
    float spec=pow(max(0.,dot(normalize(V+L),n)),23.);
    c+=vec3(.78,.48,.29)*spec*shade*power*ao;
@@ -296,10 +379,10 @@ function buildCity(T, skin, glow, lite, rt) {
    float shaft=1.-smoothstep(6.,96.,abs(band-101.));
    float forwardLight=pow(max(0.,dot(-V,L)),4.);
    float inside=1.-smoothstep(1530.,5100.,abs(cameraPosition.x));
-   float haze=(.085+.89*inside)*(1.-exp(-depth*.000432*air));
+   float haze=(.07+.8*inside)*(1.-exp(-depth*.00033*air));
    float vapor=air*inside;
    float sunset=smoothstep(2300.,4700.,depth)*inside;
-   vec3 mist=mix(vec3(.47,.445,.495),vec3(.95,.765,.635),.18+.65*forwardLight+.15*shade);
+   vec3 mist=mix(vec3(.34,.322,.36),vec3(.95,.765,.635),.12+.6*forwardLight+.12*shade);
    mist=mix(mist,vec3(.30,.298,.365)+vec3(.17,.115,.082)*forwardLight,sunset*.90);
    float sunCurtain=smoothstep(30.,166.,localHeight+cityPos.x*.61);
    float scatter=pow(max(0.,dot(-V,normalize(vec3(-.69,.28,-.71)))),6.);
@@ -386,7 +469,7 @@ function buildCity(T, skin, glow, lite, rt) {
       }
     }
     if (i % (steps / 8) === 0) {
-      for (const s of [-1, 1]) { box(i, s * 21, 6, 0, 3, 20, 5, side); box(i, s * 19.44, 7, 0, 0.22, 9, 1.8, amber); }
+      for (const s of [-1, 1]) { box(i, s * 21, 6, 0, 3, 20, 5, side); box(i, s * 19.44, 7, 0, 0.22, 9, 1.8, [0.98, 0.8, 0.6]); }
       box(i, 0, 16, 0, 45, 2, 5, side); box(i, 0, 15, 0, 31, 0.22, 1, [0.98, 0.83, 0.66]);
     }
     // pilas hasta el suelo de la ciudad donde el viaducto va bajo y casi a nivel (antes solo bajo la recta de salida)
@@ -406,8 +489,12 @@ function buildCity(T, skin, glow, lite, rt) {
   for (const [key, data, size] of [['position', xyz, 3], ['color', colors, 3], ['uv', uvs, 2]]) geo.setAttribute(key, new T.Float32BufferAttribute(data, size));
   geo.computeBoundingSphere();
   const road = new T.Mesh(geo, new T.ShaderMaterial({ side: T.DoubleSide, vertexColors: true, uniforms: { air: { value: 1 }, power: { value: 1 }, skin: { value: skin }, lengthM: { value: L } }, vertexShader: /* glsl */`
+ #include <common>
+ #include <logdepthbuf_pars_vertex>
  varying vec3 c,eye,loc;varying vec2 lane;
- void main(){c=color;lane=uv;loc=position;vec4 p=modelViewMatrix*vec4(position,1.);eye=p.xyz;gl_Position=projectionMatrix*p;}`, fragmentShader: /* glsl */`${atmosphere}
+ void main(){c=color;lane=uv;loc=position;vec4 p=modelViewMatrix*vec4(position,1.);eye=p.xyz;gl_Position=projectionMatrix*p;
+ #include <logdepthbuf_vertex>
+ }`, fragmentShader: /* glsl */`${atmosphere}
  uniform sampler2D sunDepth;uniform float omitRoad;
  float compareSun(vec2 uv,float x){ vec4 both=texture2D(sunDepth,uv); float delta=dot(mix(both.rg,both.ba,omitRoad),vec2(4080.,15.9375))-1600.+x; return smoothstep(13.,31.,delta); }
  float castLight(vec3 q){
@@ -418,8 +505,10 @@ function buildCity(T, skin, glow, lite, rt) {
   float r=mix(compareSun(uv+vec2(0.,d.y),q.x),compareSun(uv+d,q.x),f.x);
   return 1.-mix(l,r,f.y);
  }
+ #include <logdepthbuf_pars_fragment>
  varying vec3 c,eye,loc;varying vec2 lane;uniform sampler2D skin;uniform float air,power,lengthM;
  void main(){
+ #include <logdepthbuf_fragment>
  float depth=length(eye),x=abs(lane.x),s=lane.y;
  float shade=castLight(loc);
  vec3 panelSkin=texture2D(skin,vec2(.51,.01)+.48*fract(vec2(s*.005,loc.y*.028))).rgb;
@@ -479,8 +568,14 @@ function buildSky(T, atmosphere, fx, jTex, gTex) {
   const mat = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, fog: false,
     uniforms: { ...fx, power: { value: 1 }, scaleSky: { value: 1 }, g: { value: gTex }, j: { value: jTex } },
-    vertexShader: /* glsl */`varying vec3 dir,wdir;void main(){dir=position;wdir=mat3(modelMatrix)*position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    vertexShader: /* glsl */`
+#include <common>
+#include <logdepthbuf_pars_vertex>
+varying vec3 dir,wdir;void main(){dir=position;wdir=mat3(modelMatrix)*position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+#include <logdepthbuf_vertex>
+}`,
     fragmentShader: /* glsl */`${atmosphere}
+#include <logdepthbuf_pars_fragment>
 varying vec3 dir,wdir;uniform sampler2D g,j;uniform float power,scaleSky;
 vec3 planet(vec3 d,vec3 p,float r,sampler2D t,vec3 bg,float gas){
  p=normalize(p);vec3 h=normalize(cross(p,vec3(0.,1.,0.))),v=cross(h,p);
@@ -496,6 +591,7 @@ vec3 planet(vec3 d,vec3 p,float r,sampler2D t,vec3 bg,float gas){
  return mix(bg,c,edge)+vec3(.18,.16,.13)*exp(-abs(a-1.)*56.)*max(l,0.);
 }
 void main(){
+ #include <logdepthbuf_fragment>
  vec3 d=normalize(dir);vec3 p=floor(d*630.);
  float a=fract(sin(dot(p,vec3(37.1,97.3,17.7)))*4275.93);
  vec3 c=vec3(.008,.012,.026)+vec3(.78,.86,1.)*max(0.,(a-.996)*232.);
@@ -509,6 +605,160 @@ void main(){
   return sky;
 }
 
+// Materiales del juego dentro del aire del anillo: mismo cálculo de haces, bruma y aura que la ciudad
+function haze(m, city) {
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (sh, r) => {
+    prev?.call(m, sh, r);
+    Object.assign(sh.uniforms, city.userData.fx);
+    sh.vertexShader = 'varying vec3 vHxW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vHxW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = city.userData.atmosphere + 'varying vec3 vHxW;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>',
+      '{ vec3 wd = vHxW - cameraPosition; float dp = length(wd); vec3 lc = pow(max(gl_FragColor.rgb / lin, vec3(0.)), vec3(1. / 2.2)); gl_FragColor.rgb = OUT(atmosphereAt(lc, localDir(wd / dp), dp, 1.)); }\n#include <tonemapping_fragment>');
+  };
+  m.customProgramCacheKey = () => prevKey() + '|helixAir';
+  return m;
+}
+
+// ── Vida de la ciudad (Dear, 16 dic.): luces que corren por las avenidas, transportes entre torres, zepelines y sondas ──
+// Todo en coordenadas planas de estación (x, y, z = arco) y curvado al anillo como la ciudad; hijo del grupo de la ciudad.
+const LIGHT_VS = /* glsl */`
+  #include <common>
+  #include <logdepthbuf_pars_vertex>
+  uniform float epoch, uFlow; attribute vec4 aLane; attribute vec4 aLook; attribute vec3 aTint; varying vec3 vTint; varying float vA;
+  void main(){
+    vec3 p = position;
+    if (uFlow > .5) {                       // aLane: x, y, z0, velocidad (m/s; signo = sentido); aLook.w: 0 a lo largo, 1 de través
+      float run = aLane.z + aLane.w * epoch;
+      if (aLook.w < .5) p = vec3(aLane.x, aLane.y, mod(run + 6000., 12000.) - 6000.);
+      else p = vec3(mod(run + 700., 1400.) - 700., aLane.y, aLane.x);
+      float q = p.z / 5729.578, r = 5729.578 - p.y; p = vec3(p.x, 5729.578 - r * cos(q), r * sin(q));
+    }
+    vec4 mv = modelViewMatrix * vec4(p, 1.); float d = -mv.z;
+    float blink = aLook.y > 0. ? step(.82, fract(epoch * aLook.y + aLook.z)) : 1.;
+    vA = blink * exp(-d * .00042) * smoothstep(6., 40., d);
+    vTint = aTint;
+    gl_PointSize = clamp(aLook.x * 1100. / d, 1.1, 9.);
+    gl_Position = projectionMatrix * mv;
+    #include <logdepthbuf_vertex>
+  }`;
+const LIGHT_FS = /* glsl */`
+  #include <common>
+  #include <logdepthbuf_pars_fragment>
+  varying float vA; varying vec3 vTint;
+  void main(){
+    #include <logdepthbuf_fragment>
+    vec2 c = gl_PointCoord * 2. - 1.; float a = exp(-dot(c, c) * 3.2) * vA;
+    if (a < .004) discard;
+    gl_FragColor = vec4(vTint * a, 1.);
+  }`;
+function lightPoints(T, n, flow, fx) {
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3));
+  g.setAttribute('aLane', new T.BufferAttribute(new Float32Array(n * 4), 4));
+  g.setAttribute('aLook', new T.BufferAttribute(new Float32Array(n * 4), 4));
+  g.setAttribute('aTint', new T.BufferAttribute(new Float32Array(n * 3), 3));
+  const m = new T.ShaderMaterial({
+    uniforms: { epoch: fx.epoch, uFlow: { value: flow ? 1 : 0 } }, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+    vertexShader: LIGHT_VS,
+    fragmentShader: LIGHT_FS,
+  });
+  const pts = new T.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 4;
+  return pts;
+}
+function buildLife(T, rt, city, lite, own) {
+  const group = new T.Group(); group.name = 'HELIX vida';
+  const fx = city.userData.fx, frames = rt.frames, V = T.Vector3;
+  let seed = 9047; const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+  const trackGap = (x, y, z) => { let d = 1e9; for (let i = 0; i < frames.length; i += 2) { const q = frames[i].local; d = Math.min(d, Math.hypot(q.x - x, q.y - y, q.z - z)); } return d; };
+
+  // 1) luces de calle: corren por las avenidas a ras de suelo, casi invisibles salvo de cerca y entre la bruma
+  {
+    const lanes = [];
+    for (let i = 0; i < 24; i++) { const x = (i - 12) * 55 + 27.5; if (Math.abs(x) < 500) lanes.push([x, 0]); }
+    for (let j = 0; j < 200; j += 3) { const z = 5970 - j * 60 - 30; if (Math.abs(z) < 3400) lanes.push([z, 1]); }
+    const per = lite ? 14 : 34, n = lanes.length * per, P = lightPoints(T, n, true, fx);
+    const A = P.geometry.attributes.aLane.array, K = P.geometry.attributes.aLook.array, C = P.geometry.attributes.aTint.array;
+    let k = 0;
+    for (const [c, across] of lanes) for (let q = 0; q < per; q++, k++) {
+      const dir = q % 2 ? 1 : -1, warm = rand();
+      A.set([c + dir * 2.2, -828 + rand() * 2, rand() * 12000, dir * (9 + rand() * 9)], k * 4);
+      K.set([0.9 + rand() * 0.5, 0, 0, across], k * 4);
+      C.set(dir > 0 ? [1.0 * 0.55, 0.78 * 0.55, 0.52 * 0.55] : [0.9 * 0.45, 0.22 * 0.45, 0.12 * 0.45], k * 3);
+      if (warm > 0.93) C.set([0.55, 0.62, 0.75], k * 3);
+    }
+    group.add(P); own.push(P.geometry, P.material);
+  }
+  // 2) transportes por los corredores bajos (entre torres, bajo el viaducto): cápsulas con faros y piloto rojo
+  const piers = frames.filter((q) => q.local.y < -540).map((q) => q.local.x);   // bajo el viaducto bajo hay pilas: los corredores las evitan
+  const pods = [], podN = lite ? 36 : 84;
+  const podMat = haze(new T.MeshStandardMaterial({ color: 0x5a5260, roughness: 0.45, metalness: 0.6, emissive: 0x241810 }), city);
+  const podGeo = new T.CapsuleGeometry(1.6, 9, 3, 8).rotateX(Math.PI / 2);
+  const podMesh = new T.InstancedMesh(podGeo, podMat, podN); podMesh.frustumCulled = false; group.add(podMesh); own.push(podGeo, podMat);
+  const podL = lightPoints(T, podN * 2, false, fx); group.add(podL); own.push(podL.geometry, podL.material);
+  for (let i = 0; i < podN; i++) {
+    let x; do { x = (Math.floor(rand() * 18) - 9) * 55 + 27.5; } while (Math.abs(x) < 40 || piers.some((px) => Math.abs(px - x) < 26));
+    const y = -775 + rand() * 70, v = (rand() < 0.5 ? -1 : 1) * (28 + rand() * 30);
+    pods.push({ x, y, z0: rand() * 6400, v, ph: rand() * 6 });
+    podL.geometry.attributes.aLook.array.set([1.6, 0, 0, 0, 1.2, 1.3, rand(), 0], i * 8);
+    podL.geometry.attributes.aTint.array.set([1.0, 0.86, 0.66, 1.0, 0.12, 0.06], i * 6);
+  }
+  // 3) zepelines: lentos, altos, en pasillos que no cruzan el tablero (se comprueba con la ruta)
+  const zeps = [], zepGeo = [], hullMat = haze(new T.MeshStandardMaterial({ color: 0xc9b8a4, roughness: 0.62, metalness: 0.15 }), city);
+  const gondMat = haze(new T.MeshStandardMaterial({ color: 0x2d2630, roughness: 0.5, metalness: 0.5, emissive: 0xffa860, emissiveIntensity: 0.55 }), city);
+  {
+    const hull = new T.SphereGeometry(1, 28, 14).scale(17, 17, 70);
+    const fins = []; for (let a = 0; a < 4; a++) fins.push(new T.BoxGeometry(1.2, 15, 16).translate(0, 19, -58).rotateZ(a * Math.PI / 2 + Math.PI / 4));
+    const bands = [-30, -8, 14, 36].map((z) => new T.TorusGeometry(17.2 * Math.sqrt(1 - (z / 70) ** 2), 0.5, 6, 40).translate(0, 0, z));
+    const body = mergeGeometries([hull, ...fins, ...bands].map((g) => { g.deleteAttribute('uv'); return g; })); [hull, ...fins, ...bands].forEach((g) => g.dispose());
+    const gond = new T.BoxGeometry(6, 5, 26).translate(0, -18.5, 6); gond.deleteAttribute('uv');
+    zepGeo.push(body, gond); own.push(body, gond, hullMat, gondMat);
+    const cands = [];
+    for (const x of [-620, -470, -320, 320, 470, 620]) for (const y of [-470, -400, -330, -250, -180, -100, -20, 60, 140]) {
+      if (Math.hypot(x, y) > 1060) continue;
+      let gap = 1e9; for (let z = -3000; z <= 3000; z += 100) gap = Math.min(gap, trackGap(x, y, z));
+      if (gap > 115) cands.push([x, y, gap]);
+    }
+    cands.sort((a, b) => b[2] - a[2]);
+    const picks = []; for (const c of cands) { if (picks.every((p) => Math.abs(p[0] - c[0]) > 140 || Math.abs(p[1] - c[1]) > 150)) picks.push(c); if (picks.length >= (lite ? 3 : 6)) break; }
+    for (const [x, y] of picks) {
+      const zg = new T.Group(), b = new T.Mesh(body, hullMat), gd = new T.Mesh(gond, gondMat); b.castShadow = true; zg.add(b, gd); group.add(zg);
+      zeps.push({ g: zg, x, y, z0: rand() * 6000, v: (rand() < 0.5 ? -1 : 1) * (7 + rand() * 6), ph: rand() * 6 });
+    }
+  }
+  const zepL = lightPoints(T, zeps.length * 3, false, fx); group.add(zepL); own.push(zepL.geometry, zepL.material);
+  zeps.forEach((_, i) => { zepL.geometry.attributes.aLook.array.set([3.2, 0.7, i * 0.3, 0, 3.2, 0.7, i * 0.3 + 0.5, 0, 2.4, 0, 0, 0], i * 12); zepL.geometry.attributes.aTint.array.set([1, 0.15, 0.08, 0.3, 1, 0.4, 1, 0.8, 0.55], i * 9); });
+  console.info(`[SRS] HELIX vida: ${zeps.length} zepelines, ${podN} transportes`);
+
+  const M = new T.Matrix4(), Qt = new T.Quaternion(), S1 = new V(1, 1, 1), p = new V(), turn = new T.Quaternion().setFromAxisAngle(new V(0, 1, 0), Math.PI);
+  const place = (x, y, z, back, out) => { p.set(x, y, z); bend(p); Qt.setFromAxisAngle(XA, -z / R); if (back) Qt.multiply(turn); return out ? out.compose(p, Qt, S1) : p; };
+  const wrap = (z, span) => ((z % (2 * span)) + 3 * span) % (2 * span) - span;
+  const tmp = new V(), off = new V();
+  return {
+    group, zeps,
+    update(t) {
+      const pa = podL.geometry.attributes.position.array;
+      pods.forEach((o, i) => {
+        const z = wrap(o.z0 + o.v * t, 3200), y = o.y + 1.5 * Math.sin(t * 0.7 + o.ph);
+        place(o.x, y, z, o.v < 0, M); podMesh.setMatrixAt(i, M);
+        const dz = o.v > 0 ? 1 : -1;
+        tmp.copy(place(o.x, y, z + dz * 6.5)); pa.set([tmp.x, tmp.y, tmp.z], i * 6);
+        tmp.copy(place(o.x, y + 0.6, z - dz * 6.5)); pa.set([tmp.x, tmp.y, tmp.z], i * 6 + 3);
+      });
+      podMesh.instanceMatrix.needsUpdate = true; podL.geometry.attributes.position.needsUpdate = true;
+      const za = zepL.geometry.attributes.position.array;
+      zeps.forEach((o, i) => {
+        const z = wrap(o.z0 + o.v * t, 3300), y = o.y + 4 * Math.sin(t * 0.13 + o.ph);
+        place(o.x, y, z, o.v < 0, M); M.decompose(o.g.position, o.g.quaternion, off);
+        const dz = o.v > 0 ? 1 : -1;
+        tmp.copy(place(o.x, y + 17.5, z + dz * 10)); za.set([tmp.x, tmp.y, tmp.z], i * 9);
+        tmp.copy(place(o.x, y, z - dz * 66)); za.set([tmp.x, tmp.y, tmp.z], i * 9 + 3);
+        tmp.copy(place(o.x, y - 21.5, z + dz * 6)); za.set([tmp.x, tmp.y, tmp.z], i * 9 + 6);
+      });
+      zepL.geometry.attributes.position.needsUpdate = true;
+    },
+  };
+}
+
 export function buildHelix(def, { world, own, srcMat }) {
   const T0 = performance.now();
   const rt = route(), { frames, Q, tilt } = rt, steps = frames.length;
@@ -520,7 +770,7 @@ export function buildHelix(def, { world, own, srcMat }) {
   const upAt = (f) => { const x = f * steps, i = Math.floor(x) % steps, j = (i + 1) % steps, t = x - Math.floor(x); return W[i].up.clone().lerp(W[j].up, t).normalize(); };
   const gravUp = (p, out) => { _l.copy(p).applyQuaternion(Qi); return out.set(0, R - _l.y, -_l.z).normalize().applyQuaternion(Q); };
   const track = new Track(null, { points: W.map((w) => w.p), width: 32, inSectorOrder: false, sectors: [0, 0.25, 0.5, 0.75], upAt, gravUp, widen: 0 });
-  track.gravUp = gravUp; track.loopRange = rt.loop;
+  track.gravUp = gravUp; track.loopRange = rt.loop; track.helixRoute = rt;
   // gravedad de giro (Dear, 16 dic. 2026): dirección del giro en cada punto; ?nogiro la quita para comparar.
   // k = 0,28 deja el efecto en ±45 % del peso a 600 km/h (el Coriolis real a esa velocidad casi lo duplicaría o anularía)
   if (!new URLSearchParams(location.search).has('nogiro')) {
@@ -548,6 +798,8 @@ export function buildHelix(def, { world, own, srcMat }) {
     buoy: reflectorMaterial(def.paint.buoy), guide: amberGuideMaterial(def.paint.guide),
   };
   Object.values(MT).forEach((m) => own.push(m));
+  // el tablero respira el mismo aire que la ciudad: haces, bruma baja y aura (antes quedaba negro y recortado a lo lejos)
+  for (const k of ['deck', 'guard', 'edge', 'under']) haze(MT[k], city);
   // barrido con atributos de pista exactos (s, x, h, máscara): en el loop la planta no sirve para localizar vértices
   const sweep = (s0, s1, stp, prof, closed, kind, vScale = 20) => {
     const rows = Math.max(1, Math.round((s1 - s0) / stp)), m = prof.length;
@@ -596,6 +848,39 @@ export function buildHelix(def, { world, own, srcMat }) {
   const sky = buildSky(THREE, city.userData.atmosphere, city.userData.fx, tex('helix-jupiter.jpg'), tex('helix-ganimedes.jpg'));
   world.add(sky); own.push(sky.geometry, sky.material);
 
+  // ── Vida: luces de avenida, transportes, zepelines (en la ciudad) y sondas junto a la pista ──
+  const life = buildLife(THREE, rt, city, lite, own); city.add(life.group); city.userData.life = life;
+  const drones = [], dN = lite ? 10 : 22, dMat = haze(new THREE.MeshStandardMaterial({ color: 0x3b3540, roughness: 0.4, metalness: 0.8, emissive: 0x1a0f08 }), city);
+  const dGeo = mergeGeometries([new THREE.SphereGeometry(1.5, 14, 10), new THREE.TorusGeometry(2.9, 0.32, 6, 24).rotateX(Math.PI / 2), new THREE.BoxGeometry(7.5, 0.25, 0.6)].map((g) => { g.deleteAttribute('uv'); return g; }));
+  const dMesh = new THREE.InstancedMesh(dGeo, dMat, dN); dMesh.frustumCulled = false; world.add(dMesh); own.push(dGeo, dMat);
+  const dL = lightPoints(THREE, dN, false, city.userData.fx); world.add(dL); own.push(dL.geometry, dL.material);
+  for (let i = 0; i < dN; i++) {
+    const s = track.wrap((i + 0.3 + 0.4 * Math.sin(i * 7.1)) / dN * L), side = i % 2 ? 1 : -1;
+    track.sample(s, F);
+    drones.push({ c: F.pos.clone().addScaledVector(F.right, side * (46 + 26 * Math.abs(Math.sin(i * 3.7)))).addScaledVector(F.up, 14 + 20 * Math.abs(Math.sin(i * 1.9))), r: F.right.clone(), u: F.up.clone(), t: F.tan.clone(), ph: i * 1.7 });
+    dL.geometry.attributes.aLook.array.set([1.5, 0.9, i * 0.37, 0], i * 4);
+    dL.geometry.attributes.aTint.array.set(i % 3 ? [1, 0.62, 0.3] : [0.45, 0.8, 1], i * 3);
+  }
+  const _dm = new THREE.Matrix4(), _dq = new THREE.Quaternion(), _dp = new THREE.Vector3(), _ds = new THREE.Vector3(1, 1, 1), _dy = new THREE.Vector3(0, 1, 0);
+  const moveDrones = (time) => {
+    const pa = dL.geometry.attributes.position.array;
+    drones.forEach((d, i) => {
+      const a = time * 0.35 + d.ph;
+      _dp.copy(d.c).addScaledVector(d.t, 9 * Math.sin(a)).addScaledVector(d.r, 5 * Math.sin(a * 1.3)).addScaledVector(d.u, 2.5 * Math.sin(a * 2.1));
+      _dq.setFromUnitVectors(_dy, d.u).multiply(new THREE.Quaternion().setFromAxisAngle(_dy, a * 0.6));
+      dMesh.setMatrixAt(i, _dm.compose(_dp, _dq, _ds));
+      pa.set([_dp.x + d.u.x * 1.9, _dp.y + d.u.y * 1.9, _dp.z + d.u.z * 1.9], i * 3);
+    });
+    dMesh.instanceMatrix.needsUpdate = true; dL.geometry.attributes.position.needsUpdate = true;
+  };
+  console.info(`[SRS] HELIX torre colgante a ${city.userData.spireClear.toFixed(0)} m del tablero`);
+
+  // ── Circuito (Dear, 16 dic.): anillos de recarga (blindaje, cohetes y turbo) y filas de tres turbos azules ──
+  // anillos: salida del primer tramo, cima del loop (se cruza boca abajo) y última curva amplia
+  const rr = buildRaceRings(world, track, [2750, 7350, 10050].map((q) => track.wrap(q)), own, { color: [1.0, 0.74, 0.42] });
+  // turbos (además de la esfera grande de la recta de salida): entrada al loop, subida del loop (contra la gravedad), bajada y recta de meta
+  track.megaRows = [5250, 6750, 8850, 11850].map((q) => track.wrap(q));
+
   // ── Intro: los encuadres del prototipo (Horizonte → Ciudad → Panorámica) y llegada a la parrilla ──
   const view = (bx, by, bz, ax, ay, az, far = 900) => {
     const a = bz / R, r = R - by, p = new THREE.Vector3(bx, R - r * Math.cos(a), r * Math.sin(a));
@@ -611,9 +896,12 @@ export function buildHelix(def, { world, own, srcMat }) {
 
   let spin = 0, t = 0;
   const fx = {
-    reset() { },
+    gates: rr.gates,
+    reset: () => rr.reset(),
+    passRings: (ships, onPass) => rr.passRings(ships, onPass),
     update(dt, cam) {
       t += dt; spin += dt * SPIN;
+      rr.update(dt); life.update(t); moveDrones(t);
       sky.position.copy(cam.position); sky.rotation.x = tilt - spin;     // el cielo gira al revés que el anillo
       city.userData.setView(cam, t);
     },
