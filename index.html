@@ -593,7 +593,7 @@
   #mapLabels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
   .mnode { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; background: none; border: 0; padding: 0; color: var(--fog);
     display: flex; align-items: center; gap: 6px; margin: -30px 0 0 -6px; white-space: nowrap; font-family: var(--mono); }
-  .mnode::before { content: ''; position: absolute; left: 5px; top: 18px; width: 1px; height: 12px; background: currentColor; opacity: .5; }
+  .mnode::before { content: ''; position: absolute; left: 5px; top: 18px; width: 1px; height: calc(12px + var(--lift, 0px)); background: currentColor; opacity: .5; }
   .mnode i { width: 11px; height: 11px; border-radius: 50%; border: 1px solid currentColor; display: block; flex: none; }
   .mnode b { font-family: var(--display); font-weight: 400; font-size: 9px; letter-spacing: .14em; }
   .mnode span { font-family: var(--display); font-size: 8px; letter-spacing: .22em; padding: 3px 6px; background: rgba(8,9,10,.55); }

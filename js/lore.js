@@ -8,7 +8,8 @@ import { L } from './i18n.js';
 
 export const SARUS = { name: 'SARUS', full: 'Solar Advanced Racing Union Series', origin: 'Speed Advanced Racing Über Skies' };
 
-// ── Ruta del campeonato: trece nodos del Solar Map que agrupan las dieciséis fases ──
+// ── Ruta del campeonato: quince nodos del Solar Map que agrupan las diecisiete fases ──
+// (Júpiter: Europa, Ío y Ganímedes son nodos propios, cada uno con su luna en el mapa y su ficha)
 // circuits: ids internos de circuits.js (Marte tiene dos). belt: aún sin circuito.
 export const NODES = [
   { n: 1, id: 'earth', label: L('TIERRA', 'EARTH'), title: 'ARCADIA', system: L('TIERRA', 'EARTH'), place: L('COSTA DE ARCADIA', 'ARCADIA COAST'), circuits: ['arcadia'] },
@@ -19,11 +20,13 @@ export const NODES = [
   { n: 6, id: 'mars', label: L('MARTE', 'MARS'), title: L('MARTE', 'MARS'), system: L('MARTE', 'MARS'), place: L('OLYMPUS MONS · MESETA DE THARSIS', 'OLYMPUS MONS · THARSIS PLATEAU'), circuits: ['olympus', 'tharsis'] },
   { n: 7, id: 'phobos', label: L('FOBOS', 'PHOBOS'), title: 'PHOBOS', system: L('SISTEMA DE MARTE', 'MARS SYSTEM'), place: L('CRÁTER STICKNEY', 'STICKNEY CRATER'), circuits: ['phobos'] },
   { n: 8, id: 'belt', label: L('CINTURÓN DE ASTEROIDES', 'ASTEROID BELT'), title: 'CERES TRANSIT', system: L('CINTURÓN PRINCIPAL', 'MAIN BELT'), place: L('ENJAMBRE DE CERES', 'CERES SWARM'), circuits: ['ceres'] },
-  { n: 9, id: 'europa', label: 'EUROPA', title: 'EUROPA', system: L('SISTEMA DE JÚPITER', 'JUPITER SYSTEM'), place: L('CORTEZA DE HIELO · LINEAE · CALDERA DE LOKI · HELIX', 'ICE CRUST · LINEAE · LOKI CALDERA · HELIX'), circuits: ['europa', 'io', 'helix'] },
-  { n: 10, id: 'saturn', label: L('SATURNO', 'SATURN'), title: 'CASSINI', system: L('SISTEMA DE SATURNO', 'SATURN SYSTEM'), place: L('PLANO DE LOS ANILLOS · DIVISIÓN DE CASSINI', 'RING PLANE · CASSINI DIVISION'), circuits: ['cassini', 'enceladus'] },
-  { n: 11, id: 'uranus', label: 'MIRANDA', title: 'MIRANDA', system: L('SISTEMA DE URANO', 'URANUS SYSTEM'), place: 'VERONA RUPES', circuits: ['miranda'] },
-  { n: 12, id: 'neptune', label: L('TRITÓN', 'TRITON'), title: 'TRITON CHASM', system: L('SISTEMA DE NEPTUNO', 'NEPTUNE SYSTEM'), place: L('TERRENO CANTALUPO · LA SIMA', 'CANTALOUPE TERRAIN · THE CHASM'), circuits: ['triton'] },
-  { n: 13, id: 'pluto', label: L('PLUTÓN', 'PLUTO'), title: 'VIRGIL-CTHULHU ABYSS', system: L('SISTEMA DE PLUTÓN', 'PLUTO SYSTEM'), place: L('BELTON REGIO · FOSA VIRGIL', 'BELTON REGIO · VIRGIL FOSSAE'), circuits: ['pluto'] },
+  { n: 9, id: 'europa', label: 'EUROPA', title: 'EUROPA', system: L('SISTEMA DE JÚPITER', 'JUPITER SYSTEM'), place: L('CORTEZA DE HIELO · LINEAE', 'ICE CRUST · LINEAE'), circuits: ['europa'] },
+  { n: 10, id: 'io', label: L('ÍO', 'IO'), title: 'LOKI CALDERA', system: L('SISTEMA DE JÚPITER', 'JUPITER SYSTEM'), place: L('CALDERA DE LOKI · LAGO DE LAVA', 'LOKI CALDERA · LAVA LAKE'), circuits: ['io'] },
+  { n: 11, id: 'ganymede', label: L('GANÍMEDES', 'GANYMEDE'), title: L('HELIÓPOLIS', 'HELIOPOLIS'), system: L('SISTEMA DE JÚPITER', 'JUPITER SYSTEM'), place: L('ANILLO ORBITAL · HELIÓPOLIS', 'ORBITAL RING · HELIOPOLIS'), circuits: ['helix'] },
+  { n: 12, id: 'saturn', label: L('SATURNO', 'SATURN'), title: 'CASSINI', system: L('SISTEMA DE SATURNO', 'SATURN SYSTEM'), place: L('PLANO DE LOS ANILLOS · DIVISIÓN DE CASSINI', 'RING PLANE · CASSINI DIVISION'), circuits: ['cassini', 'enceladus'] },
+  { n: 13, id: 'uranus', label: 'MIRANDA', title: 'MIRANDA', system: L('SISTEMA DE URANO', 'URANUS SYSTEM'), place: 'VERONA RUPES', circuits: ['miranda'] },
+  { n: 14, id: 'neptune', label: L('TRITÓN', 'TRITON'), title: 'TRITON CHASM', system: L('SISTEMA DE NEPTUNO', 'NEPTUNE SYSTEM'), place: L('TERRENO CANTALUPO · LA SIMA', 'CANTALOUPE TERRAIN · THE CHASM'), circuits: ['triton'] },
+  { n: 15, id: 'pluto', label: L('PLUTÓN', 'PLUTO'), title: 'VIRGIL-CTHULHU ABYSS', system: L('SISTEMA DE PLUTÓN', 'PLUTO SYSTEM'), place: L('BELTON REGIO · FOSA VIRGIL', 'BELTON REGIO · VIRGIL FOSSAE'), circuits: ['pluto'] },
 ];
 
 // ── Ficha de circuito: nombre de competición · localización · archivo ──

@@ -27,6 +27,7 @@ const NOISE = /* glsl */`
   float fbm(vec3 p){ float a = 0.0, w = 0.5; for (int i = 0; i < 5; i++) { a += n3(p) * w; p = p * 2.05 + 3.1; w *= 0.5; } return a; }`;
 
 // Tipos: 0 roca · 1 Tierra · 2 bandas (gigantes gaseosos) · 3 hielo con líneas · 4 liso (nubes, Urano)
+//        5 Ío (azufre, escarcha y volcanes que brillan en la cara de noche) · 6 Ganímedes (regiones oscuras y terreno surcado claro)
 function planetMaterial({ type = 0, a = 0x888888, b = 0x444444, c = 0xffffff, atm = 0x000000, atmK = 0, spot = 0, scale = 3 }) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -43,7 +44,7 @@ function planetMaterial({ type = 0, a = 0x888888, b = 0x444444, c = 0xffffff, at
       void main() {
         #include <logdepthbuf_fragment>
         vec3 o = normalize(vO), n = normalize(vN), v = normalize(cameraPosition - vW), L = normalize(-vW);
-        vec3 col;
+        vec3 col; vec3 emi = vec3(0.0);
         ${type === 0 ? /* glsl */`
           float f = fbm(o * uScale) + 0.35 * fbm(o * uScale * 4.0);
           float cr = smoothstep(0.62, 0.7, fbm(o * uScale * 2.3 + 5.0));
@@ -73,11 +74,27 @@ function planetMaterial({ type = 0, a = 0x888888, b = 0x444444, c = 0xffffff, at
           float f = fbm(o * vec3(1.5, uScale, 1.5) + vec3(uTime * 0.015, 0.0, 0.0));
           col = mix(uA, uB, smoothstep(0.3, 0.8, f));
           col = mix(col, uC, smoothstep(0.6, 0.95, abs(o.y)) * 0.5);` : ''}
+        ${type === 5 ? /* glsl */`
+          float f = fbm(o * uScale) + 0.4 * fbm(o * uScale * 3.0);
+          col = mix(uA, uB, smoothstep(0.45, 0.95, f));
+          col = mix(col, uC, smoothstep(0.6, 0.78, fbm(o * uScale * 1.7 + 3.0)) * 0.55);
+          col = mix(col, uB * 0.62, smoothstep(0.55, 0.92, abs(o.y)) * 0.7);
+          float vb = fbm(o * uScale * 5.0 + 9.0);
+          col = mix(col, vec3(0.07, 0.05, 0.035), smoothstep(0.72, 0.78, vb));
+          emi = vec3(1.6, 0.5, 0.12) * smoothstep(0.8, 0.86, vb) * uSpot;` : ''}
+        ${type === 6 ? /* glsl */`
+          float f = fbm(o * uScale) + 0.3 * fbm(o * uScale * 4.0);
+          float dk = smoothstep(0.48, 0.6, fbm(o * 1.7 + 4.0));
+          float gr = abs(sin(dot(o, vec3(0.3, 0.9, 0.2)) * 46.0 + fbm(o * 3.0) * 9.0));
+          col = mix(mix(uB * 1.6, uA, smoothstep(0.3, 0.8, f)) * (0.82 + 0.18 * smoothstep(0.0, 0.35, gr)), uB, dk);
+          col = mix(col, uC, smoothstep(0.8, 0.86, fbm(o * uScale * 3.0 + 2.0)) * 0.6);
+          col = mix(col, vec3(0.88, 0.9, 0.94), smoothstep(0.72, 0.94, abs(o.y)) * 0.45);` : ''}
         float d = dot(n, L);
         float lit = smoothstep(-0.15, 0.6, d);
         vec3 c = col * (0.06 + 1.15 * lit);
         float rim = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 2.6);
         c += uAtm * rim * uAtmK * smoothstep(-0.4, 0.5, d);
+        c += emi * (1.0 - 0.7 * lit);
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
@@ -185,6 +202,7 @@ export class SolarMap {
     const moon = (parent, name, r, mat, dist, a0, speed, tilt = 0) => {
       const pivot = new THREE.Group(); pivot.position.copy(parent.position); pivot.rotation.z = tilt; S.add(pivot);
       const m = sphere(r, mat); m.name = name; m.position.copy(polar(dist, 0)); pivot.add(m);
+      m.userData.pivot = pivot;
       pivot.rotation.y = a0;
       this.spin.push([pivot, speed]);
       return m;
@@ -192,7 +210,12 @@ export class SolarMap {
     B.moon = moon(B.earth, 'moon', 0.42, planetMaterial({ type: 0, a: 0xbdbab2, b: 0x55534f, scale: 3.5 }), 3.4, -2.6, 0.05);
     B.phobos = moon(B.mars, 'phobos', 0.26, planetMaterial({ type: 0, a: 0x8a7a6a, b: 0x3a3028, scale: 5 }), 2.0, -2.2, 0.12, 0.1);
     B.phobos.scale.set(1.35, 0.9, 1.0);
-    B.europa = moon(B.jupiter, 'europa', 0.42, planetMaterial({ type: 3, a: 0xf2ecdf, b: 0xcfc2a8, c: 0x8a4a30, scale: 3 }), 6.2, -2.0, 0.04);
+    // Júpiter: Ío, Europa y Ganímedes (tamaños relativos reales; Ganímedes algo mayor que Mercurio). Giran en la
+    // resonancia de Laplace de verdad: por cada vuelta de Ganímedes, Europa da dos e Ío cuatro (y nunca se alinean las tres).
+    const LA = { europa: -2.0, ganymede: 1.0 }; LA.io = Math.PI + 3 * LA.europa - 2 * LA.ganymede;
+    B.io = moon(B.jupiter, 'io', 0.49, planetMaterial({ type: 5, a: 0xeedc78, b: 0xc0702c, c: 0xf6f0dc, spot: 1, scale: 3.2 }), 5.3, LA.io, 0.08, 0.02);
+    B.europa = moon(B.jupiter, 'europa', 0.42, planetMaterial({ type: 3, a: 0xf2ecdf, b: 0xcfc2a8, c: 0x8a4a30, scale: 3 }), 6.8, LA.europa, 0.04);
+    B.ganymede = moon(B.jupiter, 'ganymede', 0.73, planetMaterial({ type: 6, a: 0xbcb09c, b: 0x4a4036, c: 0xe8e4dc, scale: 3 }), 8.8, LA.ganymede, 0.02, -0.02);
     B.triton = moon(B.neptune, 'triton', 0.36, planetMaterial({ type: 0, a: 0xc8c0b4, b: 0x6c7468, scale: 4 }), 4.0, 2.2, -0.05, 0.35);   // retrógrada
     B.charon = moon(B.pluto, 'charon', 0.32, planetMaterial({ type: 0, a: 0xa8a49e, b: 0x4a3c36, scale: 4 }), 1.6, 0.8, 0.09, 0.2);
     B.miranda = moon(B.uranus, 'miranda', 0.34, planetMaterial({ type: 0, a: 0xb4c4c8, b: 0x4c5a60, scale: 4 }), 4.2, -2.4, 0.05, 0.4);
@@ -227,9 +250,10 @@ export class SolarMap {
 
     // anclas de cada nodo y encuadre al seleccionarlo (objeto que se sigue, centro del sistema, distancia)
     this.nodes = NODES.map((nd) => {
-      const anchor = { pluto: B.pluto, neptune: B.triton, mercury: B.mercury, earth: B.earth, moon: B.moon, venus: B.venus, itaka: B.itaka, mars: B.mars, phobos: B.phobos, belt: B.belt, europa: B.europa, saturn: B.saturn, uranus: B.miranda }[nd.id];
-      const center = { neptune: B.neptune, moon: B.earth, itaka: B.earth, phobos: B.mars, europa: B.jupiter, uranus: B.uranus }[nd.id] || anchor;
-      const dist = { pluto: 9, neptune: 16, mercury: 6, earth: 11, moon: 11, itaka: 9, venus: 7, mars: 8, phobos: 8, belt: 9, europa: 22, saturn: 24, uranus: 17 }[nd.id];
+      const anchor = { pluto: B.pluto, neptune: B.triton, mercury: B.mercury, earth: B.earth, moon: B.moon, venus: B.venus, itaka: B.itaka, mars: B.mars, phobos: B.phobos, belt: B.belt, europa: B.europa, io: B.io, ganymede: B.ganymede, saturn: B.saturn, uranus: B.miranda }[nd.id];
+      // las lunas de Júpiter se encuadran solas, con el planeta de fondo (la cámara gira con su órbita)
+      const center = { neptune: B.neptune, moon: B.earth, itaka: B.earth, phobos: B.mars, uranus: B.uranus }[nd.id] || anchor;
+      const dist = { pluto: 9, neptune: 16, mercury: 6, earth: 11, moon: 11, itaka: 9, venus: 7, mars: 8, phobos: 8, belt: 9, europa: 7.5, io: 7.5, ganymede: 9, saturn: 24, uranus: 17 }[nd.id];
       return { ...nd, anchor, center, dist, el: null };
     });
 
@@ -302,18 +326,31 @@ export class SolarMap {
   overview(aspect = this.camera.aspect || 1.6) {
     const d = 190 / Math.min(1, aspect / 1.25);
     this.anim = { target: new THREE.Vector3(0, 0, -8), pos: new THREE.Vector3(0, d * 0.62, d * 0.78), follow: null };
-    this.focused = null;
+    this.focused = null; this._pa = null;
   }
 
   focus(node) {
     const c = this.posOf({ anchor: node.center }, new THREE.Vector3());
     const dir = this.camera.position.clone().sub(this.controls.target).setY(0);
+    const pv = node.center.userData.pivot;
+    // luna que orbita (Ío, Europa, Ganímedes): la cámara se pone por fuera de la órbita, algo de lado, y el planeta queda detrás
+    if (pv && node.center === node.anchor) dir.copy(c).sub(pv.position).setY(0).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.6);
     if (dir.lengthSq() < 1e-4) dir.set(0, 0, 1);
     dir.normalize();
+    this._pa = pv && node.center === node.anchor ? pv.rotation.y : null;
     const portrait = this.camera.aspect < 1 ? 1.5 : 1;
     const d = node.dist * portrait;
     this.anim = { target: c, pos: c.clone().addScaledVector(dir, d * 0.82).setY(c.y + d * 0.5), follow: node.center };
     this.focused = node;
+  }
+
+  // giro de la órbita de la luna enfocada desde el último fotograma (la cámara la acompaña)
+  orbitStep() {
+    const pv = this.focused?.center === this.focused?.anchor && this.focused?.center.userData.pivot;
+    if (!pv || this._pa == null) return 0;
+    const da = pv.rotation.y - this._pa; this._pa = pv.rotation.y;
+    this._y || (this._y = new THREE.Vector3(0, 1, 0));
+    return da;
   }
 
   // pulsación sobre un cuerpo → nodo
@@ -340,7 +377,7 @@ export class SolarMap {
     if (Math.abs(this.sx) + Math.abs(this.sy) > 1e-3) cam.setViewOffset(W, H, W * this.sx, H * this.sy, W, H); else cam.clearViewOffset();
     cam.updateProjectionMatrix();
     for (const [o, s] of this.spin) o.rotation.y += dt * s;
-    for (const k of ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'moon', 'europa', 'miranda', 'phobos', 'triton', 'charon']) {
+    for (const k of ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'moon', 'io', 'europa', 'ganymede', 'miranda', 'phobos', 'triton', 'charon']) {
       const b = this.bodies[k]; b.rotation.y += dt * 0.05;
       if (b.material.uniforms?.uTime) b.material.uniforms.uTime.value = this.t;
     }
@@ -360,6 +397,8 @@ export class SolarMap {
       if (this.anim.follow) {
         const c = this.anim.follow.getWorldPosition(this._w);
         this.anim.pos.add(this._v.copy(c).sub(this.anim.target)); this.anim.target.copy(c);
+        const da = this.orbitStep();
+        if (da) this.anim.pos.sub(c).applyAxisAngle(this._y, da).add(c);
       }
       this.controls.target.lerp(this.anim.target, k);
       cam.position.lerp(this.anim.pos, k);
@@ -369,10 +408,13 @@ export class SolarMap {
       const c = this.focused.center.getWorldPosition(this._w);
       const dlt = this._v.copy(c).sub(this.controls.target);
       this.controls.target.add(dlt); cam.position.add(dlt);
+      const da = this.orbitStep();
+      if (da) cam.position.sub(c).applyAxisAngle(this._y, da).add(c);
     }
     this.controls.update();
 
     // etiquetas HTML
+    const lab = this._lab || (this._lab = []); lab.length = 0;
     for (const nd of this.nodes) {
       if (!nd.el) continue;
       const p = this.posOf(nd, this._v);
@@ -380,8 +422,23 @@ export class SolarMap {
       p.y += r * (nd.anchor.scale?.y || 1);
       const behind = p.clone().sub(cam.position).dot(cam.getWorldDirection(this._w)) < 0;
       p.project(cam);
-      nd.el.style.transform = `translate(${((p.x + 1) / 2 * W).toFixed(1)}px, ${((1 - p.y) / 2 * H).toFixed(1)}px)`;
       nd.el.style.visibility = behind ? 'hidden' : 'visible';
+      if (!nd.lw) nd.lw = nd.el.offsetWidth;
+      lab.push({ nd, x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H, lift: 0, on: !behind });
+    }
+    // sistemas con varias lunas juntas (Tierra–Luna–Itaka, Júpiter): las etiquetas que se pisan suben un piso
+    // y su varilla se alarga hasta el cuerpo
+    lab.sort((a, b) => b.y - a.y || a.nd.n - b.nd.n);
+    for (let i = 0; i < lab.length; i++) {
+      const a = lab[i]; if (!a.on) continue;
+      for (let k = 0; k < 6; k++) {
+        const hit = lab.some((b, j) => j < i && b.on && a.x < b.x + (b.nd.lw || 90) && b.x < a.x + (a.nd.lw || 90) && Math.abs((a.y - a.lift) - (b.y - b.lift)) < 19);
+        if (!hit) break; a.lift += 19;
+      }
+    }
+    for (const a of lab) {
+      a.nd.el.style.transform = `translate(${a.x.toFixed(1)}px, ${(a.y - a.lift).toFixed(1)}px)`;
+      if (a.nd.lift !== a.lift) { a.nd.lift = a.lift; a.nd.el.style.setProperty('--lift', `${a.lift}px`); }
     }
   }
 }
