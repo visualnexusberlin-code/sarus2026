@@ -151,7 +151,7 @@ const dof = new ShaderPass({
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse, tDepth; uniform float uFar, uMax, uF0, uF1; uniform vec2 uTexel; varying vec2 vUv;
-    float coc(vec2 uv){ float w = exp2(texture2D(tDepth, uv).r * log2(uFar + 1.0)) - 1.0; return uMax * smoothstep(uF0, uF1, w); }
+    float coc(vec2 uv){ float w = exp2(texture2D(tDepth, uv).r * log2(uFar + 1.0)) - 1.0; return uMax * smoothstep(uF0, uF1, w) * (1.0 - smoothstep(18000.0, 30000.0, w)); }   // el cielo (40 km) queda nítido
     void main(){
       vec4 c = texture2D(tDiffuse, vUv); float r0 = coc(vUv);
       if (r0 < 0.3) { gl_FragColor = c; return; }

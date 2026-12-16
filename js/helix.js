@@ -28,7 +28,13 @@ let _route = null;
 function route() {
   if (_route) return _route;
   const V = THREE.Vector3, pi = Math.PI;
-  const nodes = [[0, -610, 1570], [0, -610, 1020], [0, -604, 370], [-75, -574, 10], [-312, -505, -380], [-510, -482, -811], [-456, -504, -1190], [-521, -470, -1610], [-690, -291, -2020], [-630, -173, -2310], [-387, -140, -2450], [-145, -188, -2300], [-110, -288, -1910]];
+  // Mirador (Dear, 16 dic.): la pista sale del anillo por una bahía del costado al sol, da la vuelta por fuera con Júpiter
+  // y Ganímedes delante (están cerca del eje de giro, así que siempre quedan hacia ahí) y vuelve a entrar por la bahía
+  // siguiente. Cruza el casco entre costillas (z final −1875 y −2250). ?rutavieja deja la ruta anterior para comparar.
+  const old = typeof location !== 'undefined' && new URLSearchParams(location.search).has('rutavieja');
+  const side = old ? [[-690, -291, -2020], [-630, -173, -2310]]
+    : [[-860, -432, -1940], [-1150, -402, -2003], [-1390, -365, -1975], [-1610, -320, -2040], [-1715, -290, -2205], [-1610, -255, -2370], [-1390, -225, -2435], [-1150, -196, -2404], [-800, -168, -2430]];
+  const nodes = [[0, -610, 1570], [0, -610, 1020], [0, -604, 370], [-75, -574, 10], [-312, -505, -380], [-510, -482, -811], [-456, -504, -1190], [-521, -470, -1610], ...side, [-387, -140, -2450], [-145, -188, -2300], [-110, -288, -1910]];
   const first = nodes.length;
   for (let k = 0; k <= 32; k++) { const t = k / 32, a = 2 * pi * (t - Math.sin(2 * pi * t) / (2 * pi) * 0.61); nodes.push([-110 - 425 * Math.sin(a), 108 - 425 * Math.cos(a), -1540 + 2440 * t]); }
   nodes.push([-218, -331, 1240], [-126, -336, 1510], [261, -364, 1780], [472, -438, 2100], [413, -516, 2370], [185, -565, 2440], [13, -608, 2190]);
@@ -82,7 +88,7 @@ function atmosphereGLSL(lite) {
  float shaft(vec3 o,vec3 d,float depth,float ang,float hw,float z0){
   vec3 P0=vec3(sin(ang)*1186.,-cos(ang)*1186.,z0), C=P0+BD*1500.;
   vec3 T=vec3(cos(ang),sin(ang),0.), U=normalize(T-BD*dot(BD,T)), W=normalize(cross(BD,U));
-  vec3 sg=vec3(1500.,max(38.,1186.*hw*.5*length(T-BD*dot(BD,T))),70.);
+  vec3 sg=vec3(1500.,max(38.,1186.*hw*.5*length(T-BD*dot(BD,T))),95.);
   vec3 a=o-C;
   return density(vec3(dot(a,BD),dot(a,U),dot(a,W))/sg,vec3(dot(d,BD),dot(d,U),dot(d,W))/sg,depth,sg.y);
  }
@@ -108,8 +114,8 @@ function atmosphereGLSL(lite) {
    for(int j=-${K};j<=${K};j++){
     float k=clamp(kc+float(j),-15.,15.); int ki=int(k+15.);
     float z0=k*375.;
-    if(openA[ki]>.5) f+=1.15*shaft(o,dir,depth,-1.934,.31,z0);
-    if(openB[ki]>.5) f+=.8*shaft(o,dir,depth,-2.246,.104,z0);
+    if(openA[ki]>.5) f+=1.15*min(.55,shaft(o,dir,depth,-1.934,.31,z0));     // tope: una lámina vista de canto no se vuelve un tajo blanco
+    if(openB[ki]>.5) f+=.8*min(.55,shaft(o,dir,depth,-2.246,.104,z0));
    }
    float shimmer=.86+.14*sin(epoch*.37+o.z*.002);
    f*=rays*energy*shimmer*(.62+.7*max(0.,dot(dir,vec3(-.84,.49,.28))));
@@ -194,7 +200,7 @@ function buildCity(T, skin, glow, lite, rt) {
     if (k % 4 === 0) shutter(-1.27, half, 338, 0, 3, 0.52);
   }
   // tablero urbano anclado a cada aro; las torres comparten la vertical local
-  const nx = 25, nz = 200, heights = new Float32Array(nx * nz);
+  const nx = 25, nz = 200, heights = new Float32Array(nx * nz), beacons = []; root.userData.beacons = beacons;
   function block(t, x, y, z, w, h, d, v = 1, disc = false) { part(t, 0, -y, z, w, h, d, v, disc); batches[t + (disc === 'orb' ? 'S' : disc ? 'D' : 'B')].at(-1)[0].elements[12] = x; }
   for (let k = 0; k < 32; k++) {
     const z = 5812.5 - k * 375;
@@ -232,6 +238,7 @@ function buildCity(T, skin, glow, lite, rt) {
       const cap = Math.min(39, H * 0.18);
       block(1 - t, x, -832 + H + cap / 2, z, w * 0.68, cap, d * 0.74, v * 1.1);
       // coronas redondeadas en lugar de agujas (Dear, 16 dic.: contornos demasiado picudos)
+      if (H > 166) beacons.push([x, -832 + H + cap + (H > 355 ? 74 : 16), z]);
       if (H > 355) { block(1, x, -832 + H + cap + 27, z, w * 0.51, 54, d * 0.43, 1.24); block(3, x, -832 + H + cap + 60, z, w * 0.42, 12, w * 0.42, 0.9, true); block(2, x, -832 + H + cap + 69, z, w * 0.3, 6, w * 0.3, 1.2, true); }
       else if (H > 166) { block(2, x, -832 + H + cap + 6, z, w * 0.46, 10, w * 0.46, 1.1, true); block(3, x, -832 + H + cap + 13, z, w * 0.3, 5, w * 0.3, 0.9, true); }
     } else if (!lite && H > 51) block(3, x, -828 + H, z, w * 0.69, 8, d * 0.65, 1);
@@ -349,6 +356,15 @@ function buildCity(T, skin, glow, lite, rt) {
    float hb=localHeight-(5729.578-length(vec2(5729.578-base.y,base.z)));          // altura sobre la base de la pieza
    bool inner=localHeight<-300.&&length(vec2(cityPos.x,localHeight))<1100.;
    al*=.78+.42*seed;
+   // variedad de piel dentro de la paleta (tercera pasada): marfil, gris cálido, burdeos, grafito y champán; aletas o antepechos
+   float sty=fract(seed*7.31), skinK=fract(seed*5.13);
+   if(inner){
+    vec3 tint=skinK<.3?vec3(1.):skinK<.5?vec3(.86,.82,.8):skinK<.64?vec3(.8,.56,.6):skinK<.8?vec3(.52,.5,.58):vec3(1.06,.95,.8);
+    al*=mix(vec3(1.),tint,.75);
+    float fv=cityPos.x*abs(n.z)+cityPos.z*abs(n.x);
+    if(fract(seed*3.3)<.3) al*=.8+.2*smoothstep(.2,.3,abs(fract(fv/2.7)-.5));            // aletas verticales
+    else if(fract(seed*3.3)<.55) al*=.78+.22*smoothstep(.1,.2,abs(fract(localHeight/4.1)-.5)); // antepechos por planta
+   }
    float face=cityPos.x*abs(n.z)+cityPos.z*abs(n.x);
    float streak=vn(vec2(face*.35,localHeight*.012))*.6+vn(vec2(face*1.7,localHeight*.05))*.4;
    al*=1.-.28*smoothstep(.45,.95,streak)*(1.-abs(n.y));
@@ -359,16 +375,33 @@ function buildCity(T, skin, glow, lite, rt) {
    vec3 c=al*(vec3(.29,.335,.425)*ao*(1.-.5*canopy)+sun*power*vec3(1.87,1.47,1.25)*sqrt(ao));
    vec3 lit=texture2D(glow,st).rgb;
    vec3 halo=texture2D(glow,st,2.4).rgb;
-   {   // ventanas por zonas: barrios enteros a media luz, plantas apagadas, tonos distintos; de lejos, brillo suave sin rejilla
+   {   // ventanas: estilos por edificio y parpadeos (tercera pasada, 16 dic.)
     vec2 cell=vec2(floor(face/5.3),floor(localHeight/4.1));
     float district=vn(vec2(cityPos.x,cityPos.z)*.0021+3.1)*.7+vn(vec2(cityPos.x,cityPos.z)*.009)*.3;
     float on=step(mix(.9,.55,smoothstep(.25,.8,district)),h1(cell+seed*91.));
     on*=step(.38,h1(vec2(cell.y,seed*37.)));                              // plantas enteras a oscuras
     vec3 tone=mix(vec3(1.,.72,.42),vec3(1.,.9,.76),h1(cell*1.7));
     tone=mix(tone,vec3(.78,.8,1.),step(.9,h1(cell*2.3)));
-    float far=smoothstep(500.,2600.,length(P-cameraPosition));
-    lit=lit*tone*mix(on*1.15,.32,far);
-    halo*=mix(.55,.9,district);
+    float fl=h1(cell*3.1+seed*13.);
+    float flick=fl>.972?step(.3,fract(sin(floor(epoch*(5.+fl*27.))*(fl*91.7))*43758.5)):1.;      // tubos que fallan
+    float slow=(fl>.93&&fl<=.972)?.5+.5*sin(epoch*(.7+fl*2.6)+fl*40.):1.;                       // pantallas, televisores
+    float far=smoothstep(500.,2600.,depth);
+    vec3 win=lit*tone*on*1.15*flick*slow; float farK=.32;
+    if(inner&&hb>6.&&abs(n.y)<.5){
+     if(sty<.2){            // muro cortina encendido entero: luz continua con montantes, sin celdas
+      float mull=smoothstep(.04,.14,abs(fract(face/3.2)-.5))*smoothstep(.03,.1,abs(fract(localHeight/4.1)-.5));
+      float fk=h1(vec2(floor(localHeight/4.1),seed*17.));
+      win=vec3(1.,.8,.55)*(.08+.16*vn(vec2(face*.04,localHeight*.025+seed*9.)))*mull*(.35+.65*fk)*step(.18,fk); farK=.3;
+     } else if(sty<.36){    // cristal oscuro con bandas de luz cada cinco plantas, latido lento
+      float band=1.-smoothstep(.2,1.,abs(mod(localHeight+seed*40.,20.5)-1.));
+      vec3 bc=fract(seed*3.7)<.6?vec3(1.,.64,.34):vec3(.66,.8,1.);
+      c*=.55; win=bc*band*(.75+.25*sin(epoch*.5+seed*30.))*1.3; farK=.22;
+     } else if(sty<.5){     // casi a oscuras: unas pocas ventanas
+      win*=.14; farK=.06;
+     }
+    }
+    lit=mix(win,lit*tone*farK,far);
+    halo*=mix(.55,.9,district)*(sty<.5&&sty>=.36&&inner?.2:1.);
    }
    c+=(lit*vec3(1.12,1.02,.96)+halo*vec3(.35,.25,.19))*(1.-.4*sun);
    float spec=pow(max(0.,dot(normalize(V+L),n)),23.);
@@ -564,7 +597,7 @@ function buildCity(T, skin, glow, lite, rt) {
 }
 
 // ── Cielo: estrellas, Júpiter y Ganímedes (mapas del prototipo), sin sol visible. Gira con el anillo ──
-function buildSky(T, atmosphere, fx, jTex, gTex) {
+function buildSky(T, atmosphere, fx, jTex, gTex, lite = false) {
   const mat = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, fog: false,
     uniforms: { ...fx, power: { value: 1 }, scaleSky: { value: 1 }, g: { value: gTex }, j: { value: jTex } },
@@ -577,27 +610,73 @@ varying vec3 dir,wdir;void main(){dir=position;wdir=mat3(modelMatrix)*position;g
     fragmentShader: /* glsl */`${atmosphere}
 #include <logdepthbuf_pars_fragment>
 varying vec3 dir,wdir;uniform sampler2D g,j;uniform float power,scaleSky;
+// planetas procedurales (tercera pasada): detalle fino a cualquier tamaño en pantalla, sin el grano de un mapa de 1024 px
+float hs3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float n3(vec3 x){ vec3 i=floor(x),f=fract(x); f=f*f*(3.-2.*f);
+ return mix(mix(mix(hs3(i),hs3(i+vec3(1,0,0)),f.x),mix(hs3(i+vec3(0,1,0)),hs3(i+vec3(1,1,0)),f.x),f.y),
+            mix(mix(hs3(i+vec3(0,0,1)),hs3(i+vec3(1,0,1)),f.x),mix(hs3(i+vec3(0,1,1)),hs3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float fb3(vec3 p){ float a=.5,s=0.; for(int i=0;i<${lite ? 4 : 6};i++){ s+=a*n3(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=.5; } return s; }
+vec3 jupiterAl(vec3 n){
+ float lat=n.y, lon=atan(n.x,n.z)+epoch*.004;
+ vec3 sp=vec3(cos(lon)*2.2,lat*1.,sin(lon)*2.2);
+ float w=fb3(sp*vec3(1.,9.,1.)+vec3(0.,0.,epoch*.01));
+ float y=lat+.035*(w-.5)+.012*sin(lon*9.+lat*30.);
+ float b=.5+.5*sin(y*34.+1.5*sin(y*7.3)+.8*sin(y*13.1));                // zonas claras y cinturones, de anchos desiguales
+ float fil=fb3(vec3(cos(lon)*8.,y*120.,sin(lon)*8.)+w*2.2);            // filamentos estirados por el viento
+ float b2=.5+.5*sin(y*83.+2.*sin(y*17.)+fil*2.);                      // bandas finas dentro de cada zona
+ b=mix(b,b2,.3);
+ vec3 zone=vec3(.93,.89,.8), belt=vec3(.7,.52,.38), deep=vec3(.52,.36,.26);
+ belt=mix(belt,vec3(.62,.55,.5),smoothstep(.35,.65,fb3(vec3(lat*6.,cos(lon),sin(lon))*2.)));   // cinturones más grises a tramos
+ vec3 c=mix(belt,zone,smoothstep(.3,.7,b+.8*(fil-.5)));
+ c*=.86+.28*fb3(vec3(cos(lon)*22.,y*260.,sin(lon)*22.));             // grano fino de nubes
+ for(int i=0;i<4;i++){ vec2 o=vec2((lon-.4-float(i)*1.3)*.7,lat-(.42-float(i)*.27)); c=mix(c,vec3(.97,.94,.88),(1.-smoothstep(.012,.028,length(o*vec2(1.,1.8))))*.85); }   // óvalos blancos
+ c=mix(c,deep,smoothstep(.62,.9,fil)*(1.-b)*.6);
+ c=mix(c,c*vec3(1.08,.98,.9)+.04,smoothstep(.55,.8,fb3(sp*4.+11.))*.5);  // nubes altas
+ vec2 g=vec2((lon-1.1)*.55,(lat+.36)*1.25); float gd=length(g);         // Gran Mancha Roja
+ float sw=fb3(vec3(g*14.+vec2(cos(gd*30.-epoch*.05),sin(gd*30.)),2.));
+ c=mix(c,mix(vec3(.74,.36,.22),vec3(.86,.55,.38),sw),(1.-smoothstep(.07,.1,gd))*.9);
+ c=mix(c,vec3(.5,.44,.4),smoothstep(.72,.95,abs(lat))*.6);             // polos más grises
+ return c;
+}
+vec3 ganyAl(vec3 n){
+ float big=fb3(n*2.1+3.), m=smoothstep(.38,.62,big);                    // regiones oscuras antiguas / terreno estriado claro
+ float dir=fb3(n*1.3+7.)*6.28;
+ vec3 ax=normalize(vec3(cos(dir),.35,sin(dir)));
+ float grooves=.5+.5*sin(dot(n,ax)*120.+fb3(n*6.)*3.);                  // surcos (sulci)
+ vec3 dark=vec3(.33,.3,.27)*(.75+.5*fb3(n*14.)), light=vec3(.66,.64,.61)*(.9+.1*grooves)*(.85+.25*fb3(n*7.+2.));
+ vec3 c=mix(dark,light,m);
+ float cr=fb3(n*28.); c*=.85+.3*smoothstep(.55,.75,cr);                 // cráteres pequeños
+ for(int i=0;i<5;i++){ vec3 k=normalize(vec3(sin(float(i)*2.4+1.),cos(float(i)*3.7)*.7,cos(float(i)*1.9+.4)));  // cráteres de rayos brillantes
+  float a=acos(clamp(dot(n,k),-1.,1.)); float rays=.5+.5*sin(atan(dot(n,cross(k,vec3(0,1,0))),dot(n,cross(k,cross(k,vec3(0,1,0)))))*19.+float(i));
+  c+=vec3(.55,.58,.6)*(exp(-a*a*900.)+.35*exp(-a*7.)*rays*smoothstep(.2,.05,a)*.5); }
+ c=mix(c,vec3(.86,.89,.93),smoothstep(.7,.88,abs(n.y))*.85);           // casquetes de escarcha
+ return c;
+}
 vec3 planet(vec3 d,vec3 p,float r,sampler2D t,vec3 bg,float gas){
  p=normalize(p);vec3 h=normalize(cross(p,vec3(0.,1.,0.))),v=cross(h,p);
  float dp=dot(d,p);vec2 q=vec2(dot(d,h),dot(d,v))/r;
  float a=length(q),z=sqrt(max(0.,1.-a*a)); vec3 n=vec3(q,z);
- vec3 light=normalize(vec3(.92,.44,.02));
+ vec3 light=normalize(vec3(.62,.3,.72));       // fase gibosa: casi todo el disco iluminado, terminador nítido a un lado
  vec2 uv=vec2(q.x,q.y+.067*gas*(1.-q.x*q.x)*q.y);
- vec3 al=texture2D(t,uv*.5+.5).rgb; float l=dot(n,light);
+ vec3 al=gas>.5?jupiterAl(n):ganyAl(n); float l=dot(n,light);
  vec3 c=al*(vec3(.062,.081,.12)+vec3(1.11,1.065,1.01)*pow(max(0.,l),.67));
  float rim=pow(1.-z,3.)*max(0.,l); c+=mix(vec3(.35,.47,.68),vec3(.83,.71,.52),gas)*rim;
  float edge=1.-smoothstep(.996,1.,a);
  if(dp<=0.)return bg;
+ c*=mix(1.,.5+.5*pow(z,.45),gas);                                        // oscurecimiento del limbo en el gigante gaseoso
  return mix(bg,c,edge)+vec3(.18,.16,.13)*exp(-abs(a-1.)*56.)*max(l,0.);
+}
+vec3 halo(vec3 d,vec3 p,float r,vec3 col){ p=normalize(p); float a=acos(clamp(dot(d,p),-1.,1.))/atan(r); return col*exp(-max(0.,a-1.)*9.)*step(1.,a)*.35;
 }
 void main(){
  #include <logdepthbuf_fragment>
  vec3 d=normalize(dir);vec3 p=floor(d*630.);
  float a=fract(sin(dot(p,vec3(37.1,97.3,17.7)))*4275.93);
  vec3 c=vec3(.008,.012,.026)+vec3(.78,.86,1.)*max(0.,(a-.996)*232.);
- c=planet(d,vec3(-.84,.23,-.59),.473*scaleSky,j,c,1.);
- c=planet(d,vec3(-.82,-.38,-.50),.511*scaleSky,g,c,0.);
- gl_FragColor=vec4(OUT(atmosphereAt(c,localDir(normalize(wdir)),8000.,power)),1.);
+ c+=halo(d,vec3(-.88,.40,-.25),.53*scaleSky,vec3(.9,.66,.42))+halo(d,vec3(-.88,-.30,-.37),.6*scaleSky,vec3(.35,.42,.55));
+ c=planet(d,vec3(-.88,.40,-.25),.53*scaleSky,j,c,1.);
+ c=planet(d,vec3(-.88,-.30,-.37),.6*scaleSky,g,c,0.);
+ gl_FragColor=vec4(OUT(atmosphereAt(c,localDir(normalize(wdir)),2600.,power)),1.);
 }`,
   });
   const sky = new T.Mesh(new T.SphereGeometry(40000, 48, 24), mat);
@@ -688,6 +767,33 @@ function buildLife(T, rt, city, lite, own) {
     }
     group.add(P); own.push(P.geometry, P.material);
   }
+  // 1b) tráfico aéreo: corrientes rápidas a media altura entre las torres (faros blancos, pilotos rojos que laten)
+  {
+    const lanes = []; for (let i = 0; i < 24; i++) { const x = (i - 12) * 55 + 27.5; if (Math.abs(x) > 60 && Math.abs(x) < 480) lanes.push(x); }
+    const per = lite ? 5 : 12, n = lanes.length * per * 2, P = lightPoints(T, n, true, fx);
+    const A = P.geometry.attributes.aLane.array, K = P.geometry.attributes.aLook.array, C = P.geometry.attributes.aTint.array;
+    let k = 0;
+    for (const x of lanes) for (let q = 0; q < per; q++) {
+      const dir = q % 2 ? 1 : -1, y = -690 + 150 * rand(), z0 = rand() * 12000, v = dir * (55 + rand() * 50);
+      A.set([x + dir * 4, y, z0, v], k * 4); K.set([1.5, 0, 0, 0], k * 4); C.set([0.95, 0.88, 0.78], k * 3); k++;
+      A.set([x + dir * 4, y + 0.8, z0 - dir * 9, v], k * 4); K.set([1.2, 1.1, rand(), 0], k * 4); C.set([1.0, 0.1, 0.05], k * 3); k++;
+    }
+    group.add(P); own.push(P.geometry, P.material);
+  }
+  // 1c) balizas rojas en las coronas de las torres altas, cada una a su ritmo
+  {
+    const B = city.userData.beacons || [], P = lightPoints(T, B.length, false, fx), pa = P.geometry.attributes.position.array, v = new V();
+    B.forEach(([x, y, z], i) => { v.set(x, y, z); bend(v); pa.set([v.x, v.y, v.z], i * 3); P.geometry.attributes.aLook.array.set([2.2, 0.45 + 0.4 * rand(), rand(), 0], i * 4); P.geometry.attributes.aTint.array.set([1.0, 0.16, 0.08], i * 3); });
+    group.add(P); own.push(P.geometry, P.material);
+  }
+  // 1d) trenes por los muelles de ambos costados (x ±694): ocho vagones con la franja de ventanas encendida
+  const trains = [], cars = 8, tN = lite ? 2 : 4;
+  const tBody = haze(new T.MeshStandardMaterial({ color: 0xb8aa9a, roughness: 0.5, metalness: 0.35 }), city);
+  const tWin = new T.MeshStandardMaterial({ color: 0x221810, emissive: 0xffc27a, emissiveIntensity: 1.6 });
+  const tGeo = new T.BoxGeometry(7, 5.5, 26), wGeo = new T.BoxGeometry(7.2, 1.3, 23).translate(0, 0.9, 0);
+  const tMesh = new T.InstancedMesh(tGeo, tBody, tN * cars), wMesh = new T.InstancedMesh(wGeo, tWin, tN * cars);
+  tMesh.frustumCulled = wMesh.frustumCulled = false; group.add(tMesh, wMesh); own.push(tGeo, wGeo, tBody, tWin);
+  for (let i = 0; i < tN; i++) trains.push({ x: (i % 2 ? 1 : -1) * 694, z0: rand() * 6600, v: (i < 2 ? 1 : -1) * (38 + rand() * 18) });
   // 2) transportes por los corredores bajos (entre torres, bajo el viaducto): cápsulas con faros y piloto rojo
   const piers = frames.filter((q) => q.local.y < -540).map((q) => q.local.x);   // bajo el viaducto bajo hay pilas: los corredores las evitan
   const pods = [], podN = lite ? 36 : 84;
@@ -736,6 +842,10 @@ function buildLife(T, rt, city, lite, own) {
   return {
     group, zeps,
     update(t) {
+      trains.forEach((o, i) => {
+        for (let c = 0; c < cars; c++) { const z = wrap(o.z0 + o.v * t - Math.sign(o.v) * c * 27.5, 3300); place(o.x, -727, z, o.v < 0, M); tMesh.setMatrixAt(i * cars + c, M); wMesh.setMatrixAt(i * cars + c, M); }
+      });
+      tMesh.instanceMatrix.needsUpdate = wMesh.instanceMatrix.needsUpdate = true;
       const pa = podL.geometry.attributes.position.array;
       pods.forEach((o, i) => {
         const z = wrap(o.z0 + o.v * t, 3200), y = o.y + 1.5 * Math.sin(t * 0.7 + o.ph);
@@ -845,7 +955,7 @@ export function buildHelix(def, { world, own, srcMat }) {
   }
 
   // ── Cielo que gira con el anillo ──
-  const sky = buildSky(THREE, city.userData.atmosphere, city.userData.fx, tex('helix-jupiter.jpg'), tex('helix-ganimedes.jpg'));
+  const sky = buildSky(THREE, city.userData.atmosphere, city.userData.fx, null, null, lite);
   world.add(sky); own.push(sky.geometry, sky.material);
 
   // ── Vida: luces de avenida, transportes, zepelines (en la ciudad) y sondas junto a la pista ──
@@ -876,10 +986,10 @@ export function buildHelix(def, { world, own, srcMat }) {
   console.info(`[SRS] HELIX torre colgante a ${city.userData.spireClear.toFixed(0)} m del tablero`);
 
   // ── Circuito (Dear, 16 dic.): anillos de recarga (blindaje, cohetes y turbo) y filas de tres turbos azules ──
-  // anillos: salida del primer tramo, cima del loop (se cruza boca abajo) y última curva amplia
-  const rr = buildRaceRings(world, track, [2750, 7350, 10050].map((q) => track.wrap(q)), own, { color: [1.0, 0.74, 0.42] });
-  // turbos (además de la esfera grande de la recta de salida): entrada al loop, subida del loop (contra la gravedad), bajada y recta de meta
-  track.megaRows = [5250, 6750, 8850, 11850].map((q) => track.wrap(q));
+  // anillos: primer tramo, cima del loop (se cruza boca abajo) y última curva amplia (con ?rutavieja, sus sitios de antes)
+  const rr = buildRaceRings(world, track, (track.length > 13000 ? [2750, 9200, 11850] : [2750, 7350, 10050]).map((q) => track.wrap(q)), own, { color: [1.0, 0.74, 0.42] });
+  // turbos (además de la esfera grande de la recta de salida): siete filas; antes del mirador, a la vuelta, entrada al loop, subida del loop (contra la gravedad), bajada y recta de meta
+  track.megaRows = (track.length > 13000 ? [2200, 3000, 5850, 7050, 8550, 10650, 13650] : [2200, 3650, 5250, 6750, 8850, 10450, 11850]).map((q) => track.wrap(q));
 
   // ── Intro: los encuadres del prototipo (Horizonte → Ciudad → Panorámica) y llegada a la parrilla ──
   const view = (bx, by, bz, ax, ay, az, far = 900) => {
