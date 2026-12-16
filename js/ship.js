@@ -8,7 +8,7 @@ import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeom
 
 const _m = new THREE.Matrix4(), _e = new THREE.Euler();
 const _pl = { pos: new THREE.Vector3(), up: new THREE.Vector3(), right: new THREE.Vector3() };
-const _v = new THREE.Vector3();
+const _v = new THREE.Vector3(), _sp = new THREE.Vector3();
 const ION_RE = /_Ion|Reactor red/i;
 const QT = 0.5;
 // Desgaste de carrera en el shader (espacio del modelo): mugre, regueros hacia atrás, desconchones, arañazos y hollín trasero.
@@ -609,7 +609,14 @@ export class Ship {
     a -= (thr < 0.05 ? C.coastDrag : 0.01) * this.v;
     a -= ab * C.airbrakeDrag * this.v;
     a -= (C.slideDrag || 0) * slip * this.v;                         // derrape: el morro cruzado frena
-    a -= (this.frame.gy ?? this.frame.tan.y) * 9.81 * 0.5 * (CONFIG.slopeG ?? 1) * (C.slopeK || 1);      // la pendiente cuenta: se gana en bajada, se pierde en subida (TRITON: baja gravedad)
+    // Gravedad de giro (HELIX, anillo en rotación): Coriolis suavizado. A favor del giro la nave pesa más y se pega;
+    // a contragiro pesa menos, flota más alta y se despega antes en las crestas. gw = peso relativo (1 = normal).
+    if (tr.spin) {
+      const S = tr.spin, r = S.dir(this.root.position, _sp), vt = this.velocity.dot(_sp);
+      const gwT = THREE.MathUtils.clamp(1 + S.k * 2 * vt / (S.w * r), 0.55, 1.45);
+      this.gw = (this.gw ?? 1) + (gwT - (this.gw ?? 1)) * Math.min(1, dt * 3);
+    } else this.gw = 1;
+    a -= (this.frame.gy ?? this.frame.tan.y) * 9.81 * 0.5 * (CONFIG.slopeG ?? 1) * (C.slopeK || 1) * this.gw;      // la pendiente cuenta: se gana en bajada, se pierde en subida (TRITON: baja gravedad)
     // Paredes (CERES TRANSIT): en pendientes extremas el imán solo sujeta con velocidad. Por debajo del umbral
     // la nave se despega, pierde empuje y la pendiente pesa el doble; nunca se queda clavada (el empuje gana).
     this.gripLoss = 0;
@@ -687,7 +694,7 @@ export class Ship {
 
     // Avance en coordenadas de Frenet
     this.psi += (this.omega - k * sdot) * dt;
-    const grip = (ab > 0.1 ? C.gripAirbrake : C.grip) * (qtOn ? 2.2 : this.qtRec > 0 ? 1.6 : 1);
+    const grip = (ab > 0.1 ? C.gripAirbrake : C.grip) * (qtOn ? 2.2 : this.qtRec > 0 ? 1.6 : 1) * (0.8 + 0.2 * (this.gw ?? 1));   // HELIX: ligera agarra algo menos
     this.phi += (this.psi - this.phi) * Math.min(1, dt * grip) - k * sdot * dt;
     this.psi = THREE.MathUtils.clamp(this.psi, -1.6, 1.6);
     this.phi = THREE.MathUtils.clamp(this.phi, -1.6, 1.6);
@@ -754,9 +761,10 @@ export class Ship {
     const w = Math.PI * 2 * C.bobHz;
     const kv = tr.kvAt(this.s);                           // curvatura vertical: < 0 cresta, > 0 valle
     const hMax = CONFIG.hoverMax || 5;
-    const lift = THREE.MathUtils.clamp(-kv * this.v * this.v * 0.02 * (C.liftK || 1), -0.55 * C.hover, hMax - C.hover - 0.4);
+    const gwL = this.gw ?? 1;
+    const lift = THREE.MathUtils.clamp(-kv * this.v * this.v * 0.02 * (C.liftK || 1) * (kv < 0 ? 1 / gwL : gwL), -0.55 * C.hover, hMax - C.hover - 0.4);
     this.lift = lift;
-    const hTarget = C.hover + lift + (this.gripLoss || 0) * 2.6 + Math.sin(this.t * w) * C.bob + Math.sin(this.t * w * 2.2) * C.bob * 0.35 * sp;
+    const hTarget = C.hover + lift + (this.gripLoss || 0) * 2.6 + (1 - gwL) * 0.9 + Math.sin(this.t * w) * C.bob + Math.sin(this.t * w * 2.2) * C.bob * 0.35 * sp;
     // muelle no lineal: más duro cerca del tablero (colchón), más blando arriba (imán que tira de vuelta)
     const dh = hTarget - this.h;
     const stiff = (dh > 0 ? 90 : 38 + 22 * Math.min(1, -dh)) / C.mass;

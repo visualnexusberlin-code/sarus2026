@@ -521,6 +521,12 @@ export function buildHelix(def, { world, own, srcMat }) {
   const gravUp = (p, out) => { _l.copy(p).applyQuaternion(Qi); return out.set(0, R - _l.y, -_l.z).normalize().applyQuaternion(Q); };
   const track = new Track(null, { points: W.map((w) => w.p), width: 32, inSectorOrder: false, sectors: [0, 0.25, 0.5, 0.75], upAt, gravUp, widen: 0 });
   track.gravUp = gravUp; track.loopRange = rt.loop;
+  // gravedad de giro (Dear, 16 dic. 2026): dirección del giro en cada punto; ?nogiro la quita para comparar.
+  // k = 0,28 deja el efecto en ±45 % del peso a 600 km/h (el Coriolis real a esa velocidad casi lo duplicaría o anularía)
+  if (!new URLSearchParams(location.search).has('nogiro')) {
+    const ctr = new THREE.Vector3(0, R, 0).applyQuaternion(Q), _r = new THREE.Vector3();
+    track.spin = { w: SPIN, k: 0.28, dir: (p, out) => { _r.subVectors(p, ctr); _r.x = 0; const r = _r.length(); out.set(0, -_r.z, _r.y).divideScalar(r || 1); return r; } };
+  }
   const F = track.frame(), L = track.length;
 
   // ── Ciudad del prototipo (grupo en coordenadas de estación, girado al mundo) ──
