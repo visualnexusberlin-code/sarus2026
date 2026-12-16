@@ -16,6 +16,7 @@ import { DECK_SOLID } from './deckprofile.js';
 import { deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { LITE } from './quality.js';
 import { buildRaceRings } from './rings.js';
+import { jupiterMap } from './europa.js';
 
 const R = 36000 / (2 * Math.PI), XA = new THREE.Vector3(1, 0, 0), SPIN = 0.033;
 const SUN_ST = new THREE.Vector3(-0.84, 0.49, 0.28).normalize();     // sol en coordenadas de estación (prototipo)
@@ -623,28 +624,6 @@ float n3(vec3 x){ vec3 i=floor(x),f=fract(x); f=f*f*(3.-2.*f);
  return mix(mix(mix(hs3(i),hs3(i+vec3(1,0,0)),f.x),mix(hs3(i+vec3(0,1,0)),hs3(i+vec3(1,1,0)),f.x),f.y),
             mix(mix(hs3(i+vec3(0,0,1)),hs3(i+vec3(1,0,1)),f.x),mix(hs3(i+vec3(0,1,1)),hs3(i+vec3(1,1,1)),f.x),f.y),f.z); }
 float fb3(vec3 p){ float a=.5,s=0.; for(int i=0;i<${lite ? 4 : 6};i++){ s+=a*n3(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=.5; } return s; }
-vec3 jupiterAl(vec3 n){
- float lat=n.y, lon=atan(n.x,n.z)+epoch*.004;
- vec3 sp=vec3(cos(lon)*2.2,lat*1.,sin(lon)*2.2);
- float w=fb3(sp*vec3(1.,9.,1.)+vec3(0.,0.,epoch*.01));
- float y=lat+.035*(w-.5)+.012*sin(lon*9.+lat*30.);
- float b=.5+.5*sin(y*34.+1.5*sin(y*7.3)+.8*sin(y*13.1));                // zonas claras y cinturones, de anchos desiguales
- float fil=fb3(vec3(cos(lon)*8.,y*120.,sin(lon)*8.)+w*2.2);            // filamentos estirados por el viento
- float b2=.5+.5*sin(y*83.+2.*sin(y*17.)+fil*2.);                      // bandas finas dentro de cada zona
- b=mix(b,b2,.3);
- vec3 zone=vec3(.93,.89,.8), belt=vec3(.7,.52,.38), deep=vec3(.52,.36,.26);
- belt=mix(belt,vec3(.62,.55,.5),smoothstep(.35,.65,fb3(vec3(lat*6.,cos(lon),sin(lon))*2.)));   // cinturones más grises a tramos
- vec3 c=mix(belt,zone,smoothstep(.3,.7,b+.8*(fil-.5)));
- c*=.86+.28*fb3(vec3(cos(lon)*22.,y*260.,sin(lon)*22.));             // grano fino de nubes
- for(int i=0;i<4;i++){ vec2 o=vec2((lon-.4-float(i)*1.3)*.7,lat-(.42-float(i)*.27)); c=mix(c,vec3(.97,.94,.88),(1.-smoothstep(.012,.028,length(o*vec2(1.,1.8))))*.85); }   // óvalos blancos
- c=mix(c,deep,smoothstep(.62,.9,fil)*(1.-b)*.6);
- c=mix(c,c*vec3(1.08,.98,.9)+.04,smoothstep(.55,.8,fb3(sp*4.+11.))*.5);  // nubes altas
- vec2 g=vec2((lon-1.1)*.55,(lat+.36)*1.25); float gd=length(g);         // Gran Mancha Roja
- float sw=fb3(vec3(g*14.+vec2(cos(gd*30.-epoch*.05),sin(gd*30.)),2.));
- c=mix(c,mix(vec3(.74,.36,.22),vec3(.86,.55,.38),sw),(1.-smoothstep(.07,.1,gd))*.9);
- c=mix(c,vec3(.5,.44,.4),smoothstep(.72,.95,abs(lat))*.6);             // polos más grises
- return c;
-}
 vec3 ganyAl(vec3 n){
  float big=fb3(n*2.1+3.), m=smoothstep(.38,.62,big);                    // regiones oscuras antiguas / terreno estriado claro
  float dir=fb3(n*1.3+7.)*6.28;
@@ -662,24 +641,37 @@ vec3 ganyAl(vec3 n){
 }
 // Planetas como esferas de verdad (cuarta pasada): intersección del rayo con una esfera que subtiende su ángulo real,
 // normal en 3D y UNA sola luz para los dos, así la fase de Júpiter y la de Ganímedes coinciden y no parecen cromos pegados.
-// Escala: la estación orbita Ganímedes a ~350 km (radio aparente 62°, casi medio cielo); Júpiter, a 1,07 millones de km, se ve con
-// radio 3,8°: aquí 5,5° (×1,45) para que tenga presencia sin romper la escala.
+// Escala: la estación orbita Ganímedes a ~350 km (radio aparente 62°, casi medio cielo). Júpiter (Dear, 16 dic.): colosal, domina el
+// lado izquierdo tras el horizonte de Ganímedes. Radio aparente JR (el real desde Ganímedes es 3,8°: licencia de cine).
+// Su mapa es el horneado de EUROPA e ÍO (europa.js), con polo propio PJ: las bandas cruzan el cielo en diagonal.
 const vec3 SUNP=normalize(vec3(.75,.5,-.45));
-const vec3 GAN=normalize(vec3(-.9,-.4,-.17)), JUP=normalize(vec3(-.62,.74,.2));
+// Los dos cerca del eje −X del anillo (la vista de los ventanales izquierdos y del mirador): el giro solo los hace rodar.
+// Júpiter a 20° del eje, Ganímedes a 55° al otro lado y delante, tapándole un tercio con su horizonte.
+const vec3 GAN=normalize(vec3(-.574,-.754,-.32)), JUP=normalize(vec3(-.94,.315,.134));
+const float JR=radians(40.);
+const vec3 PJ0=normalize(vec3(.35,.25,.9));
 float hitSphere(vec3 d,vec3 cdir,float ang,out vec3 N){
  float sr=sin(ang), b=dot(d,cdir), disc=b*b-(1.-sr*sr);
  if(b<=0.||disc<=0.){ N=vec3(0.); return -1.; }
  float t=b-sqrt(disc); N=(d*t-cdir)/sr; return disc;
 }
+vec3 jupiterAl(vec3 n){
+ vec3 pj=normalize(PJ0-dot(PJ0,JUP)*JUP), e1=-JUP, e2=cross(pj,e1);
+ float lat=asin(clamp(dot(n,pj),-1.,1.)), lon=atan(dot(n,e2),dot(n,e1))+epoch*.004;
+ vec3 c=texture2D(j,vec2(fract(lon/6.2831853+.5),lat/3.14159265+.5)).rgb;
+ c=mix(vec3(dot(c,vec3(.3,.55,.15))),c,.96)*vec3(1.02,1.,.96);              // algo menos saturado que en EUROPA: tras el aire del anillo, hacia el champán
+ c*=.93+.14*fb3(vec3(lon*40.,lat*260.,1.7));                                 // grano fino de nubes cuando ocupa media pantalla
+ return c;
+}
 vec3 jupiter(vec3 d,vec3 bg){
- vec3 N; float h=hitSphere(d,JUP,radians(5.5),N);
- float ca=dot(d,JUP), edgeA=acos(clamp(ca,-1.,1.))/radians(5.5);
- vec3 glow=vec3(.9,.7,.5)*exp(-max(0.,edgeA-1.)*14.)*step(1.,edgeA)*.22*max(0.,dot(-JUP,SUNP)+.6);   // velo de su atmósfera
+ vec3 N; float h=hitSphere(d,JUP,JR,N);
+ float ca=dot(d,JUP), edgeA=acos(clamp(ca,-1.,1.))/JR;
+ vec3 glow=vec3(.9,.72,.55)*exp(-max(0.,edgeA-1.)*38.)*step(1.,edgeA)*.3*max(0.,dot(-JUP,SUNP)+.7);   // velo de su atmósfera
  if(h<0.) return bg+glow;
  float l=dot(N,SUNP), mu=max(0.,dot(N,-d));
- vec3 c=jupiterAl(N)*(vec3(.012,.012,.016)+vec3(1.1,1.05,.98)*pow(max(0.,l),.8)*(.55+.45*pow(mu,.4)));
- c+=vec3(.5,.42,.35)*pow(1.-mu,4.)*smoothstep(-.1,.4,l)*.5;                  // dispersión en el limbo
- return mix(bg,c,smoothstep(0.,.0004,h));
+ vec3 c=jupiterAl(N)*(vec3(.014,.013,.016)+vec3(1.12,1.06,.98)*smoothstep(-.06,.5,l)*pow(max(.02,l),.55)*(.6+.4*pow(mu,.35)));
+ c+=vec3(.55,.45,.36)*pow(1.-mu,5.)*smoothstep(-.1,.4,l)*.45;                // dispersión en el limbo
+ return mix(bg,c,smoothstep(0.,.0003,h));
 }
 vec3 ganymede(vec3 d,vec3 bg){
  vec3 N; float h=hitSphere(d,GAN,radians(62.),N);
@@ -945,7 +937,7 @@ function buildLife(T, rt, city, lite, own) {
   };
 }
 
-export function buildHelix(def, { world, own, srcMat }) {
+export function buildHelix(def, { world, own, srcMat, renderer }) {
   const T0 = performance.now();
   const rt = route(), { frames, Q, tilt } = rt, steps = frames.length;
   const lite = LITE;
@@ -1031,7 +1023,9 @@ export function buildHelix(def, { world, own, srcMat }) {
   }
 
   // ── Cielo que gira con el anillo ──
-  const sky = buildSky(THREE, city.userData.atmosphere, city.userData.fx, null, null, lite);
+  let jTex = null;
+  if (renderer) { const rt = jupiterMap(renderer); own.push(rt); jTex = rt.texture; }   // el mismo Júpiter horneado de EUROPA e ÍO
+  const sky = buildSky(THREE, city.userData.atmosphere, city.userData.fx, jTex, null, lite);
   world.add(sky); own.push(sky.geometry, sky.material);
 
   // ── Vida: luces de avenida, transportes, zepelines (en la ciudad) y sondas junto a la pista ──

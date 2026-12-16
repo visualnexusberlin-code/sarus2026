@@ -883,6 +883,12 @@ export function buildEuropa(def, { world, own, srcMat, renderer }) {
   return { track, ground: H, tunnel: false, bridges: 0, introKeys, fx };
 }
 
+// Mapa de Júpiter horneado (equirectangular) para otras fases: HELIOPOLIS lo lee en su cielo
+export function jupiterMap(renderer) {
+  const big = renderer.capabilities.maxTextureSize >= 8192 && !('ontouchstart' in window);
+  return gpuBake(renderer, big ? 4096 : 2048, big ? 2048 : 1024, JUP_BAKE, false);
+}
+
 // Júpiter para otras fases del sistema joviano (ÍO): misma textura horneada y mismo material que en EUROPA.
 // dir: dirección horizontal desde el centro del circuito; dist y elev (grados) colocan el planeta en el cielo.
 export function jupiterSky(world, own, renderer, centroid, dir, { dist = 150000, elev = 16, sunDir } = {}) {
