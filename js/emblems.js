@@ -322,6 +322,140 @@ const KINDS = {
     };
   },
 
+  // HELIÓPOLIS · Ganímedes: tres planos que se acercan. Júpiter y Ganímedes → Heliópolis en órbita → el anillo y su giro
+  // Cifras: Ganímedes a 1.070.400 km de Júpiter, 7,15 días; órbita de la estación a ~350 km (2 h 52 min con la masa de
+  // Ganímedes); anillo de 36 km de perímetro (r 5.730 m) que gira a 0,033 rad/s: g = ω²r = 6,24 m/s² = 0,64 g, borde a 680 km/h.
+  helix(R) {
+    const GS = sphere(560).map((p) => { const n = Math.sin(p[0] * 3.1 + p[1] * 2.2) + Math.sin(p[2] * 3.7 - p[1] * 2.9) + 0.6 * Math.sin(p[0] * 7 + p[2] * 5);
+      return { p, dark: n > 0.55, groove: Math.abs(Math.sin(p[0] * 9 + p[1] * 14 + p[2] * 4)) < 0.14 }; });
+    const win = []; for (let i = 0; i < 90; i++) win.push([R() * TAU, R(), R() * TAU]);
+    const T1 = 10, T2 = 11, T3 = 13, TT = T1 + T2 + T3, TR = 1.5, AMB = [242, 186, 101], IVO = [242, 235, 224], ROSE = [214, 150, 170];
+    const sun = (() => { const v = [-0.72, 0.38, 0.58], l = Math.hypot(...v); return v.map((x) => x / l); })();
+    // vista con zoom alrededor de un punto: cada plano entra desde lejos y sale acercándose a lo que viene después
+    const view = (c, s, px, py, A) => { const ox = px * (1 - s), oy = py * (1 - s), X = (x) => ox + x * s, Y = (y) => oy + y * s, rs = Math.min(1.7, Math.sqrt(s));
+      return { k: c.k, W: c.W, s, c, A,
+        dot: (x, y, r, col, a) => c.dot(X(x), Y(y), r * rs, col, a * A),
+        line: (x1, y1, x2, y2, col, a, lw, d) => c.line(X(x1), Y(y1), X(x2), Y(y2), col, a * A, lw, d),
+        ell: (x, y, rx, ry, col, a, lw, d) => c.ell(X(x), Y(y), rx * s, ry * s, col, a * A, lw, d),
+        glow: (x, y, r, col, a) => c.glow(X(x), Y(y), r * s, col, a * A),
+        disc: (x, y, rx, ry, op) => c.disc(X(x), Y(y), rx * s, ry * s, `rgba(6,8,10,${(op * A).toFixed(3)})`),
+        text: (x, y, str, col, a, al) => c.text(X(x), Y(y), str, col, a * A * clamp(1.6 - s * 0.6, 0, 1), al) }; };
+    const arrow = (v, x1, y1, x2, y2, col, a) => { v.line(x1, y1, x2, y2, col, a, 1.2); const d = Math.atan2(y2 - y1, x2 - x1);
+      for (const e of [2.6, -2.6]) v.line(x2, y2, x2 + Math.cos(d + e) * 0.05, y2 + Math.sin(d + e) * 0.05, col, a, 1.2); };
+    const HP = tr('HELIÓPOLIS', 'HELIOPOLIS');
+    // lectura al pie: una línea cada 2,4 s, como un teletipo (cabe igual en la ficha del móvil)
+    const info = (v, lines, t) => { const f = t / 2.4, i = Math.floor(f) % lines.length, a = Math.min(sm((f % 1) / 0.12), sm((1 - f % 1) / 0.12));
+      v.c.text(-v.W + 0.08, 0.93, `› ${lines[i]}`, i ? CY : AMB, 0.9 * a * v.A, 'left'); };
+
+    // 1 · Júpiter y Ganímedes (Ío y Europa por dentro, en la resonancia 4:2:1)
+    const act1 = (v, t) => {
+      const k = v.k, cx = -0.18 * k, sq = 0.34, rI = 0.55 * k, rE = 0.82 * k, rG = 1.22 * k, rJ = 0.31;
+      const lG = 0.35 + t * 0.06, lE = 2.6 + t * 0.12, lI = Math.PI + 3 * lE - 2 * lG;
+      for (const r of [rI, rE]) v.ell(cx, 0, r, r * sq, CY, 0.1, 1, [3, 5]);
+      v.ell(cx, 0, rG, rG * sq, AMB, 0.3, 1, [4, 4]);
+      v.glow(cx, 0, 0.5, [240, 200, 150], 0.16);
+      const pos = (l, r) => [cx + Math.cos(l) * r, Math.sin(l) * r * sq, Math.sin(l)];
+      const behind = ([x, y, z]) => z < 0 && Math.hypot(x - cx, y) < rJ;
+      const [ix, iy, iz] = pos(lI, rI), [ex, ey, ez] = pos(lE, rE), [gx, gy, gz] = pos(lG, rG);
+      if (iz < 0 && !behind([ix, iy, iz])) v.dot(ix, iy, 2.2, [255, 210, 110], 0.7);
+      if (ez < 0 && !behind([ex, ey, ez])) v.dot(ex, ey, 2.2, [220, 230, 245], 0.7);
+      v.disc(cx, 0, rJ, rJ * 0.94, 0.9);
+      for (let i = 0; i < 9; i++) { const yy = (i / 8 - 0.5) * rJ * 1.7, hw = Math.sqrt(Math.max(0, 1 - (yy / (rJ * 0.94)) ** 2)) * rJ;
+        v.line(cx - hw, yy, cx + hw, yy, i % 3 === 1 ? [220, 140, 100] : [235, 200, 150], 0.5, 1.4); }
+      v.ell(cx, 0, rJ, rJ * 0.94, [235, 200, 150], 0.4, 1);
+      if (iz >= 0) v.dot(ix, iy, 2.2, [255, 210, 110], 0.8);
+      if (ez >= 0) v.dot(ex, ey, 2.2, [220, 230, 245], 0.8);
+      v.dot(gx, gy, 3.8, [205, 195, 180], 0.95); v.glow(gx, gy, 0.08, [205, 195, 180], 0.3);
+      // Heliópolis: un anillito ámbar junto a Ganímedes (fuera de escala: a esta distancia no se vería)
+      const pu = 0.5 + 0.5 * Math.sin(t * 3);
+      v.ell(gx + 0.06, gy - 0.05, 0.028, 0.011, AMB, 0.6 + 0.4 * pu, 1.2); v.glow(gx + 0.06, gy - 0.05, 0.05, AMB, 0.25 + 0.3 * pu);
+      v.line(gx + 0.06, gy - 0.08, gx + 0.06, gy - 0.3, AMB, 0.5, 1);
+      v.text(gx + 0.06, gy - 0.34, HP, AMB, 0.9, 'center');
+      v.text(cx, rJ + 0.17, tr('Júpiter', 'Jupiter'), CY, 0.7, 'center');
+      v.text(gx, gy + 0.17, tr('Ganímedes', 'Ganymede'), CY, 0.75, 'center');
+      v.text(ix, iy - 0.08, tr('Ío', 'Io'), CY, 0.4, 'center'); v.text(ex, ey - 0.08, 'Europa', CY, 0.4, 'center');
+      info(v, [tr('Ganímedes, la luna más grande', 'Ganymede, the largest moon'), tr('a 1.070.400 km de Júpiter', '1,070,400 km from Jupiter'), tr('una vuelta cada 7,2 días', 'one orbit every 7.2 days'), tr('siempre la misma cara a Júpiter', 'always the same face to Jupiter')], t);
+      return [gx + 0.06, gy - 0.05];
+    };
+
+    // 2 · Heliópolis en órbita de Ganímedes, dentro de su pequeño campo magnético
+    const act2 = (v, t) => {
+      const k = v.k, G = [-0.2 * k, 0.02], rg = 0.56 * Math.max(0.85, k), ro = rg * (1 + 350 / 2634), tilt = -0.32, P = 6.5;
+      // líneas del campo (dipolo): fluyen despacio
+      for (const L of [1.45, 2.0, 2.7]) for (const sx of [-1, 1]) for (let j = 0; j < 46; j++) {
+        const th = 0.12 + (j + (t * 0.8) % 1) / 46 * (Math.PI - 0.24), r = L * rg * Math.sin(th) ** 2; if (r < rg * 1.02) continue;
+        const x = G[0] + sx * r * Math.sin(th), y = G[1] - r * Math.cos(th); if (Math.abs(x) > v.W - 0.02 || Math.abs(y) > 1.02) continue;
+        v.dot(x, y, 0.8, [120, 200, 255], 0.22); }
+      const orb = (a) => { const x = Math.cos(a) * ro, y = Math.sin(a) * ro * 0.28; return [G[0] + x * Math.cos(tilt) - y * Math.sin(tilt), G[1] + x * Math.sin(tilt) + y * Math.cos(tilt), Math.sin(a)]; };
+      const a = t * TAU / P + 2.2, S = orb(a);
+      const hid = (p) => p[2] < 0 && Math.hypot(p[0] - G[0], p[1] - G[1]) < rg;
+      for (let i = 0; i < 120; i++) { const p = orb(i / 120 * TAU); if (!hid(p)) v.dot(p[0], p[1], 0.8, AMB, p[2] < 0 ? 0.25 : 0.5); }
+      if (hid(S) === false && S[2] < 0) { v.ell(S[0], S[1], 0.03, 0.012, AMB, 0.9, 1.2); v.glow(S[0], S[1], 0.06, AMB, 0.4); }
+      v.disc(G[0], G[1], rg, rg, 0.92);
+      for (const q of GS) { const w = proj(q.p, 0.25); if (w.z < -0.03) continue;
+        const lit = sm((dot3(q.p, sun) + 0.12) / 0.4), col = q.dark ? [95, 82, 70] : q.groove ? [240, 232, 218] : [200, 190, 175];
+        v.dot(G[0] + w.x * rg, G[1] + w.y * rg, 1.3, col, (0.1 + 0.85 * lit) * (q.dark ? 0.6 : 1) * (0.5 + 0.5 * w.z)); }
+      // la cara que mira a Júpiter (a la derecha)
+      v.dot(G[0] + rg * 0.97, G[1], 2.4, [255, 150, 90], 0.85);
+      arrow(v, G[0] + rg + 0.08, G[1], G[0] + rg + 0.46, G[1], [255, 150, 90], 0.6);
+      v.text(G[0] + rg + 0.08, G[1] - 0.06, tr('hacia Júpiter', 'to Jupiter'), [255, 150, 90], 0.75, 'left');
+      if (!(S[2] < 0)) { v.ell(S[0], S[1], 0.034, 0.013, AMB, 1, 1.4); v.glow(S[0], S[1], 0.07, AMB, 0.5); }
+      { const dx = S[0] - G[0], dy = S[1] - G[1], dl = Math.hypot(dx, dy) || 1, lx = S[0] + dx / dl * 0.1, ly = S[1] + dy / dl * 0.1 + 0.03;
+        v.text(lx, ly, HP, AMB, S[2] < 0 && dl < rg * 1.05 ? 0.3 : 0.85, Math.abs(dx) < 0.15 ? 'center' : dx > 0 ? 'left' : 'right'); }
+      v.text(G[0], G[1] + rg + 0.16, tr('Ganímedes · 5.268 km', 'Ganymede · 5,268 km'), CY, 0.7, 'center');
+      v.text(G[0] - rg * 1.25, G[1] - rg * 1.3, tr('campo magnético propio', 'its own magnetic field'), [120, 200, 255], 0.6, 'center');
+      const min = Math.floor((((a - 2.2) / TAU) % 1) * 172);
+      info(v, [tr('Heliópolis, a 350 km de altura', 'Heliopolis, 350 km up'), tr('una vuelta cada 2 h 52 min', 'one orbit every 2 h 52 min'), `${tr('en órbita', 'orbit time')} ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`, tr('el campo de la luna la resguarda', 'the moon’s field shelters it')], t);
+      return [S[0], S[1]];
+    };
+
+    // 3 · el anillo: el giro es el peso
+    const act3 = (v, t) => {
+      const k = v.k, O = [0, -0.06], Rr = 1.08 * Math.max(0.85, k), q = 0.4, m = 0.08, ph = t * TAU / (190 / 16), N = 170;
+      v.line(O[0], O[1] - 0.66, O[0], O[1] + 0.3, CY, 0.35, 1, [3, 4]);
+      v.text(O[0] + 0.05, O[1] - 0.6, tr('eje de giro', 'spin axis'), CY, 0.6, 'left');
+      v.glow(O[0], O[1], 0.08, CY, 0.25);
+      const P = (a, rr, h) => [O[0] + Math.cos(a) * rr, O[1] + Math.sin(a) * rr * q - h * 0.94, Math.sin(a)];
+      const ringPass = (front) => {
+        for (let i = 0; i < N; i++) { const a = i / N * TAU + ph, z = Math.sin(a); if ((z >= 0) !== front) continue;
+          const rib = i % 10 === 0, nb = rib ? 14 : 6, de = 0.35 + 0.35 * (z + 1);
+          for (let b = 0; b < nb; b++) { const bb = b / nb * TAU, [x, y] = P(a, Rr + m * Math.cos(bb), m * Math.sin(bb));
+            v.dot(x, y, rib ? 1.2 : 0.9, rib ? AMB : IVO, (rib ? 0.75 : 0.35) * de); } }
+        // la ciudad: luces en la cara interior, giran con el anillo
+        for (const [a0, f, s] of win) { const a = a0 + ph, z = Math.sin(a); if ((z >= 0) !== front) continue;
+          const [x, y] = P(a, Rr - m * 0.8, (f - 0.5) * m * 1.2); v.dot(x, y, 1, f > 0.8 ? ROSE : AMB, (0.4 + 0.4 * Math.sin(t * 2 + s)) * (0.4 + 0.3 * (z + 1))); }
+      };
+      ringPass(false);
+      // baliza que da la vuelta con el anillo: cuenta el tiempo real
+      const ab = ph + 0.9, B = P(ab, Rr + m, 0); const bf = Math.sin(ab) >= 0;
+      if (!bf) v.dot(B[0], B[1], 2.4, [255, 90, 60], 0.6);
+      ringPass(true);
+      if (bf) { v.dot(B[0], B[1], 2.8, [255, 90, 60], 0.95); v.glow(B[0], B[1], 0.06, [255, 90, 60], 0.5); }
+      // la avenida en el punto más cercano: «abajo» es hacia fuera; el suelo corre a 680 km/h
+      const F = P(Math.PI / 2, Rr - m, 0);
+      v.dot(F[0], F[1], 2.4, IVO, 0.95);
+      arrow(v, F[0], F[1] + 0.06, F[0], F[1] + 0.34, AMB, 0.9);
+      v.text(F[0] + 0.06, F[1] + 0.28, tr('0,64 g · abajo es hacia fuera', '0.64 g · down is outwards'), AMB, 0.85, 'left');
+      arrow(v, F[0] - 0.06, F[1] - 0.14, F[0] - 0.42, F[1] - 0.14, [255, 150, 90], 0.75);
+      v.text(F[0] - 0.24, F[1] - 0.2, '680 km/h', [255, 150, 90], 0.8, 'center');
+      const sec = Math.floor(((ph / TAU) % 1) * 190);
+      v.c.text(v.W - 0.08, -0.82, `${tr('vuelta', 'turn')} ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} / 3:10`, [255, 90, 60], 0.8 * v.A, 'right');
+      info(v, [tr('anillo de 11,5 km · 36 km de vuelta', '11.5 km ring · 36 km around'), tr('una vuelta cada 3 min 10 s', 'one turn every 3 min 10 s'), tr('g = ω² · r = 0,64 g', 'g = ω² · r = 0.64 g'), tr('holograma ×16 más rápido', 'hologram ×16 faster')], t);
+      return [F[0], F[1]];
+    };
+
+    const ACTS = [[act1, T1, tr('1 / 3 · JÚPITER Y GANÍMEDES', '1 / 3 · JUPITER AND GANYMEDE')], [act2, T2, tr('2 / 3 · LA ÓRBITA DE HELIÓPOLIS', '2 / 3 · HELIOPOLIS IN ORBIT')], [act3, T3, tr('3 / 3 · EL ANILLO Y SU GIRO', '3 / 3 · THE RING AND ITS SPIN')]];
+    let focus = [0, 0];
+    return (c, t) => {
+      let u = t % TT, i = 0; while (u >= ACTS[i][1]) { u -= ACTS[i][1]; i++; }
+      const [fn, dur, title] = ACTS[i], tin = sm(u / TR), tout = sm((u - (dur - TR)) / TR);
+      // entra desde pequeño (desde lejos); sale ampliándose hacia el punto que sigue
+      if (tout > 0) { const s = 1 + tout * tout * 5; focus = fn(view(c, 1, 0, 0, 0), u) || focus; fn(view(c, s, focus[0], focus[1], 1 - tout), u); }
+      else fn(view(c, lerp(0.4, 1, tin), 0, 0, tin), u);
+      c.text(-c.W + 0.08, -0.82, title, CY, 0.75 * Math.min(tin, 1 - tout) + 0.1, 'left');
+    };
+  },
+
   // MIRANDA · la caída más lenta: 20 km de acantilado con una gravedad cien veces menor
   miranda(R) {
     const face = []; let x = 0; for (let i = 0; i <= 60; i++) { face.push([x, i / 60]); x += (R() - 0.45) * 0.03; }
@@ -457,6 +591,9 @@ export const EMB = {
   io: [['El compás de Laplace', 'Laplace’s rhythm'],
     ['Por cada vuelta de Ganímedes, Europa da dos e Ío cuatro. Ese compás repetido no deja que la órbita de Ío se vuelva redonda: Júpiter lo estira siempre en el mismo punto y lo suelta, y el roce interior lo funde. Es la resonancia de Laplace.',
       'For every orbit of Ganymede, Europa makes two and Io four. That repeated rhythm keeps Io’s orbit from becoming round: Jupiter stretches it at the same point every time and lets go, and the inner friction melts it. This is the Laplace resonance.']],
+  helix: [['Un anillo que gira', 'A spinning ring'],
+    ['Primero, el lugar: Ganímedes, la luna más grande del sistema solar, da la vuelta a Júpiter cada 7,2 días, a 1,07 millones de km, y le enseña siempre la misma cara. Después, la órbita: Heliópolis gira alrededor de Ganímedes a unos 350 km de altura, una vuelta cada 2 h 52 min, dentro del pequeño campo magnético de la luna, el único que tiene una luna. Por último, el anillo: 11,5 km de diámetro que dan una vuelta cada 3 min 10 s. Ese giro empuja todo hacia fuera con 0,64 g, así que en la avenida «abajo» es hacia el espacio y el suelo corre a 680 km/h sin que nadie lo note. El holograma gira 16 veces más rápido.',
+      'First, the place: Ganymede, the largest moon in the Solar System, circles Jupiter every 7.2 days, 1.07 million km away, always showing it the same face. Then the orbit: Heliopolis circles Ganymede about 350 km up, once every 2 h 52 min, inside the moon’s small magnetic field, the only one any moon has. Finally the ring: 11.5 km across, turning once every 3 min 10 s. That spin pushes everything outwards at 0.64 g, so on the avenue “down” points to space and the floor moves at 680 km/h without anyone feeling it. The hologram spins 16 times faster.']],
   miranda: [['La caída más lenta', 'The slowest fall'],
     ['Verona Rupes tiene unos 20 km de caída. Con la gravedad de Miranda, más de cien veces menor que la de casa, una piedra tardaría unos 12 minutos en llegar abajo; en la Tierra, sin aire, poco más de un minuto. El holograma va sesenta veces más rápido.',
       'Verona Rupes drops about 20 km. In Miranda’s gravity, over a hundred times weaker than at home, a stone would take about 12 minutes to reach the bottom; on Earth, with no air, just over a minute. The hologram runs sixty times faster.']],
