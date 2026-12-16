@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 
-const COLORS = { G: new THREE.Color(0.22, 1.0, 0.36), R: new THREE.Color(1.0, 0.1, 0.04), B: new THREE.Color(0.1, 0.5, 1.0), P: new THREE.Color(0.3, 0.0, 0.8) };
+const COLORS = { G: new THREE.Color(0.22, 1.0, 0.36), R: new THREE.Color(1.0, 0.1, 0.04), B: new THREE.Color(0.1, 0.5, 1.0), P: new THREE.Color(0.3, 0.0, 0.8), D: new THREE.Color(1.0, 0.62, 0.16) };   // D: turbo doble (HELIX), oro champán
 
 // Dónde va la esfera azul: en el primer tramo de la recta más larga del circuito (devuelve { s, straight } o null).
 // «Recta»: tramo donde el radio no baja de 300 m y el rumbo no gira más de 11° en total, sin saltos, vuelo libre,
@@ -133,8 +133,14 @@ export class Pickups {
       const wq = Math.min(1, track.wAt ? track.wAt(ms) : 1);
       for (const x of C.lanes) this.items.push({ s: ms, x: x * wq, type: 'B', big: 1.35, active: true, t: 0, pop: 1, seed: Math.random() * 10, row: true });
     }
+    // filas de tres esferas doradas: turbo doble (HELIX). Reaparecen enseguida para que varios pilotos lo cojan y se forme cabeza
+    for (const ms of track.doubleRows || []) {
+      this.items = this.items.filter((i) => Math.abs(track.delta(i.s, ms)) > 26);
+      const wq = Math.min(1, track.wAt ? track.wAt(ms) : 1);
+      for (const x of C.lanes) this.items.push({ s: ms, x: x * wq, type: 'D', big: 1.6, active: true, t: 0, pop: 1, seed: Math.random() * 10, row: true });
+    }
     this.megaRespawn = track.megaRespawn;
-    this.types = ['G', 'R', ...(this.mega || track.megaRows?.length ? ['B'] : []), ...(this.heavyItem ? ['P'] : [])];
+    this.types = ['G', 'R', ...(this.mega || track.megaRows?.length ? ['B'] : []), ...(this.heavyItem ? ['P'] : []), ...(track.doubleRows?.length ? ['D'] : [])];
     this.meshes = {};
     const geo = new THREE.IcosahedronGeometry(1.25, 3);
     const quad = new THREE.PlaneGeometry(1, 1);
@@ -144,9 +150,10 @@ export class Pickups {
       const core = new THREE.InstancedMesh(geo, coreMaterial(COLORS[type]), list.length);
       const halo = new THREE.InstancedMesh(quad, haloMaterial(COLORS[type], 11), list.length);
       const rings = new THREE.InstancedMesh(ring, new THREE.MeshBasicMaterial({ color: COLORS[type].clone().multiplyScalar(3), fog: false, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }), list.length);
-      for (const m of [core, halo, rings]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
+      const rings2 = type === 'D' ? new THREE.InstancedMesh(ring, rings.material, list.length) : null;   // segundo aro cruzado: el icono del turbo doble
+      for (const m of [core, halo, rings, rings2].filter(Boolean)) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
       list.forEach((it, i) => { it.idx = i; });
-      this.meshes[type] = { core, halo, rings, list };
+      this.meshes[type] = { core, halo, rings, rings2, list };
     }
     this.F = track.frame();
     this.t = 0;
@@ -176,7 +183,7 @@ export class Pickups {
       if (!it.active || it.replaced || (it.branch || null) !== (ship.branch || null) || (it.type === 'R' && !wantRed) || (it.type === 'P' && (ship.heavy || !wantRed))) continue;
       const d = this.track.delta(ship.s, it.s);
       if (d > 12 && d < range) {
-        const score = d + Math.abs(it.x - ship.x) * 4 - (it.type === 'B' ? 60 : it.type === 'G' ? 15 : 0);
+        const score = d + Math.abs(it.x - ship.x) * 4 - (it.type === 'D' ? 80 : it.type === 'B' ? 60 : it.type === 'G' ? 15 : 0);
         if (score < bd) { bd = score; best = it; }
       }
     }
@@ -195,14 +202,14 @@ export class Pickups {
         const d = tr.delta(sh.s, it.s);
         const big = it.big || 1;
         if (Math.abs(d) < sh.length * 0.5 + 1.2 * big && Math.abs(sh.x - it.x) < sh.halfWidthGeo + 1.3 * big) {
-          it.active = false; it.t = it.type === 'B' ? megaRespawn : it.type === 'P' ? (CONFIG.heavy?.respawn ?? 45) : respawn;
+          it.active = false; it.t = it.type === 'D' ? (this.track.doubleRespawn ?? 0.9) : it.type === 'B' ? megaRespawn : it.type === 'P' ? (CONFIG.heavy?.respawn ?? 45) : respawn;
           onPick?.(sh, it);
           break;
         }
       }
     }
     for (const type of this.types) {
-      const { core, halo, rings, list } = this.meshes[type];
+      const { core, halo, rings, rings2, list } = this.meshes[type];
       core.material.uniforms.uTime.value = this.t;
       halo.material.uniforms.uTime.value = this.t;
       for (const it of list) {
@@ -215,8 +222,10 @@ export class Pickups {
         _q.setFromEuler(new THREE.Euler(Math.PI / 2 + Math.sin(this.t + it.seed) * 0.5, this.t * 2 + it.seed, 0));
         _m.compose(_v, _q, _s.setScalar(Math.max(sc, 1e-4)));
         rings.setMatrixAt(it.idx, _m);
+        if (rings2) { _q.setFromEuler(new THREE.Euler(Math.sin(this.t + it.seed) * 0.5, -this.t * 2 - it.seed, Math.PI / 2)); rings2.setMatrixAt(it.idx, _m.compose(_v, _q, _s)); }
       }
       core.instanceMatrix.needsUpdate = halo.instanceMatrix.needsUpdate = rings.instanceMatrix.needsUpdate = true;
+      if (rings2) rings2.instanceMatrix.needsUpdate = true;
     }
   }
 }

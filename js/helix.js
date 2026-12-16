@@ -445,6 +445,13 @@ function buildCity(T, skin, glow, lite, rt) {
    float trimLight=(1.-smoothstep(6.,13.,rail))*windows*step(675.,abs(cityPos.x));
    float seam=smoothstep(1180.,1220.,r)*(1.-smoothstep(14.,42.,abs(localHeight)));
    c=mix(c,c*vec3(.40,.48,.59)+vec3(.63,.42,.25)*sun*col+lit*1.8+vec3(1.,.52,.19)*(trimLight+.57*seam),outer);
+   {   // ritmo de luz y sombra (cuarta pasada): las bahías sin abertura al sol quedan en penumbra, más cuanto más lejos
+    float fz=cityPos.z/375., k0=floor(fz+.5), tz=fz-k0, kn=k0+(tz>0.?1.:-1.);
+    int i0=int(clamp(k0,-15.,15.)+15.), i1=int(clamp(kn,-15.,15.)+15.);
+    float b0=.38+.47*openA[i0]+.15*openB[i0], b1=.38+.47*openA[i1]+.15*openB[i1];
+    float bay=mix(b0,b1,smoothstep(.3,.5,abs(tz))*.5);
+    c*=mix(1.,bay,smoothstep(250.,1300.,depth)*inside*(1.-outer)*step(abs(fz),15.5));
+   }
    c=c/(1.+.65*max(vec3(0.),c-.75));
    gl_FragColor=vec4(OUT(atmosphereAt(c,normalize(cityPos-eyeLocal),depth,power)),1.);
   }`;
@@ -646,36 +653,50 @@ vec3 ganyAl(vec3 n){
  vec3 dark=vec3(.33,.3,.27)*(.75+.5*fb3(n*14.)), light=vec3(.66,.64,.61)*(.9+.1*grooves)*(.85+.25*fb3(n*7.+2.));
  vec3 c=mix(dark,light,m);
  float cr=fb3(n*28.); c*=.85+.3*smoothstep(.55,.75,cr);                 // cráteres pequeños
+ c*=.88+.24*fb3(n*95.+4.);                                                 // grano fino: escala de cientos de km
  for(int i=0;i<5;i++){ vec3 k=normalize(vec3(sin(float(i)*2.4+1.),cos(float(i)*3.7)*.7,cos(float(i)*1.9+.4)));  // cráteres de rayos brillantes
   float a=acos(clamp(dot(n,k),-1.,1.)); float rays=.5+.5*sin(atan(dot(n,cross(k,vec3(0,1,0))),dot(n,cross(k,cross(k,vec3(0,1,0)))))*19.+float(i));
   c+=vec3(.55,.58,.6)*(exp(-a*a*900.)+.35*exp(-a*7.)*rays*smoothstep(.2,.05,a)*.5); }
  c=mix(c,vec3(.86,.89,.93),smoothstep(.7,.88,abs(n.y))*.85);           // casquetes de escarcha
  return c;
 }
-vec3 planet(vec3 d,vec3 p,float r,sampler2D t,vec3 bg,float gas){
- p=normalize(p);vec3 h=normalize(cross(p,vec3(0.,1.,0.))),v=cross(h,p);
- float dp=dot(d,p);vec2 q=vec2(dot(d,h),dot(d,v))/r;
- float a=length(q),z=sqrt(max(0.,1.-a*a)); vec3 n=vec3(q,z);
- vec3 light=normalize(vec3(.62,.3,.72));       // fase gibosa: casi todo el disco iluminado, terminador nítido a un lado
- vec2 uv=vec2(q.x,q.y+.067*gas*(1.-q.x*q.x)*q.y);
- vec3 al=gas>.5?jupiterAl(n):ganyAl(n); float l=dot(n,light);
- vec3 c=al*(vec3(.062,.081,.12)+vec3(1.11,1.065,1.01)*pow(max(0.,l),.67));
- float rim=pow(1.-z,3.)*max(0.,l); c+=mix(vec3(.35,.47,.68),vec3(.83,.71,.52),gas)*rim;
- float edge=1.-smoothstep(.996,1.,a);
- if(dp<=0.)return bg;
- c*=mix(1.,.5+.5*pow(z,.45),gas);                                        // oscurecimiento del limbo en el gigante gaseoso
- return mix(bg,c,edge)+vec3(.18,.16,.13)*exp(-abs(a-1.)*56.)*max(l,0.);
+// Planetas como esferas de verdad (cuarta pasada): intersección del rayo con una esfera que subtiende su ángulo real,
+// normal en 3D y UNA sola luz para los dos, así la fase de Júpiter y la de Ganímedes coinciden y no parecen cromos pegados.
+// Escala: la estación orbita Ganímedes a ~350 km (radio aparente 62°, casi medio cielo); Júpiter, a 1,07 millones de km, se ve con
+// radio 3,8°: aquí 5,5° (×1,45) para que tenga presencia sin romper la escala.
+const vec3 SUNP=normalize(vec3(.75,.5,-.45));
+const vec3 GAN=normalize(vec3(-.9,-.4,-.17)), JUP=normalize(vec3(-.62,.74,.2));
+float hitSphere(vec3 d,vec3 cdir,float ang,out vec3 N){
+ float sr=sin(ang), b=dot(d,cdir), disc=b*b-(1.-sr*sr);
+ if(b<=0.||disc<=0.){ N=vec3(0.); return -1.; }
+ float t=b-sqrt(disc); N=(d*t-cdir)/sr; return disc;
 }
-vec3 halo(vec3 d,vec3 p,float r,vec3 col){ p=normalize(p); float a=acos(clamp(dot(d,p),-1.,1.))/atan(r); return col*exp(-max(0.,a-1.)*9.)*step(1.,a)*.35;
+vec3 jupiter(vec3 d,vec3 bg){
+ vec3 N; float h=hitSphere(d,JUP,radians(5.5),N);
+ float ca=dot(d,JUP), edgeA=acos(clamp(ca,-1.,1.))/radians(5.5);
+ vec3 glow=vec3(.9,.7,.5)*exp(-max(0.,edgeA-1.)*14.)*step(1.,edgeA)*.22*max(0.,dot(-JUP,SUNP)+.6);   // velo de su atmósfera
+ if(h<0.) return bg+glow;
+ float l=dot(N,SUNP), mu=max(0.,dot(N,-d));
+ vec3 c=jupiterAl(N)*(vec3(.012,.012,.016)+vec3(1.1,1.05,.98)*pow(max(0.,l),.8)*(.55+.45*pow(mu,.4)));
+ c+=vec3(.5,.42,.35)*pow(1.-mu,4.)*smoothstep(-.1,.4,l)*.5;                  // dispersión en el limbo
+ return mix(bg,c,smoothstep(0.,.0004,h));
+}
+vec3 ganymede(vec3 d,vec3 bg){
+ vec3 N; float h=hitSphere(d,GAN,radians(62.),N);
+ if(h<0.) return bg;
+ float l=dot(N,SUNP), mu=max(0.,dot(N,-d));
+ vec3 al=ganyAl(N);
+ vec3 c=al*(vec3(1.08,1.04,1.)*pow(max(0.,l),.9)+vec3(.05,.035,.02)*max(0.,dot(N,JUP)));   // luz del Sol y reflejo cálido de Júpiter en la noche
+ c+=vec3(.6,.62,.66)*pow(1.-mu,9.)*max(0.,l)*.6;                              // hielo rasante en el borde
+ return mix(bg,c,smoothstep(0.,.002,h));
 }
 void main(){
  #include <logdepthbuf_fragment>
  vec3 d=normalize(dir);vec3 p=floor(d*630.);
  float a=fract(sin(dot(p,vec3(37.1,97.3,17.7)))*4275.93);
  vec3 c=vec3(.008,.012,.026)+vec3(.78,.86,1.)*max(0.,(a-.996)*232.);
- c+=halo(d,vec3(-.88,.40,-.25),.53*scaleSky,vec3(.9,.66,.42))+halo(d,vec3(-.88,-.30,-.37),.6*scaleSky,vec3(.35,.42,.55));
- c=planet(d,vec3(-.88,.40,-.25),.53*scaleSky,j,c,1.);
- c=planet(d,vec3(-.88,-.30,-.37),.6*scaleSky,g,c,0.);
+ c=jupiter(d,c);
+ c=ganymede(d,c);                                                            // más cerca: tapa a Júpiter cuando se pone tras el horizonte
  gl_FragColor=vec4(OUT(atmosphereAt(c,localDir(normalize(wdir)),2600.,power)),1.);
 }`,
   });
@@ -822,15 +843,61 @@ function buildLife(T, rt, city, lite, own) {
     for (const x of [-620, -470, -320, 320, 470, 620]) for (const y of [-470, -400, -330, -250, -180, -100, -20, 60, 140]) {
       if (Math.hypot(x, y) > 1060) continue;
       let gap = 1e9; for (let z = -3000; z <= 3000; z += 100) gap = Math.min(gap, trackGap(x, y, z));
-      if (gap > 115) cands.push([x, y, gap]);
+      if (gap > 105) cands.push([x, y, gap]);
     }
     cands.sort((a, b) => b[2] - a[2]);
-    const picks = []; for (const c of cands) { if (picks.every((p) => Math.abs(p[0] - c[0]) > 140 || Math.abs(p[1] - c[1]) > 150)) picks.push(c); if (picks.length >= (lite ? 3 : 6)) break; }
+    const picks = []; for (const c of cands) { if (picks.every((p) => Math.abs(p[0] - c[0]) > 140 || Math.abs(p[1] - c[1]) > 150)) picks.push(c); if (picks.length >= (lite ? 4 : 8)) break; }
     for (const [x, y] of picks) {
       const zg = new T.Group(), b = new T.Mesh(body, hullMat), gd = new T.Mesh(gond, gondMat); b.castShadow = true; zg.add(b, gd); group.add(zg);
       zeps.push({ g: zg, x, y, z0: rand() * 6000, v: (rand() < 0.5 ? -1 : 1) * (7 + rand() * 6), ph: rand() * 6 });
     }
+    // un segundo zepelín por pasillo, a media vuelta del primero (Dear: más zepelines a lo largo de la carrera)
+    for (const z of [...zeps]) { const zg = new T.Group(), b = new T.Mesh(body, hullMat), gd = new T.Mesh(gond, gondMat); b.castShadow = true; zg.add(b, gd); group.add(zg); zeps.push({ g: zg, x: z.x, y: z.y + 25, z0: z.z0 + 3300, v: z.v * 0.9, ph: z.ph + 2 }); }
   }
+  // 4) carguero (Dear): llega desde el espacio por el costado al sol hasta un muelle exterior del anillo (bahía z −3375),
+  // espera y se repite. Casco en coordenadas planas, curvado como todo lo demás. 420 m de eslora.
+  const cargo = new T.Group(); cargo.name = 'HELIX carguero'; group.add(cargo);
+  {
+    const parts = { hull: [], box: [], dark: [], glow: [] };
+    parts.hull.push(new T.BoxGeometry(34, 30, 360), new T.CylinderGeometry(4, 17, 50, 12).rotateX(-Math.PI / 2).translate(0, 0, 205));    // espina y proa
+    parts.hull.push(new T.BoxGeometry(46, 44, 40).translate(0, 4, -190), new T.BoxGeometry(22, 26, 22).translate(0, 34, -180));          // popa y puente
+    for (let r = 0; r < 7; r++) for (const [sx, sy] of [[-26, 0], [26, 0], [-26, 17], [26, 17], [0, 24]]) {
+      if ((r * 5 + sx + sy) % 7 === 3) continue;
+      parts.box.push(new T.BoxGeometry(17, 15, 40).translate(sx, sy, 150 - r * 46));
+    }
+    for (const [ex, ey] of [[-13, -9], [13, -9], [-13, 13], [13, 13]]) { parts.dark.push(new T.CylinderGeometry(9, 11, 22, 14).rotateX(Math.PI / 2).translate(ex, ey + 4, -218)); parts.glow.push(new T.CircleGeometry(8, 20).rotateY(Math.PI).translate(ex, ey + 4, -229.2)); }
+    for (let r = 0; r < 9; r++) parts.dark.push(new T.BoxGeometry(40, 3, 6).translate(0, -16, 160 - r * 42));
+    const mats = {
+      hull: haze(new T.MeshStandardMaterial({ color: 0xcfc2b0, roughness: 0.55, metalness: 0.3 }), city),
+      box: haze(new T.MeshStandardMaterial({ color: 0x8a5a58, roughness: 0.7, metalness: 0.2, vertexColors: true }), city),
+      dark: haze(new T.MeshStandardMaterial({ color: 0x2c2630, roughness: 0.5, metalness: 0.6 }), city),
+      glow: new T.MeshBasicMaterial({ color: new T.Color(1.6, 1.25, 0.9), side: T.DoubleSide }),
+    };
+    const pal = [[0.83, 0.76, 0.68], [0.44, 0.24, 0.31], [0.58, 0.55, 0.62], [0.95, 0.73, 0.4], [0.3, 0.27, 0.33]];
+    parts.box.forEach((g, i) => { const c = pal[(i * 7) % 5], n = g.attributes.position.count, a = new Float32Array(n * 3); for (let k = 0; k < n; k++) a.set(c, k * 3); g.setAttribute('color', new T.BufferAttribute(a, 3)); });
+    for (const [k, list] of Object.entries(parts)) {
+      const g = mergeGeometries(list.map((q) => { q.deleteAttribute('uv'); if (k !== 'box') q.deleteAttribute('color'); return q; })); list.forEach((q) => q.dispose());
+      const m = new T.Mesh(g, mats[k]); m.castShadow = k !== 'glow'; cargo.add(m); own.push(g, mats[k]);
+    }
+    // muelle: pórtico de vigas en el casco con luces de aproximación
+    const dock = [], dz = -3375, dx = -1262, dy = -150;
+    for (const sy of [-1, 1]) dock.push(new T.BoxGeometry(70, 8, 300).translate(dx - 30, dy + sy * 60, 0));
+    for (const sz of [-1, 1]) dock.push(new T.BoxGeometry(70, 128, 10).translate(dx - 30, dy, sz * 150));
+    dock.push(new T.BoxGeometry(14, 140, 320).translate(dx + 6, dy, 0));
+    const dg = mergeGeometries(dock.map((q) => { q.deleteAttribute('uv'); return q; })); dock.forEach((q) => q.dispose());
+    dg.translate(-dx, -dy, 0); const dMesh = new T.Mesh(dg, mats.dark); group.add(dMesh); own.push(dg);
+    const v = new V(dx, dy, dz); bend(v); dMesh.position.copy(v); dMesh.quaternion.setFromAxisAngle(XA, -dz / R);
+  }
+  const cargoL = lightPoints(T, 12, false, fx); group.add(cargoL); own.push(cargoL.geometry, cargoL.material);
+  { const K = cargoL.geometry.attributes.aLook.array, C = cargoL.geometry.attributes.aTint.array;
+    for (let i = 0; i < 12; i++) { K.set(i < 4 ? [6, 0, 0, 0] : i < 8 ? [5, 0.5, i * 0.25, 0] : [7, 1.2, i * 0.1, 0], i * 4); C.set(i < 2 ? [1, 0.1, 0.05] : i < 4 ? [0.1, 1, 0.3] : i < 8 ? [1, 0.6, 0.25] : [0.9, 0.95, 1], i * 3); } }
+  const cargoLocal = [[-17, 0, 150], [-17, 0, -150], [17, 0, 150], [17, 0, -150], [-40, -60, 0], [-40, 60, 0], [-40, -60, 140], [-40, 60, 140], [0, 50, -180], [0, -16, 230], [0, 18, 0], [0, -18, -100]];
+  const cargoPath = (t) => {        // ciclo de 210 s: 150 de aproximación (frenando), 40 atracado, 20 de salida hacia atrás
+    const c = (t + 60) % 210, dock = new V(-1490, -150, -3375), far = new V(-9500, 2200, -5200);
+    if (c < 150) { const u = c / 150, e = 1 - (1 - u) ** 3; return far.clone().lerp(dock, e); }
+    if (c < 190) return dock.clone();
+    const u = (c - 190) / 20; return dock.clone().lerp(far, u * u * 0.4);
+  };
   const zepL = lightPoints(T, zeps.length * 3, false, fx); group.add(zepL); own.push(zepL.geometry, zepL.material);
   zeps.forEach((_, i) => { zepL.geometry.attributes.aLook.array.set([3.2, 0.7, i * 0.3, 0, 3.2, 0.7, i * 0.3 + 0.5, 0, 2.4, 0, 0, 0], i * 12); zepL.geometry.attributes.aTint.array.set([1, 0.15, 0.08, 0.3, 1, 0.4, 1, 0.8, 0.55], i * 9); });
   console.info(`[SRS] HELIX vida: ${zeps.length} zepelines, ${podN} transportes`);
@@ -865,6 +932,15 @@ function buildLife(T, rt, city, lite, own) {
         tmp.copy(place(o.x, y - 21.5, z + dz * 6)); za.set([tmp.x, tmp.y, tmp.z], i * 9 + 6);
       });
       zepL.geometry.attributes.position.needsUpdate = true;
+      {   // carguero: rumbo hacia el muelle (eje +x local del casco = hacia la estación)
+        const P0 = cargoPath(t), P1 = cargoPath(t + 0.5), dir = P1.sub(P0); if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0);
+        const q = new T.Quaternion().setFromUnitVectors(new V(0, 0, 1), new V(1, 0.02, 0).lerp(dir.normalize(), 0.5).normalize());
+        const at = P0.clone(); bend(at); const qa = new T.Quaternion().setFromAxisAngle(XA, -P0.z / R);
+        cargo.position.copy(at); cargo.quaternion.copy(qa).multiply(q);
+        const ca = cargoL.geometry.attributes.position.array;
+        cargoLocal.forEach((l, i) => { tmp.set(...l).applyQuaternion(cargo.quaternion).add(cargo.position); ca.set([tmp.x, tmp.y, tmp.z], i * 3); });
+        cargoL.geometry.attributes.position.needsUpdate = true;
+      }
     },
   };
 }
@@ -983,13 +1059,41 @@ export function buildHelix(def, { world, own, srcMat }) {
     });
     dMesh.instanceMatrix.needsUpdate = true; dL.geometry.attributes.position.needsUpdate = true;
   };
+  // ── Vigilancia de pista (Dear): naves pequeñas que patrullan las curvas más cerradas, listas para recoger a un piloto ──
+  const watch = [], wN = lite ? 6 : 12;
+  {
+    const ks = []; for (let s = 0; s < L; s += 10) { track.sample(s, F); ks.push([Math.abs(F.kappa), s]); }
+    ks.sort((a, b) => b[0] - a[0]);
+    for (const [, s] of ks) { if (watch.length >= wN) break; if (watch.every((w) => Math.abs(track.delta(w.s0, s)) > 500)) watch.push({ s0: s - 120, side: watch.length % 2 ? 1 : -1, ph: watch.length * 1.3 }); }
+  }
+  const wMat = haze(new THREE.MeshStandardMaterial({ color: 0xd9d0c4, roughness: 0.4, metalness: 0.5 }), city);
+  const wGeo = mergeGeometries([new THREE.CapsuleGeometry(1.3, 6, 3, 10).rotateX(Math.PI / 2), new THREE.BoxGeometry(7, 0.5, 2.4).translate(0, 0, -1.5), new THREE.CylinderGeometry(0.8, 0.8, 2.2, 10).rotateX(Math.PI / 2).translate(3.6, 0, -1.5), new THREE.CylinderGeometry(0.8, 0.8, 2.2, 10).rotateX(Math.PI / 2).translate(-3.6, 0, -1.5)].map((g) => { g.deleteAttribute('uv'); return g; }));
+  const wMesh = new THREE.InstancedMesh(wGeo, wMat, wN); wMesh.frustumCulled = false; world.add(wMesh); own.push(wGeo, wMat);
+  const wL = lightPoints(THREE, wN * 2, false, city.userData.fx); world.add(wL); own.push(wL.geometry, wL.material);
+  for (let i = 0; i < wN; i++) { wL.geometry.attributes.aLook.array.set([2.2, 1.6, i * 0.21, 0, 2.2, 1.6, i * 0.21 + 0.5, 0], i * 8); wL.geometry.attributes.aTint.array.set([0.85, 0.92, 1, 0.25, 0.5, 1], i * 6); }
+  const _wq = new THREE.Quaternion(), _wm = new THREE.Matrix4(), _wb = new THREE.Matrix4(), _wp = new THREE.Vector3(), _wo = new THREE.Vector3(1, 1, 1);
+  const moveWatch = (time) => {
+    const pa = wL.geometry.attributes.position.array;
+    watch.forEach((w, i) => {
+      const u = 0.5 - 0.5 * Math.cos(time * 0.16 + w.ph), s = w.s0 + 240 * u;              // va y viene por la curva
+      track.sample(track.wrap(s), F);
+      _wp.copy(F.pos).addScaledVector(F.right, w.side * (34 + 4 * Math.sin(time * 0.7 + w.ph))).addScaledVector(F.up, 15 + 3 * Math.sin(time * 0.5 + w.ph));
+      const dir = Math.sin(time * 0.16 + w.ph) >= 0 ? 1 : -1;
+      _wb.makeBasis(F.right.clone().multiplyScalar(-dir), F.up, F.tan.clone().multiplyScalar(dir)); _wq.setFromRotationMatrix(_wb);
+      wMesh.setMatrixAt(i, _wm.compose(_wp, _wq, _wo));
+      pa.set([_wp.x + F.up.x * 1.6, _wp.y + F.up.y * 1.6, _wp.z + F.up.z * 1.6, _wp.x - F.up.x * 1.4, _wp.y - F.up.y * 1.4, _wp.z - F.up.z * 1.4], i * 6);
+    });
+    wMesh.instanceMatrix.needsUpdate = true; wL.geometry.attributes.position.needsUpdate = true;
+  };
   console.info(`[SRS] HELIX torre colgante a ${city.userData.spireClear.toFixed(0)} m del tablero`);
 
   // ── Circuito (Dear, 16 dic.): anillos de recarga (blindaje, cohetes y turbo) y filas de tres turbos azules ──
   // anillos: primer tramo, cima del loop (se cruza boca abajo) y última curva amplia (con ?rutavieja, sus sitios de antes)
   const rr = buildRaceRings(world, track, (track.length > 13000 ? [2750, 9200, 11850] : [2750, 7350, 10050]).map((q) => track.wrap(q)), own, { color: [1.0, 0.74, 0.42] });
   // turbos (además de la esfera grande de la recta de salida): siete filas; antes del mirador, a la vuelta, entrada al loop, subida del loop (contra la gravedad), bajada y recta de meta
-  track.megaRows = (track.length > 13000 ? [2200, 3000, 5850, 7050, 8550, 10650, 13650] : [2200, 3650, 5250, 6750, 8850, 10450, 11850]).map((q) => track.wrap(q));
+  track.megaRows = (track.length > 13000 ? [2200, 3000, 5850, 8550, 10650, 13650] : [2200, 3650, 6750, 8850, 10450, 11850]).map((q) => track.wrap(q));
+  // turbo doble (Dear, 16 dic.): esferas doradas en la recta antes del loop y al empezar la caída desde la cima; reaparecen en 0,9 s
+  track.doubleRows = (track.length > 13000 ? [6900, 9450] : [5100, 7800]).map((q) => track.wrap(q));
 
   // ── Intro: los encuadres del prototipo (Horizonte → Ciudad → Panorámica) y llegada a la parrilla ──
   const view = (bx, by, bz, ax, ay, az, far = 900) => {
@@ -997,12 +1101,24 @@ export function buildHelix(def, { world, own, srcMat }) {
     const d = new THREE.Vector3(ax, ay, az).normalize().applyAxisAngle(XA, -a);
     return [p.clone().applyQuaternion(Q), p.addScaledVector(d, far).applyQuaternion(Q)];
   };
+  // Intro larga (Dear, 16 dic.): un solo plano continuo, sin cortes, para recrearse en la estación (se salta con Intro/Espacio).
+  // Fuera del anillo con el carguero llegando → mirador y bahía de salida → dentro, sobre la ciudad hacia el loop →
+  // planos del prototipo (Ciudad, Panorámica) → bajada a la parrilla.
   const introKeys = () => {
-    const [h0, h0t] = view(-165, -309, 3350, -0.86, 0.015, -1), [h1, h1t] = view(-150, -300, 3150, -0.8, 0.03, -1);
-    const [c0, c0t] = view(98, -526, 1170, -0.585, 0.095, -1), [c1, c1t] = view(70, -520, 1010, -0.56, 0.11, -1);
-    const [p0, p0t] = view(166, -497, 1760, -0.535, 0.12, -1);
-    return [[0, h0, h0t, 46], [3.6, h1, h1t, 46], [4.4, c0, c0t, 50], [7.6, c1, c1t, 52], [9.5, p0, p0t, 56]];
+    const K = [
+      [0.0, view(-2450, 40, -1250, 0.12, -0.04, -1, 1400), 58],
+      [6.5, view(-2250, -80, -1850, 0.5, -0.08, -0.86, 1400), 54],
+      [12.5, view(-1950, -230, -2080, 0.92, -0.08, 0.18), 50],
+      [17.0, view(-1160, -300, -1875, 0.94, -0.12, 0.32), 54],
+      [22.0, view(-520, -270, -1150, 0.35, 0.12, 1), 56],
+      [27.0, view(-220, -370, 150, 0.25, -0.1, 1), 54],
+      [31.0, view(98, -526, 1170, -0.585, 0.095, -1), 50],
+      [34.5, view(70, -520, 1010, -0.56, 0.11, -1), 52],
+      [36.6, view(166, -497, 1760, -0.535, 0.12, -1), 56],
+    ];
+    return K.map(([t, [a, b], f]) => [t, a, b, f]);
   };
+
 
   let spin = 0, t = 0;
   const fx = {
@@ -1011,7 +1127,7 @@ export function buildHelix(def, { world, own, srcMat }) {
     passRings: (ships, onPass) => rr.passRings(ships, onPass),
     update(dt, cam) {
       t += dt; spin += dt * SPIN;
-      rr.update(dt); life.update(t); moveDrones(t);
+      rr.update(dt); life.update(t); moveDrones(t); moveWatch(t);
       sky.position.copy(cam.position); sky.rotation.x = tilt - spin;     // el cielo gira al revés que el anillo
       city.userData.setView(cam, t);
     },

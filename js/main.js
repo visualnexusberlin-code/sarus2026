@@ -1780,6 +1780,11 @@ function updateRace(dt) {
   }
   if (running) {
     G.pickups.update(dt, G.ships, (sh, it) => {
+      if (it.type === 'D') {                               // esfera dorada (HELIX): turbo doble
+        sh.doublePad();
+        if (sh === ship) { audio.chime(false); audio.ring?.(); ringFilm([255, 170, 60]); G.chase.addShake(0.8); hud.banner(tr('Turbo doble', 'Double turbo'), tr('Esfera dorada · velocidad máxima', 'Golden sphere · full speed'), false, 1.8, true); }
+        return;
+      }
       if (it.type === 'B') {
         sh.megaPad();
         if (sh === ship) { audio.chime(false); audio.ring?.(); ringFilm([70, 150, 255]); G.chase.addShake(0.5); hud.banner(tr('Mega turbo', 'Mega turbo'), tr('Esfera azul · agárrate', 'Blue sphere · hold on'), false, 1.8, true); }

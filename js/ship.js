@@ -598,12 +598,14 @@ export class Ship {
     const megaK = MG ? Math.min(1, this.mega / 0.5) : 0;                       // se apaga en el último medio segundo
     const boostOn = this.boosting || this.boostKick > 0 || !!MG;
     const dr = CONFIG.draft;
-    const vmax = ((boostOn ? C.vmaxBoost : C.vmax) + (MG ? MG.vmax * megaK : 0)) * (1 + dr.vmax * this.draft) * (1 - 0.1 * this.dmg);   // tocada: pierde punta
+    if (!MG) this.megaX = 1;
+    const mx = this.megaX || 1;                                                  // turbo doble (HELIX): el empuje del mega, multiplicado
+    const vmax = ((boostOn ? C.vmaxBoost : C.vmax) + (MG ? MG.vmax * megaK * mx : 0)) * (1 + dr.vmax * this.draft) * (1 - 0.1 * this.dmg);   // tocada: pierde punta
 
     // Velocidad longitudinal
     const slip = Math.abs(Math.sin(this.psi - this.phi));
     let a = this.push * C.accel * (1 + dr.accel * this.draft) * Math.max(0, 1 - this.v / vmax) * (1 + (boostOn ? C.boostAccel / C.accel : 0));
-    if (MG) a += MG.accel * megaK * Math.max(0, 1 - this.v / vmax);
+    if (MG) a += MG.accel * megaK * mx * Math.max(0, 1 - this.v / vmax);
     if (this.v > vmax) a -= (this.v - vmax) * 0.8;
     a -= brk * C.brake;
     a -= (thr < 0.05 ? C.coastDrag : 0.01) * this.v;
@@ -1012,6 +1014,13 @@ export class Ship {
     this.boost = 1;
     this.mega = CONFIG.mega.time;
     this.boostKick = Math.max(this.boostKick, CONFIG.mega.time);
+  }
+
+  // Esfera dorada (HELIX): turbo doble. Más largo y con el doble de empuje y de punta que el mega
+  doublePad() {
+    this.boost = 1;
+    this.mega = CONFIG.mega.time * 1.3; this.megaX = 2;
+    this.boostKick = Math.max(this.boostKick, this.mega);
   }
 
   worldPoint(local, out) { return out.copy(local).applyMatrix4(this.model.matrixWorld); }
