@@ -715,7 +715,7 @@ CIRCUITS.push({
   sub: L('Júpiter · anillo orbital de Ganímedes', 'Jupiter · Ganymede orbital ring'),
   blurb: L('Ganímedes · Heliópolis, metrópoli dentro de un anillo que gira · viaducto entre rascacielos y loop de 360°', 'Ganymede · Heliopolis, a metropolis inside a spinning ring · viaduct between towers and a 360° loop'),
   generated: 'helix',
-  music: 'horizon',
+  music: 'ironrim',             // Beneath the Iron Rim (Dear, con Gemini)
   inSectorOrder: false,
   hoverMax: 6,
   far: 60000,
