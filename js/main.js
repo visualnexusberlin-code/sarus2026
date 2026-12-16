@@ -1047,6 +1047,29 @@ function menuAction(k) {
 }
 document.querySelectorAll('[data-menu]').forEach((b) => b.addEventListener('click', () => menuAction(b.dataset.menu)));
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { audio.beep(false); if (b.dataset.go === 'map') goMap(); else showMenu(); }));
+// Botones de resultados (Siguiente carrera, Repetir…): se activan al soltar en cualquier punto del botón. El «click» del
+// navegador se pierde si entre pulsar y soltar el puntero se desplaza un poco o la pantalla se repinta (la clasificación
+// se rehace cada 0,5 s y, con la escena cargada, un fotograma largo retrasa el soltar); con la captura del puntero, el
+// soltar siempre llega al botón. El «click» nativo que venga detrás se descarta para no pulsar dos veces; el teclado
+// (Intro o Espacio sobre el botón enfocado) sigue funcionando como siempre.
+{
+  let held = null, firedAt = 0;
+  for (const b of document.querySelectorAll('#results .actions .btn')) {
+    b.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; held = b; try { b.setPointerCapture(e.pointerId); } catch (err) { /* sin captura */ } });
+    b.addEventListener('pointercancel', () => { held = null; });
+    b.addEventListener('pointerup', (e) => {
+      if (held !== b) return;
+      held = null;
+      const r = b.getBoundingClientRect(), m = 16;   // margen: un leve deslizamiento fuera del borde aún cuenta
+      firedAt = performance.now();   // el «click» nativo que sigue se descarta siempre: aquí se decide si cuenta
+      if (b.hidden || e.clientX < r.left - m || e.clientX > r.right + m || e.clientY < r.top - m || e.clientY > r.bottom + m) return;   // soltar lejos = cancelar
+      b.click();
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (e.isTrusted && performance.now() - firedAt < 700 && e.target.closest?.('#results .actions')) { e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
+}
 function begin() { if (G.state === 'menu' || G.state === 'title') menuAction('race'); }
 startBtn.addEventListener('click', begin);
 
@@ -2347,6 +2370,7 @@ function updateLodsInner(inCircuit, lock) {
   }
 }
 
+const titleEl = document.getElementById('title');
 function tick(dt) {
   if (G.state === 'loading') { renderer.render(scene, camera); return; }
   if (G.state === 'travel') { input.endFrame(); return; }
@@ -2471,7 +2495,10 @@ function tick(dt) {
     }
   }
   updateLods(inCircuit, dt);
-  if (!G.noRender) { if (CONFIG.post) composer.render(dt); else renderer.render(renderPass.scene, renderPass.camera); }
+  // en el menú la portada (imagen opaca) tapa la escena: no se dibuja lo que no se ve. Así la GPU y el hilo principal
+  // quedan libres y el ratón responde al momento sobre los botones (con la escena de fondo pesada, el resaltado llegaba tarde)
+  const behindCover = G.state === 'menu' && !titleEl.classList.contains('gone') && !titleEl.hidden;
+  if (!G.noRender && !behindCover) { if (CONFIG.post) composer.render(dt); else renderer.render(renderPass.scene, renderPass.camera); }
   input.endFrame();
 
   if (CONFIG.debug) {
@@ -2482,6 +2509,25 @@ function tick(dt) {
 // cabecera: la música arranca con el primer gesto (los navegadores no dejan sonar antes)
 const firstGesture = () => { if (G.state === 'title' || G.state === 'loading' || G.state === 'menu') { audio.music(true); audio.titleVoice(); } else audio.music(); removeEventListener('pointerdown', firstGesture); removeEventListener('keydown', firstGesture); };
 addEventListener('pointerdown', firstGesture); addEventListener('keydown', firstGesture);
+// diagnóstico: ?hover marca el elemento que hay bajo el ratón y su nombre (para encontrar zonas que no responden)
+if (new URLSearchParams(location.search).has('hover')) {
+  const tag = document.createElement('div');
+  tag.style.cssText = 'position:fixed;z-index:99;pointer-events:none;font:11px/1.3 monospace;color:#fff;background:rgba(200,30,20,.85);padding:3px 6px;white-space:nowrap';
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;z-index:98;pointer-events:none;outline:2px solid #ff3c2a';
+  document.body.append(box, tag);
+  let fps = 0, fn = 0, ft = performance.now();
+  const count = (t) => { fn++; if (t - ft > 500) { fps = Math.round(fn * 1000 / (t - ft)); fn = 0; ft = t; } requestAnimationFrame(count); };
+  requestAnimationFrame(count);
+  const name = (e) => e ? `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}${typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\s+/).join('.') : ''}` : '—';
+  addEventListener('pointermove', (e) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY), btn = el?.closest('button');
+    const r = (btn || el)?.getBoundingClientRect();
+    if (r) Object.assign(box.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    tag.textContent = `${name(el)}${btn && btn !== el ? '  ⟶  ' + name(btn) : ''}  ·  ${fps} fps`;
+    Object.assign(tag.style, { left: Math.min(e.clientX + 14, innerWidth - 320) + 'px', top: e.clientY + 16 + 'px' });
+  }, { passive: true });
+}
 G.tick = tick; G.input = input; G.audio = audio; G.AIDriver = AIDriver;
 G.showChoice = showChoice; G.begin = begin; G.goMap = goMap; G.menu = showMenu; G.train = startTraining; G.menuAction = menuAction; G.setFamily = setFamily; G.selectNode = (n, c) => selectNode(G.map.nodes[n - 1], c); G.store = store; G.confirm = confirmChoice; G.select = goSelect; G.next = goNext; G.pickCircuit = pickCircuit; G.buildCircuit = (id) => buildCircuit(circuitById(id));
 G.renderer = renderer; G.camera = camera; G.scene = scene; G.composer = composer; G.THREE = { Frustum: THREE.Frustum, Matrix4: THREE.Matrix4 };
