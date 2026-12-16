@@ -8,8 +8,8 @@ import { L } from './i18n.js';
 
 export const SARUS = { name: 'SARUS', full: 'Solar Advanced Racing Union Series', origin: 'Speed Advanced Racing Über Skies' };
 
-// ── Ruta del campeonato: quince nodos del Solar Map que agrupan las diecisiete fases ──
-// (Júpiter: Europa, Ío y Ganímedes son nodos propios, cada uno con su luna en el mapa y su ficha)
+// ── Ruta del campeonato: dieciséis nodos del Solar Map que agrupan las diecisiete fases ──
+// (Júpiter: Europa, Ío y Ganímedes; Saturno: Cassini en los anillos y Encélado. Cada uno con su sitio en el mapa y su ficha)
 // circuits: ids internos de circuits.js (Marte tiene dos). belt: aún sin circuito.
 export const NODES = [
   { n: 1, id: 'earth', label: L('TIERRA', 'EARTH'), title: 'ARCADIA', system: L('TIERRA', 'EARTH'), place: L('COSTA DE ARCADIA', 'ARCADIA COAST'), circuits: ['arcadia'] },
@@ -23,10 +23,11 @@ export const NODES = [
   { n: 9, id: 'europa', label: 'EUROPA', title: 'EUROPA', system: L('SISTEMA DE JÚPITER', 'JUPITER SYSTEM'), place: L('CORTEZA DE HIELO · LINEAE', 'ICE CRUST · LINEAE'), circuits: ['europa'] },
   { n: 10, id: 'io', label: L('ÍO', 'IO'), title: 'LOKI CALDERA', system: L('SISTEMA DE JÚPITER', 'JUPITER SYSTEM'), place: L('CALDERA DE LOKI · LAGO DE LAVA', 'LOKI CALDERA · LAVA LAKE'), circuits: ['io'] },
   { n: 11, id: 'ganymede', label: L('GANÍMEDES', 'GANYMEDE'), title: L('HELIÓPOLIS', 'HELIOPOLIS'), system: L('SISTEMA DE JÚPITER', 'JUPITER SYSTEM'), place: L('ANILLO ORBITAL · CIRCUITO HELIX', 'ORBITAL RING · HELIX CIRCUIT'), circuits: ['helix'] },
-  { n: 12, id: 'saturn', label: L('SATURNO', 'SATURN'), title: 'CASSINI', system: L('SISTEMA DE SATURNO', 'SATURN SYSTEM'), place: L('PLANO DE LOS ANILLOS · DIVISIÓN DE CASSINI', 'RING PLANE · CASSINI DIVISION'), circuits: ['cassini', 'enceladus'] },
-  { n: 13, id: 'uranus', label: 'MIRANDA', title: 'MIRANDA', system: L('SISTEMA DE URANO', 'URANUS SYSTEM'), place: 'VERONA RUPES', circuits: ['miranda'] },
-  { n: 14, id: 'neptune', label: L('TRITÓN', 'TRITON'), title: 'TRITON CHASM', system: L('SISTEMA DE NEPTUNO', 'NEPTUNE SYSTEM'), place: L('TERRENO CANTALUPO · LA SIMA', 'CANTALOUPE TERRAIN · THE CHASM'), circuits: ['triton'] },
-  { n: 15, id: 'pluto', label: L('PLUTÓN', 'PLUTO'), title: 'VIRGIL-CTHULHU ABYSS', system: L('SISTEMA DE PLUTÓN', 'PLUTO SYSTEM'), place: L('BELTON REGIO · FOSA VIRGIL', 'BELTON REGIO · VIRGIL FOSSAE'), circuits: ['pluto'] },
+  { n: 12, id: 'cassini', label: 'CASSINI', title: 'CASSINI', system: L('SISTEMA DE SATURNO', 'SATURN SYSTEM'), place: L('PLANO DE LOS ANILLOS · DIVISIÓN DE CASSINI', 'RING PLANE · CASSINI DIVISION'), circuits: ['cassini'] },
+  { n: 13, id: 'enceladus', label: L('ENCÉLADO', 'ENCELADUS'), title: L('ENCÉLADO', 'ENCELADUS'), system: L('SISTEMA DE SATURNO', 'SATURN SYSTEM'), place: L('POLO SUR · RAYAS DE TIGRE', 'SOUTH POLE · TIGER STRIPES'), circuits: ['enceladus'] },
+  { n: 14, id: 'uranus', label: 'MIRANDA', title: 'MIRANDA', system: L('SISTEMA DE URANO', 'URANUS SYSTEM'), place: 'VERONA RUPES', circuits: ['miranda'] },
+  { n: 15, id: 'neptune', label: L('TRITÓN', 'TRITON'), title: 'TRITON CHASM', system: L('SISTEMA DE NEPTUNO', 'NEPTUNE SYSTEM'), place: L('TERRENO CANTALUPO · LA SIMA', 'CANTALOUPE TERRAIN · THE CHASM'), circuits: ['triton'] },
+  { n: 16, id: 'pluto', label: L('PLUTÓN', 'PLUTO'), title: 'VIRGIL-CTHULHU ABYSS', system: L('SISTEMA DE PLUTÓN', 'PLUTO SYSTEM'), place: L('BELTON REGIO · FOSA VIRGIL', 'BELTON REGIO · VIRGIL FOSSAE'), circuits: ['pluto'] },
 ];
 
 // ── Ficha de circuito: nombre de competición · localización · archivo ──
