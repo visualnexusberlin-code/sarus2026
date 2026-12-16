@@ -105,7 +105,7 @@ export class Track {
       const pn = P[(i + 1) % M], pp = P[(i - 1 + M) % M];
       const t = _a.subVectors(pn, pp).normalize();
       this.tan.set([t.x, t.y, t.z], i * 3);
-      const r = _b.crossVectors(t, UP).normalize();
+      const r = _b.crossVectors(t, opts.upAt ? opts.upAt(i / M, p, t) : UP).normalize();   // upAt: vertical propia de la pista (HELIX: anillo y loop)
       this.right.set([r.x, r.y, r.z], i * 3);
       const u = new THREE.Vector3().crossVectors(r, t).normalize();
       this.up.set([u.x, u.y, u.z], i * 3);
@@ -117,6 +117,11 @@ export class Track {
       let d = yaw[(i + 2) % M] - yaw[(i - 2 + M) % M];
       d = Math.atan2(Math.sin(d), Math.cos(d));
       raw[i] = d / (4 * this.ds);
+    }
+    // Con vertical propia (HELIX) la planta no existe: la curvatura se mide en el plano del tablero (geodésica)
+    if (opts.upAt) for (let i = 0; i < M; i++) {
+      const a = ((i + 2) % M) * 3, b = ((i - 2 + M) % M) * 3, o = i * 3;
+      raw[i] = -((this.tan[a] - this.tan[b]) * this.right[o] + (this.tan[a + 1] - this.tan[b + 1]) * this.right[o + 1] + (this.tan[a + 2] - this.tan[b + 2]) * this.right[o + 2]) / (4 * this.ds);
     }
     const W = 6;
     for (let i = 0; i < M; i++) {
@@ -142,6 +147,19 @@ export class Track {
         const rx = this.right[o], ry = this.right[o + 1], rz = this.right[o + 2], ux = this.up[o], uy = this.up[o + 1], uz = this.up[o + 2];
         this.right.set([rx * c + ux * sn, ry * c + uy * sn, rz * c + uz * sn], o);
         this.up.set([ux * c - rx * sn, uy * c - ry * sn, uz * c - rz * sn], o);
+      }
+    }
+
+    // Gravedad propia (HELIX, anillo en rotación): la pendiente se mide contra la vertical local del hábitat y la
+    // curvatura vertical contra la normal del tablero (en el loop, la nave va siempre «en valle», nunca en cresta)
+    if (opts.gravUp) {
+      this.gy = new Float32Array(M); this.kv = new Float32Array(M);
+      const g = new THREE.Vector3();
+      for (let i = 0; i < M; i++) {
+        const o = i * 3; opts.gravUp(_a.set(this.pos[o], this.pos[o + 1], this.pos[o + 2]), g);
+        this.gy[i] = this.tan[o] * g.x + this.tan[o + 1] * g.y + this.tan[o + 2] * g.z;
+        const a = ((i + 6) % M) * 3, b = ((i - 6 + M) % M) * 3;
+        this.kv[i] = ((this.tan[a] - this.tan[b]) * this.up[o] + (this.tan[a + 1] - this.tan[b + 1]) * this.up[o + 1] + (this.tan[a + 2] - this.tan[b + 2]) * this.up[o + 2]) / (12 * this.ds);
       }
     }
 
@@ -285,6 +303,7 @@ export class Track {
     lerp3(this.right, out.right).normalize();
     lerp3(this.up, out.up).normalize();
     out.kappa = this.kappa[i] + (this.kappa[j] - this.kappa[i]) * t;
+    out.gy = this.gy ? this.gy[i] + (this.gy[j] - this.gy[i]) * t : out.tan.y;   // pendiente respecto a la gravedad
     return out;
   }
 
@@ -316,7 +335,7 @@ export class Track {
   kappaAt(s) { return this.kappa[Math.floor(this.wrap(s) / this.ds) % this.count]; }
   wAt(s) { return this.widen ? this.widen[Math.floor(this.wrap(s) / this.ds) % this.count] : 1; }
   // curvatura vertical (1/m): < 0 en crestas, > 0 en valles
-  kvAt(s) { const a = Math.floor(this.wrap(s - 6) / this.ds) % this.count, b = Math.floor(this.wrap(s + 6) / this.ds) % this.count; return (this.tan[b * 3 + 1] - this.tan[a * 3 + 1]) / 12; }
+  kvAt(s) { if (this.kv) return this.kv[Math.floor(this.wrap(s) / this.ds) % this.count]; const a = Math.floor(this.wrap(s - 6) / this.ds) % this.count, b = Math.floor(this.wrap(s + 6) / this.ds) % this.count; return (this.tan[b * 3 + 1] - this.tan[a * 3 + 1]) / 12; }
   lineAt(s) { return this.line[Math.floor(this.wrap(s) / this.ds) % this.count]; }
   // diferencia de s con signo en (−L/2, L/2]
   delta(a, b) { const L = this.length; let d = (b - a) % L; if (d > L / 2) d -= L; if (d <= -L / 2) d += L; return d; }
@@ -411,6 +430,7 @@ export class Branch {
     const l3 = (arr, v) => v.set(arr[i * 3] + (arr[j * 3] - arr[i * 3]) * t, arr[i * 3 + 1] + (arr[j * 3 + 1] - arr[i * 3 + 1]) * t, arr[i * 3 + 2] + (arr[j * 3 + 2] - arr[i * 3 + 2]) * t);
     l3(this.pos, out.pos); l3(this.tan, out.tan).normalize(); l3(this.right, out.right).normalize(); l3(this.up, out.up).normalize();
     out.kappa = this.kappa[i] + (this.kappa[j] - this.kappa[i]) * t;
+    out.gy = this.gy ? this.gy[i] + (this.gy[j] - this.gy[i]) * t : out.tan.y;   // pendiente respecto a la gravedad
     return out;
   }
   // posición de la divisoria en x de la principal; t = 0 en el morro (sA o sB), 1 al final del tramo de divisoria

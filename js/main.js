@@ -49,6 +49,7 @@ import { buildEnceladus, enceladusSunDir } from './enceladus.js';
 import { buildMercury, mercurySunDir } from './mercury.js';
 import { buildTriton, tritonSunDir } from './triton.js';
 import { buildPluto, plutoSunDir } from './pluto.js';
+import { buildHelix, helixSunDir } from './helix.js';
 import { buildSelene } from './selene.js';
 import { buildDeckDetail } from './deckdetail.js';
 import { chunkWorld, thinInstances } from './chunks.js';
@@ -463,6 +464,7 @@ function applyLook(def) {
   if (def.sunFrom === 'mercury' && !def._sun) { def.atmosphere.sunDir = mercurySunDir(); def._sun = true; }
   if (def.sunFrom === 'triton' && !def._sun) { def.atmosphere.sunDir = tritonSunDir(); def._sun = true; }
   if (def.sunFrom === 'pluto' && !def._sun) { def.atmosphere.sunDir = plutoSunDir(); def._sun = true; }
+  if (def.sunFrom === 'helix' && !def._sun) { def.atmosphere.sunDir = helixSunDir(); def._sun = true; }
   camera.far = def.far || 30000; camera.updateProjectionMatrix();
   grade.uniforms.uRedKeep.value = def.atmosphere.redKeep ?? 1;
   if (G.fx.rockets) G.fx.rockets.enabled = def.rockets !== false;
@@ -498,6 +500,7 @@ function applyLook(def) {
   CONFIG.wallGrip = def.wallGrip || null;
   CONFIG.fallOff = !!def.fallOff;
   CONFIG.slopeG = def.slopeG ?? 1;
+  CONFIG.camTrackUp = !!def.camTrackUp;
   CONFIG.headlight = !!def.headlight;
   CONFIG.maxAmmo = def.maxAmmo ?? 2;    // cohetes acumulables (Plutón: sin límite de dos)
   document.body.dataset.circuit = def.id;
@@ -850,7 +853,7 @@ function srcMat(name, tweak) {
 function buildGenerated(def, own, t0) {
   const world = G.world = new THREE.Group();
   world.name = `WORLD ${def.name}`;
-  const r = ({ itaka: buildItaka, mars: buildMars, tharsis: buildTharsis, cassini: buildCassini, tiphares: buildTiphares, europa: buildEuropa, io: buildIo, miranda: buildMiranda, phobos: buildPhobos, ceres: buildCeres, enceladus: buildEnceladus, mercury: buildMercury, triton: buildTriton, pluto: buildPluto })[def.generated](def, { world, own, srcMat, renderer });
+  const r = ({ itaka: buildItaka, mars: buildMars, tharsis: buildTharsis, cassini: buildCassini, tiphares: buildTiphares, europa: buildEuropa, io: buildIo, miranda: buildMiranda, phobos: buildPhobos, ceres: buildCeres, enceladus: buildEnceladus, mercury: buildMercury, triton: buildTriton, pluto: buildPluto, helix: buildHelix })[def.generated](def, { world, own, srcMat, renderer });
   const track = G.track = r.track;
   trackUniforms.uLen.value = track.length;
   scene.add(world);

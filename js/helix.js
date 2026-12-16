@@ -1,0 +1,617 @@
+// HELIX · Ganímedes (dic. 2026). Hábitat toroidal en rotación en órbita de Ganímedes: metrópoli en la cara interior
+// del anillo, viaducto de grafito que cruza la ciudad y un loop de 360° que sube hacia el eje del tubo.
+// Ciudad, ruta, cubiertas, haces de luz y vapor vienen del prototipo HELIX 06 de Dear (Three.js r128, visor propio);
+// aquí se integran en el juego (r170): el tablero, los muros, las esferas y la física son los de SARUS.
+//
+// Coordenadas de estación (las del prototipo): anillo en el plano YZ, eje de giro paralelo a X por (0, R, 0).
+// El mundo del juego es la estación girada sobre X para que la parrilla quede horizontal (Q).
+// La gravedad apunta hacia fuera del eje (rotación): la pista calcula pendiente y rasante contra esa vertical, y en
+// el loop la vertical es la del propio tablero (track.js: upAt / gravUp; cámara: camTrackUp).
+// El giro se ve en el cielo: Júpiter, Ganímedes y las estrellas pasan por las aberturas (0,033 rad/s, una vuelta
+// cada 3 min 10 s). La luz del sol queda fija respecto a la ciudad, como en el prototipo.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Track } from './track.js';
+import { DECK_SOLID } from './deckprofile.js';
+import { deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
+import { LITE } from './quality.js';
+
+const R = 36000 / (2 * Math.PI), XA = new THREE.Vector3(1, 0, 0), SPIN = 0.033;
+const SUN_ST = new THREE.Vector3(-0.84, 0.49, 0.28).normalize();     // sol en coordenadas de estación (prototipo)
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ── Ruta (prototipo HELIX 06): nodos en coordenadas «planas» (x, y, s) y curvatura del anillo ──
+const bend = (p) => { const a = p.z / R, r = R - p.y; return p.set(p.x, R - r * Math.cos(a), r * Math.sin(a)); };
+const flat = (p) => new THREE.Vector3(p.x, R - Math.hypot(R - p.y, p.z), R * Math.atan2(p.z, R - p.y));
+let _route = null;
+function route() {
+  if (_route) return _route;
+  const V = THREE.Vector3, pi = Math.PI;
+  const nodes = [[0, -610, 1570], [0, -610, 1020], [0, -604, 370], [-75, -574, 10], [-312, -505, -380], [-510, -482, -811], [-456, -504, -1190], [-521, -470, -1610], [-690, -291, -2020], [-630, -173, -2310], [-387, -140, -2450], [-145, -188, -2300], [-110, -288, -1910]];
+  const first = nodes.length;
+  for (let k = 0; k <= 32; k++) { const t = k / 32, a = 2 * pi * (t - Math.sin(2 * pi * t) / (2 * pi) * 0.61); nodes.push([-110 - 425 * Math.sin(a), 108 - 425 * Math.cos(a), -1540 + 2440 * t]); }
+  nodes.push([-218, -331, 1240], [-126, -336, 1510], [261, -364, 1780], [472, -438, 2100], [413, -516, 2370], [185, -565, 2440], [13, -608, 2190]);
+  const path = new THREE.CatmullRomCurve3(nodes.map((p) => new V(...p)), true, 'centripetal');
+  const point = path.getPoint.bind(path), squeeze = 0.9363670527253998;
+  path.getPoint = (t, out = new V()) => { point(t, out); out.z *= squeeze; return bend(out); };
+  path.arcLengthDivisions = 8192;
+  const L = path.getLength(), steps = 960, frames = [];
+  for (let i = 0; i < steps; i++) {
+    const u = i / steps, t = path.getUtoTmapping(u), p = path.getPoint(t), f = path.getTangent(t);
+    const k = t * nodes.length - first, top = new V(0, 1, 0), local = flat(p);
+    if (k >= 0 && k <= 32) top.set(-110 - local.x, 108 - local.y, 0).normalize();
+    top.applyAxisAngle(XA, -local.z / R);
+    let right = f.clone().cross(top).normalize(); const up = right.clone().cross(f);
+    const delta = path.getTangentAt((u + 40 / L) % 1).sub(path.getTangentAt((u + 1 - 40 / L) % 1));
+    let roll = Math.max(-0.55, Math.min(0.55, delta.dot(right) * 1.46));
+    if (k >= 0 && k <= 32) roll *= Math.abs(1 - Math.min(1, k / 3, (32 - k) / 3));
+    up.applyAxisAngle(f, roll); right = new V().crossVectors(f, up).normalize();
+    frames.push({ p, f, up, right, local, loop: k >= 0 && k <= 32 });
+  }
+  // peralte suavizado sobre 160 m y reproyectado sobre el plano normal a la tangente
+  const span = Math.round(80 * steps / L);
+  const ups = frames.map((q, i) => { const v = new V(); for (let j = -span; j <= span; j++) v.addScaledVector(frames[(i + j + steps) % steps].up, span + 1 - Math.abs(j)); return v.addScaledVector(q.f, -v.dot(q.f)).normalize(); });
+  frames.forEach((q, i) => { q.up.copy(ups[i]); q.right.crossVectors(q.f, q.up).normalize(); });
+  // giro del mundo: la vertical de la parrilla pasa a ser +Y (solo sobre X, el eje del anillo sigue siendo X)
+  const u0 = new V(0, frames[0].up.y, frames[0].up.z).normalize();
+  const Q = new THREE.Quaternion().setFromUnitVectors(u0, new V(0, 1, 0));
+  const tilt = new THREE.Euler().setFromQuaternion(Q).x;
+  const loopFirst = frames.findIndex((q) => q.loop), loopLast = frames.length - 1 - [...frames].reverse().findIndex((q) => q.loop);
+  return (_route = { frames, L, steps, Q, tilt, loop: [loopFirst / steps, loopLast / steps] });
+}
+export function helixSunDir() { return SUN_ST.clone().applyQuaternion(route().Q); }
+
+// ── Atmósfera del prototipo: densidades gaussianas integradas a lo largo del rayo (haces de luz y vapor) ──
+function atmosphereGLSL(lite) {
+  return /* glsl */`
+ uniform vec3 eyeLocal;
+ uniform float rays,steam,epoch,spinRad,lin;
+ vec3 OUT(vec3 c){ return pow(max(c,vec3(0.)),vec3(2.2))*lin; }     // el prototipo pintaba en pantalla: aquí pasa a lineal (tono y bloom del juego)
+ vec3 localDir(vec3 d){ float ca=cos(spinRad),sa=sin(spinRad); return vec3(d.x,ca*d.y+sa*d.z,ca*d.z-sa*d.y); }
+ float density(vec3 a,vec3 b,float depth,float unit){
+  float inv=inversesqrt(max(1.e-10,dot(b,b))); vec3 ray=b*inv; float t=-dot(a,ray); vec3 p=a+ray*t; float radial=dot(p,p);
+  float limit=smoothstep(-1.25,1.25,t)-smoothstep(-1.25,1.25,t-depth/inv);
+  return exp(-radial)*max(0.,limit)*min(2.4,inv/unit);
+ }
+ float beam(vec3 a,vec3 d,float dist,vec3 center,vec3 width){ return density((a-center)/width,d/width,dist,width.z); }
+ float plume(vec3 a,vec3 d,float depth,vec3 origin,vec3 size){
+  vec3 t=a-origin; float drift=sin(epoch*.6+origin.z); t.x-=.27*t.y+drift*4.; d.x-=d.y*.27;
+  float v=density(t/size,d/size,depth,size.z);
+  t.y-=size.y*.80;t.x-=drift*14.;t.z-=size.z*.49;
+  ${lite ? 'return v;' : 't.x+=12.*sin(t.y*.013+origin.x+epoch*.45); return v+.52*density(t/size,d/size,depth,size.z);'}
+ }
+ vec3 atmosphereAt(vec3 colour,vec3 dir,float depth,float energy){
+  vec3 o=eyeLocal;
+  if(abs(o.x)>2200.||depth<8.)return colour;
+  float f=0.;
+  if(rays>0.){
+   vec3 a=vec3(o.x,o.y+.58333*o.x,o.z+.33333*o.x); vec3 d=vec3(dir.x,dir.y+.58333*dir.x,dir.z+.33333*dir.x);
+   f=beam(a,d,depth,vec3(-178.,-488.,-42.),vec3(970.,100.,99.));
+   f+=.56*beam(a,d,depth,vec3(-138.,-364.,-1134.),vec3(960.,197.,116.));
+   f+=.59*beam(a,d,depth,vec3(-91.,-72.,756.),vec3(921.,156.,96.));
+   f+=.66*beam(a,d,depth,vec3(-254.,-206.,-2243.),vec3(840.,158.,105.));
+   ${lite ? '' : `f+=.48*beam(a,d,depth,vec3(-204.,-394.,-64.),vec3(884.,43.,82.));
+   f+=.24*beam(a,d,depth,vec3(-154.,-105.,-1125.),vec3(870.,53.,92.));`}
+   f*=rays*energy*(.72+.48*max(0.,dot(dir,vec3(-.84,.49,.28))));
+  }
+  float m=0.;
+  if(steam>0.){
+   m=plume(o,dir,depth,vec3(-573.,-611.,-219.),vec3(72.,147.,83.));
+   m+=plume(o,dir,depth,vec3(151.,-578.,-651.),vec3(58.,120.,55.));
+   m+=plume(o,dir,depth,vec3(-281.,-386.,-1620.),vec3(106.,166.,111.));
+   m+=plume(o,dir,depth,vec3(-233.,-493.,1645.),vec3(91.,173.,87.));
+   m*=steam*(.94+.06*sin(epoch*.83));
+  }
+  float range=1.-smoothstep(1220.,2160.,abs(o.x));
+  vec3 c=mix(colour,vec3(.62,.656,.719),min(.68,m*.53*range));
+  return c+(vec3(1.,.836,.681)-.62*c)*min(.67,.325*f*range);
+ }
+`;
+}
+
+// ── Ciudad y estructura del anillo (prototipo HELIX 06, sin cambios de diseño) ──
+function buildCity(T, skin, glow, lite, rt) {
+  const root = new T.Group(), batches = {}, M = new T.Matrix4(), C = new T.Color(), pi = Math.PI, V = T.Vector3;
+  const { frames, L } = rt, steps = frames.length;
+  const atmosphere = atmosphereGLSL(lite);
+  root.userData.fx = { eyeLocal: { value: new V() }, rays: { value: 1 }, steam: { value: 1 }, epoch: { value: 0 }, spinRad: { value: 0 }, lin: { value: 1 } };
+  root.userData.setView = function (camera, seconds) {
+    const u = this.fx;
+    u.eyeLocal.value.copy(camera.position).sub(root.position).applyAxisAngle(XA, -root.rotation.x);
+    u.spinRad.value = root.rotation.x; u.epoch.value = seconds;
+  };
+  const clearance = new Float32Array(5000).fill(1000);
+  for (const { local: p } of frames) {
+    for (let j = Math.max(0, Math.floor((5970 - p.z) / 60) - 2); j <= Math.min(199, Math.ceil((5970 - p.z) / 60) + 2); j++)
+      for (let i = 0; i < 25; i++) if (Math.abs((i - 12) * 55 - p.x) < 82 && Math.abs(5970 - j * 60 - p.z) < 84) clearance[j * 25 + i] = Math.min(clearance[j * 25 + i], 832 + p.y - 63);
+  }
+  let seed = 2266; const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+  function part(type, a, r, z, w, h, d, v = 1, disc = false) {
+    const key = type + (disc === 'arc' ? 'R' : disc === 'orb' ? 'S' : disc ? 'D' : 'B');
+    if (!batches[key]) batches[key] = [];
+    M.makeRotationZ(a).scale(new T.Vector3(w, h, d)).setPosition(Math.sin(a) * r, -Math.cos(a) * r, z);
+    batches[key].push([M.clone(), C.setRGB(v, v * 0.986, v * 0.982).clone()]);
+  }
+  const N = lite ? 40 : 64, step = 2 * pi / N;
+  function arc(t, r, z, h, d, v, start = 0, end = N) { for (let i = start; i < end; i++) part(t, i * step, r, z, 2 * (r + h / 2) * Math.tan(step / 2) * 1.0001, h, d, v, 'arc'); }
+  for (let k = 0; k < 32; k++) {
+    const z = 5812.5 - k * 375;
+    arc(2, 1200, z, 76, 76, 1.15); arc(3, 1160, z, 12, 43, 0.93);
+    if (!lite && Math.abs(z) < 2600) { arc(2, 1151, z - 27, 12, 11, 1.3); arc(2, 1151, z + 27, 12, 11, 1.3); }
+    for (let i = 0; i < 12; i++) {
+      const a = i * pi / 6;
+      part(3, a, 1164, z, 121, 55, 104, 0.85); part(2, a, 1132, z, 88, 17, 75, 1.2);
+      if (i % 3 === 0 && i !== 9) part(3, a, 1230, z, 45, 38, 375);
+    }
+    for (let i = -2; i <= 2; i++) { part(3, pi + i * 0.075, 1105, z, 91, 117 - Math.abs(i) * 25, 375, 0.74); part(2, pi + i * 0.075, 1041 + Math.abs(i) * 12, z, 67, 12, 345, i === 0 ? 0.45 : 0.74); }
+    for (const a of [2.88, -2.88]) part(2, a, 1110, z, 32, 32, 375, 0.95);
+  }
+  // cubiertas entre aros: campos superiores alternos, costado de estribor en sombra, lamas rotas
+  for (let k = -15; k <= 15; k++) {
+    const z = k * 375, half = 0.104;
+    const shutter = (a, width, depth, offset, t, shade) => { const r = 1186; part(t, a, r, z + offset, 2 * r * Math.tan(width), 16, depth, shade); if (!lite && Math.abs(k) < 8) part(3, a + width - 0.006, 1169, z + offset, 17, 25, depth, 0.53); };
+    for (let i = 0; i < 6; i++) shutter(2.17 + i * half * 2, half, 338, 0, i === 2 ? 2 : 3, 0.39 + 0.06 * (i % 3));
+    if (k % 3 !== 1) shutter(1.962, half, 338, 0, 3, 0.54);
+    for (let i = 0; i < 3; i++) shutter(-2.87 + i * half * 2, half, 338, 0, 3, 0.56);
+    if (k % 3 === 0) shutter(-2.246, half, 338, 0, 2, 0.61);
+    if (((k + 12) % 4 === 2 && k !== -2) || k === -1 || k === -4) { for (let i = 0; i < 3; i++) shutter(-2.038 + i * half * 2, half, 338, 0, 2, 0.82); }
+    else if (!lite) { for (const s of [-1, 1]) shutter(-1.91, 0.146, 46, s * 141, 3, 0.62); }
+    if (k % 4 === 0) shutter(-1.27, half, 338, 0, 3, 0.52);
+  }
+  // tablero urbano anclado a cada aro; las torres comparten la vertical local
+  const nx = 25, nz = 200, heights = new Float32Array(nx * nz);
+  function block(t, x, y, z, w, h, d, v = 1, disc = false) { part(t, 0, -y, z, w, h, d, v, disc); batches[t + (disc === 'orb' ? 'S' : disc ? 'D' : 'B')].at(-1)[0].elements[12] = x; }
+  for (let k = 0; k < 32; k++) {
+    const z = 5812.5 - k * 375;
+    for (let n = -4; n <= 4; n++) { const x = n * 158, deep = Math.sqrt(1150 ** 2 - x * x) - 832; block(3, x, -856, z, 158, 48, 375, 0.74); block(3, x, -856 - deep / 2, z, 55, deep, 65, 0.66); }
+    for (const x of [-695, 695]) block(2, x, -822, z, 22, 22, 375, 0.94);
+    for (let i = -1; i <= 1; i++) block(3, 335 + 100 * i, 946, z, 100, 121 + (k % 4 === 0 ? 36 : 0), 375, 0.39);
+    for (let i = 0; i < 4; i++) block(3, 522 + 87 * i, 795 - 66 * i, z, 88, 189, 375, 0.43);
+    block(2, 656, 585, z, 20, 20, 375, 0.48); block(3, 480, 822, z, 33, 164, 375, 0.44); block(3, 200, 1010, z, 120, 110, 375, 0.62); block(2, 475, 930, z, 12, 12, 375, 1.1);
+  }
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    let x = (i - 12) * 55 + (rand() - 0.5) * 7, z = 5970 - j * 60 + (rand() - 0.5) * 7;
+    if (Math.abs(z) > 2650 || Math.abs(x) > 490) { x += Math.sin(z * 0.004 + i * 0.02) * 11; z += Math.sin(x * 0.013 + j * 0.04) * 16; }
+    const w = 26 + rand() * 21, d = 30 + rand() * 22, t = rand() > 0.5 ? 0 : 1, v = 0.73 + rand() * 0.63;
+    const group = 0.5 + 0.5 * Math.cos(j * 0.17 + i * 0.27 + Math.sin(j * 0.24) * 1.6);
+    const core = Math.exp(-((Math.abs(x) - 285) ** 2) / 44000);
+    let H = 15 + rand() * 37 + (42 + 245 * group) * core * rand() ** 2;
+    if (i === 7 && j % 30 === 7 || i === 17 && j % 39 === 13 || i === 9 && j % 43 === 16) H = 366 + group * 54;
+    const round = (i === 5 || i === 18) && j % 19 === (i === 5 ? 4 : 13);
+    if (i === 12) continue;
+    if (Math.abs(z) > 2800) { H *= 0.53 + 0.68 * Math.sin(j * 0.13 - i * 0.086) ** 2; if ((i * 3 + j * 13) % 31 === 3) H += 96 + 104 * group; if (Math.sin(j * 0.32 + i * 0.49) > 0.83 && H < 39) continue; }
+    if (round && clearance[j * nx + i] > 340) {
+      const h = 262 + 73 * group; heights[j * nx + i] = h;
+      block(3, x, -832 + h / 2, z, 21, h, 21, 1, true);
+      for (let n = 0; n < 6; n++) { const s = 43 + 8 * Math.sin(n * 0.95 + j), y = -832 + h - 20 - n * 34; block(1, x, y, z, s, 19, s, 1.28, true); block(2, x, y + 11, z, s + 2, 4, s + 2, 1.3, true); }
+      continue;
+    }
+    if (lite && ((i % 2 && j % 2 && H < 78) || (Math.abs(z) > 3240 && i % 2 && H < 105))) continue;
+    if (i === 11 || i === 13) H = Math.min(H, 106);
+    if (Math.abs(x) > 520) H *= 0.61;
+    const limit = clearance[j * nx + i];
+    if (H + (H > 355 ? 150 : H > 166 ? 81 : H > 107 ? 39 : 8) > limit) H = Math.min(H, limit - 10, 104);
+    heights[j * nx + i] = H;
+    block(t, x, -832 + H / 2, z, w, H, d, v);
+    if (H > 107) {
+      const cap = Math.min(39, H * 0.18);
+      block(1 - t, x, -832 + H + cap / 2, z, w * 0.68, cap, d * 0.74, v * 1.1);
+      if (H > 355) { block(1, x, -832 + H + cap + 27, z, w * 0.51, 54, d * 0.43, 1.24); block(2, x, -832 + H + cap + 82, z, 4, 58, 4, 1.1); }
+      else if (H > 166) block(2, x, -832 + H + cap + 21, z, 5, 42, 5, 1.25);
+    } else if (!lite && H > 51) block(3, x, -828 + H, z, w * 0.69, 8, d * 0.65, 1);
+  }
+  // costillas de servicio y bahías numeradas del collar; el detalle fino se queda cerca de la pista
+  for (let k = 0; k < 32; k++) {
+    const z = 5812.5 - k * 375;
+    if (Math.abs(z) > 3600) continue;
+    for (let i = 0; i < 12; i++) {
+      const a = i * pi / 6;
+      if (i % 3 === 0 || i === 5 || i === 4) continue;
+      part(3, a, 1124, z, 49, 26, 92, 0.61); part(2, a, 1107, z, 32, 12, 65, 1.31);
+      if (!lite) for (const s of [-1, 1]) part(2, a + s * 0.038, 1125, z, 8, 32, 132, 0.95);
+    }
+    if (!lite) for (const a of [-1.34, -1.96, 1.38]) { if (z > 3250) continue; part(3, a, 1165, z + 187.5, 12, 12, 375, 0.87); part(2, a + 0.012, 1164, z + 187.5, 5, 8, 375, 1.19); }
+    for (let j = 0; j < (lite ? 2 : 6); j++) { const x = 485 + 44 * j, y = 742 - 29 * j; block(3, x, y, z + 22 * Math.sin(k * 2 + j), 39, 96, 210 + (k % 4) * 19, 0.55); block(2, x, y - 50, z, 13, 6, 137, 0.64); }
+  }
+  // la ciudad baja: podios, cámaras de cubierta y hombros de torre
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const z = 5970 - j * 60, x = (i - 12) * 55, k = j * nx + i, h = heights[k];
+    if (Math.abs(z) > 3150 || !h || i === 12) continue;
+    const m = (k * 277 + 17) % 97;
+    if (!lite && m % 3 === 0) { const podium = 9 + m % 13; block(1, x, -832 + podium / 2, z, 52, podium, 56, 0.82); }
+    if (h > 125 && m % 3 !== 0) { const y = h * (0.51 + 0.004 * m); block(2, x - 17, -832 + y * 0.5, z + 6, 10, y, 19, 0.78); if (!lite) block(3, x + 15, -832 + h * 0.47, z - 12, 9, h * 0.94, 18, 1.18); }
+    else if (!lite && h < 72 && m % 4 === 0) { const y = h + 9; block(3, x - 6, -832 + y, z + 3, 10, 19, 14, 1.1); }
+  }
+  // muelles y galerías de tránsito en el borde bajo de la ciudad
+  for (const s of [-1, 1]) for (let j = -8; j <= 8; j++) {
+    const z = j * 375;
+    block(3, s * 694, -745, z, 21, 24, 375, 0.76); block(2, s * 694, -731, z, 22, 4, 375, 0.84); block(1, s * 694, -787, z, 20, 88, 60, 1.14);
+    if (!lite) block(2, s * 672, -767, z, 12, 7, 375, 1.24);
+  }
+  // bulevar de servicio
+  for (let k = 0; k < 32; k++) {
+    const z = 5812.5 - k * 375;
+    for (const side of [-1, 1]) {
+      block(3, side * 13, -801, z, 5, 39, 375, 0.87); block(2, side * 13, -778, z, 8, 7, 375, 0.57);
+      if (!lite || Math.abs(z) < 1700) { block(1, side * 14, -772, z + 15, 6, 6, 306, 1.3); block(3, side * 13, -786, z + 134, 12, 23, 71, 0.84); }
+    }
+    if (Math.abs(z) > 1900 || z < 0) for (let q = 0; q < 4; q += lite ? 2 : 1) { const h = 35 + (k * 29 + q * 61) % 68; block(1, 0, -799 + h / 2, z + q * 87 - 136, 20, h, 54, 0.96); block(2, 0, -796 + h, z + q * 87 - 136, 16, 6, 48, 0.85); }
+  }
+  // resto del anillo, fuera del distrito de carreras: se conservan todos los aros, con menos segmentos
+  for (let k = 16; k < 80; k++) {
+    const z = (k + 0.5) * 375, coarse = lite ? 16 : 24;
+    for (let n = 0; n < coarse; n++) { const a = n * 2 * pi / coarse; part(2, a, 1200, z, 2480 * Math.tan(pi / coarse), 76, k % 8 === 0 ? 122 : 76, 0.96, 'arc'); }
+    block(3, 0, -863, z, 1422, 68, 388, 0.94); block(3, 275, 960, z, 885, 148, 427, 0.68);
+    for (const s of [-1, 1]) { block(2, s * 692, -820, z, 33, 18, 390, 0.92); part(3, s * pi / 2, 1200, z, 42, 42, 389, 0.71); if (k % 8 === 0) part(3, s * pi / 2, 1232, z, 325, 162, 200, 0.87); }
+    const m = lite ? 3 : 6;
+    for (let i = 0; i < m; i++) {
+      const x = (i + 0.5 - m / 2) * 1260 / m;
+      let h = 35 + rand() ** 2 * (100 + 240 * (0.5 + 0.5 * Math.sin(k * 1.25 + i)));
+      if ((k + i) % 7 === 0) h += 122;
+      block((i + k) % 2, x, -832 + h / 2, z, (870 + rand() * 248) / m, h, 185 + rand() * 118, 0.66 + rand() * 0.63);
+      if (h > 220) block(2, x, -832 + h + 31, z, 315 / m, 62, 90, 0.9);
+    }
+  }
+  for (const [x, y, z, r] of [[-497, -313, 655, 26], [-584, -231, 532, 13], [-587, -282, 495, 8], [632, -187, -473, 34], [695, -125, -340, 16]]) { block(3, x, y, z, r * 2, r * 2, r * 2, 1.08, 'orb'); block(2, x, y, z, 2 * r + 2, 1.6, 2 * r + 2, 0.98, true); }
+  const grid = (m) => { const e = m.elements, i = Math.round(e[12] / 55) + 12, j = Math.round((5970 - e[14]) / 60); return i >= 0 && i < nx && j >= 0 && j < nz && e[13] < -400 && e[13] > -840 ? j * nx + i : -1; };
+  const cover = (k, h) => { let sum = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { if (!(i || j) || k % nx + i < 0 || k % nx + i >= nx) continue; const rise = Math.max(0, (heights[k + nx * j + i] || 0) - h); sum += rise / Math.sqrt(rise * rise + (i && j ? 4600 : 1820)); } return sum / 8; };
+  const cityVS = /* glsl */`
+  varying vec3 cityPos;varying vec3 solar;varying float localHeight;varying vec2 st;varying vec3 P,N,col;
+  attribute vec4 tile;attribute vec2 occlusion;varying float occ;
+  void main(){solar=mat3(modelMatrix)*normalize(vec3(-.84,.49,.28));cityPos=(instanceMatrix*vec4(position,1.)).xyz;localHeight=5729.578-length(vec2(5729.578-cityPos.y,cityPos.z));occ=mix(occlusion.x,occlusion.y,position.y+.5);st=.5*(floor(uv*2.)+fract(uv*2.)*tile.xy+tile.zw);P=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+  N=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);col=instanceColor;gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);}`;
+  const cityFS = /* glsl */`${atmosphere}
+ uniform sampler2D sunDepth;uniform float omitRoad;
+ float castLight(vec3 q){
+  vec2 p=vec2(q.z+q.x/3.,q.y+q.x*7./12.)/vec2(6400.,3200.)+.5;
+  float t=(1.-smoothstep(.458,.499,abs(p.x-.5)))*(1.-smoothstep(.458,.499,abs(p.y-.5)));
+  vec4 both=texture2D(sunDepth,p);vec2 d=mix(both.rg,both.ba,omitRoad);
+  float delta=dot(d,vec2(4080.,15.9375))-1600.+q.x;
+  return 1.-t*smoothstep(8.,23.,delta);
+ }
+  uniform sampler2D skin,glow;uniform float power,air,aoPower;
+  varying vec3 cityPos;varying vec3 solar;varying float localHeight;varying vec2 st;varying vec3 P,N,col;varying float occ;
+  void main(){
+   vec3 L=normalize(solar),V=normalize(cameraPosition-P),n=normalize(N);
+   float depth=length(P-cameraPosition),r=length(vec2(cityPos.x,localHeight));
+   float shade=mix(.07,1.,castLight(cityPos));
+   float canopy=smoothstep(255.,312.,localHeight+cityPos.x*.58)*smoothstep(-230.,50.,cityPos.x);
+   float gate=1.-smoothstep(70.,165.,abs(mod(cityPos.z+.38*cityPos.x+105.,750.)-375.));
+   float sun=max(dot(n,L),0.)*shade*(1.-.91*canopy)*(1.-.76*gate);
+   float ao=clamp(1.-aoPower*(occ*.81+.18*smoothstep(990.,1130.,r)+.26*max(0.,dot(vec2(n.x,n.y),vec2(cityPos.x,localHeight)/max(1.,r)))),.11,1.);
+   vec3 texel=texture2D(skin,st).rgb;
+   vec3 al=max(vec3(.02),(texel-.35)*1.24+.35)*col;
+   float civic=step(.5,st.y);
+   float trim=smoothstep(.02,.05,abs(fract(localHeight*.026)-.5));
+   al*=1.-.33*civic*(1.-trim);
+   vec3 c=al*(vec3(.29,.335,.425)*ao*(1.-.5*canopy)+sun*power*vec3(1.87,1.47,1.25)*sqrt(ao));
+   vec3 lit=texture2D(glow,st).rgb;
+   vec3 halo=texture2D(glow,st,2.4).rgb;
+   c+=(lit*vec3(1.12,1.02,.96)+halo*vec3(.35,.25,.19))*(1.-.4*sun);
+   float spec=pow(max(0.,dot(normalize(V+L),n)),23.);
+   c+=vec3(.78,.48,.29)*spec*shade*power*ao;
+   float rim=pow(1.-clamp(dot(n,V),0.,1.),4.);
+   c+=vec3(.21,.17,.13)*rim*(.12+sun)*power;
+   float band=abs(mod(P.z+.33*P.x,375.)-187.5);
+   float shaft=1.-smoothstep(6.,96.,abs(band-101.));
+   float forwardLight=pow(max(0.,dot(-V,L)),4.);
+   float inside=1.-smoothstep(1530.,5100.,abs(cameraPosition.x));
+   float haze=(.085+.89*inside)*(1.-exp(-depth*.000432*air));
+   float vapor=air*inside;
+   float sunset=smoothstep(2300.,4700.,depth)*inside;
+   vec3 mist=mix(vec3(.47,.445,.495),vec3(.95,.765,.635),.18+.65*forwardLight+.15*shade);
+   mist=mix(mist,vec3(.30,.298,.365)+vec3(.17,.115,.082)*forwardLight,sunset*.90);
+   float sunCurtain=smoothstep(30.,166.,localHeight+cityPos.x*.61);
+   float scatter=pow(max(0.,dot(-V,normalize(vec3(-.69,.28,-.71)))),6.);
+   float sideAir=vapor*power*scatter*(1.-exp(-depth*.00085));
+   vec3 bounce=vec3(.115,.062,.047)*smoothstep(-835.,-440.,localHeight)*(1.-max(0.,n.y));
+   c+=bounce*(1.-canopy)*ao*power;
+   c=mix(c,mist,haze*(1.-.63*canopy));
+   c+=vec3(.094,.083,.086)*vapor*(1.-sunCurtain)*smoothstep(420.,2600.,depth);
+   c+=vec3(.165,.135,.115)*power*vapor*shade*(.25+forwardLight)*smoothstep(120.,1560.,depth)*(1.-haze);
+   c+=vec3(.075,.067,.059)*shaft*vapor*power*smoothstep(220.,1300.,depth)*(1.-haze);
+   float beam=1.-smoothstep(25.,263.,abs(localHeight+.63*cityPos.x+28.));
+   c+=vec3(.23,.175,.145)*beam*vapor*smoothstep(520.,2310.,depth)*(.64+.36*shade);
+   float matte=1.-smoothstep(-829.,-801.,localHeight);
+   c=mix(c,al*vec3(.165,.16,.179)*(.66+.24*sun)+lit*vec3(.39,.22,.11)+mist*haze*.54,matte);
+   c+=vec3(.19,.148,.118)*sideAir*(.56+.44*shade);
+   float glint=pow(max(0.,dot(-V,normalize(vec3(-.84,.22,-.69)))),32.);
+   c+=vec3(.55,.315,.135)*glint*shade*power*smoothstep(1030.,1160.,r);
+   c+=vec3(.041,.032,.029)*vapor*smoothstep(160.,760.,depth)*smoothstep(.20,.24,-V.y)*(1.-smoothstep(.24,.38,-V.y))*(1.-canopy);
+   float span=inside*smoothstep(1330.,4100.,depth)*min(1.,air);
+   float slit=1.-smoothstep(66.,640.,abs(localHeight+.63*cityPos.x+324.));
+   vec3 dusk=vec3(.264,.265,.322)+vec3(.245,.183,.131)*slit*power;
+   c=mix(c,dusk,span*.88);
+   float outer=1.-inside;
+   float shell=smoothstep(1175.,1210.,r);
+   float rail=abs(localHeight+846.);
+   float windows=step(.51,fract(cityPos.z*.031+cityPos.y*.013));
+   float trimLight=(1.-smoothstep(6.,13.,rail))*windows*step(675.,abs(cityPos.x));
+   float seam=smoothstep(1180.,1220.,r)*(1.-smoothstep(14.,42.,abs(localHeight)));
+   c=mix(c,c*vec3(.40,.48,.59)+vec3(.63,.42,.25)*sun*col+lit*1.8+vec3(1.,.52,.19)*(trimLight+.57*seam),outer);
+   c=c/(1.+.65*max(vec3(0.),c-.75));
+   gl_FragColor=vec4(OUT(atmosphereAt(c,normalize(cityPos-eyeLocal),depth,power)),1.);
+  }`;
+  for (const [key, items] of Object.entries(batches)) {
+    const g = key[1] === 'S' ? new T.SphereGeometry(0.5, lite ? 12 : 20, lite ? 8 : 12) : key[1] === 'D' ? new T.CylinderGeometry(0.5, 0.5, 1, lite ? 10 : 16) : new T.BoxGeometry();
+    if (key[1] === 'R') g.setIndex(Array.from(g.index.array.slice(12)));
+    const uv = g.attributes.uv, t = +key[0];
+    for (let i = 0; i < uv.count; i++) { const q = t < 2 && Math.abs(g.attributes.normal.getY(i)) > 0.8 ? 3 : t; uv.setXY(i, ((q % 2) + 0.004 + 0.992 * uv.getX(i)) / 2, (1 - (q >> 1) + 0.004 + 0.992 * uv.getY(i)) / 2); }
+    const mask = new Float32Array(items.length * 2);
+    items.forEach(([m], i) => { const e = m.elements, k = grid(m), h = 832 + e[13], half = 0.5 * Math.hypot(e[4], e[5]); if (k >= 0 && h > 0) { mask[i * 2] = cover(k, h - half); mask[i * 2 + 1] = cover(k, h + half); } });
+    g.setAttribute('occlusion', new T.InstancedBufferAttribute(mask, 2));
+    const variation = new Float32Array(items.length * 4);
+    items.forEach(([m], i) => { const e = m.elements, width = Math.hypot(e[0], e[1]), height = Math.hypot(e[4], e[5]); const a = rand(), b = rand(), w = t < 2 ? Math.min(0.96, 0.28 + width * 0.007 + a * 0.12) : 0.46 + 0.5 * a, h = t < 2 ? Math.min(0.98, 0.12 + height * 0.0065) : 0.45 + 0.53 * b; variation.set([w, h, (1 - w) * rand(), (1 - h) * rand()], i * 4); });
+    g.setAttribute('tile', new T.InstancedBufferAttribute(variation, 4));
+    // cada módulo, tangente al anillo; el ensanche radial evita huecos en el tablero urbano
+    const transform = new T.Matrix4(), center = new V();
+    for (const [m] of items) {
+      const e = m.elements, angle = e[14] / R;
+      center.setFromMatrixPosition(m);
+      const extent = Math.abs(e[1]) + Math.abs(e[5]);
+      const scale = (1 - e[13] / R) + (e[10] >= 300 ? extent / (2 * R) + 0.001 : 0);
+      if (key[1] !== 'S') e[10] *= scale;
+      m.premultiply(transform.makeRotationX(-angle)).setPosition(bend(center));
+    }
+    const mat = new T.ShaderMaterial({ uniforms: { air: { value: 1 }, power: { value: 1 }, aoPower: { value: 1 }, skin: { value: skin }, glow: { value: glow } }, vertexShader: cityVS, fragmentShader: cityFS });
+    const mesh = new T.InstancedMesh(g, mat, items.length); mesh.name = 'HELIX ' + key;
+    items.forEach(([m, c], i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, c); });
+    mesh.frustumCulled = false; root.add(mesh);
+  }
+
+  // ── Bajos del viaducto (prototipo): fascia exterior, faroles ámbar, pórticos, pilas y galerías bajo la recta ──
+  // El tablero y los muros interiores los pone el juego; aquí solo lo que queda por fuera y por debajo. Para la
+  // sombra del sol sobre la ciudad se usa el viaducto completo del prototipo (all).
+  const xyz = [], colors = [], uvs = [], all = [];
+  const pos = (i, x, y, z = 0) => { const a = frames[(i + steps) % steps]; return a.p.clone().addScaledVector(a.up, y).addScaledVector(a.right, x).addScaledVector(a.f, z); };
+  let keep = true;
+  const quad = (a, b, c, d, col) => { for (const idx of [0, 1, 2, 0, 2, 3]) { const p = [a, b, c, d][idx]; all.push(p.x, p.y, p.z); if (keep) { xyz.push(p.x, p.y, p.z); colors.push(...col); uvs.push(0, 0); } } };
+  const strip = (i, x, y, w, h, col) => {
+    const u = i * L / steps;
+    quad(pos(i, x, y), pos(i, w, h), pos(i + 1, w, h), pos(i + 1, x, y), col);
+    if (keep) for (let k = 0; k < 6; k++) { const j = uvs.length - 12 + k * 2; uvs[j] = [0, 3, 5].includes(k) ? x : w; uvs[j + 1] = [0, 1, 3].includes(k) ? u : u + L / steps; }
+  };
+  const side = [0.22, 0.136, 0.11], trim = [0.59, 0.48, 0.38], dark = [0.088, 0.078, 0.09], amber = [1, 0.59, 0.18];
+  const box = (i, x, y, z, w, h, d, c) => { const q = []; for (let j = 0; j < 8; j++) q.push(pos(i, x + (j & 1 ? w : -w) * 0.5, y + (j & 2 ? h : -h) * 0.5, z + (j & 4 ? d : -d) * 0.5)); for (const [a, b, e, f] of [[0, 1, 3, 2], [5, 4, 6, 7], [0, 2, 6, 4], [1, 5, 7, 3], [2, 3, 7, 6], [4, 5, 1, 0]]) quad(q[a], q[b], q[e], q[f], c); };
+  const lampEvery = lite ? 6 : 5;
+  for (let i = 0; i < steps; i++) {
+    keep = false;            // firme, muros y costados: los pone el juego (DECK_SOLID); solo cuentan para la sombra
+    strip(i, -16, 0, 16, 0, [0.104, 0.112, 0.14]); strip(i, -15, -9, 15, -9, dark);
+    for (const s of [-1, 1]) { strip(i, 16 * s, 0, 16 * s, 2.1, trim); strip(i, 16 * s, 2.1, 17.2 * s, 2.1, [0.88, 0.75, 0.56]); strip(i, 18 * s, 2.1, 21 * s, -3, side); strip(i, 21 * s, -3, 15 * s, -9, dark); }
+    keep = true;
+    for (const s of [-1, 1]) {
+      if (i % lampEvery === 0) {
+        box(i, s * 16.9, 3, 0, 0.49, 2.2, 0.55, dark); box(i, s * 16.9, 4.24, 0, 0.79, 0.48, 1.3, amber);
+        if (!lite) { box(i, s * 21.2, -2, 0, 1, 5, 3.8, side); box(i, s * 21.1, -1.7, 0, 1.4, 0.56, 6.5, amber); box(i, s * 16.9, 3.87, 0, 1.05, 0.26, 2.4, dark); }
+      }
+    }
+    if (i % (steps / 8) === 0) {
+      for (const s of [-1, 1]) { box(i, s * 21, 6, 0, 3, 20, 5, side); box(i, s * 19.44, 7, 0, 0.22, 9, 1.8, amber); }
+      box(i, 0, 16, 0, 45, 2, 5, side); box(i, 0, 15, 0, 31, 0.22, 1, [0.98, 0.83, 0.66]);
+    }
+    // pilas hasta el suelo de la ciudad donde el viaducto va bajo y casi a nivel (antes solo bajo la recta de salida)
+    if (i % 16 === 0 && !frames[i].loop && frames[i].local.y < -545) {        // solo pilas cortas (≤ 280 m): más altas parecían zancos
+      const q = frames[i], rad = new V(0, R - q.p.y, -q.p.z).normalize(), hgt = 832 + q.local.y - 9;
+      if (q.up.dot(rad) > 0.95) { box(i, 0, -9 - hgt / 2, 0, 14, hgt, 22, side); box(i, 0, -9 - hgt + 6, 0, 16, 12, 22, dark); box(i, 0, -12, 0, 24, 6, 20, side); }
+    }
+  }
+  for (let i = 0; i < Math.round(steps * 1090 / L); i++) {
+    strip(i, -21, -20, 21, -20, [0.115, 0.086, 0.093]);
+    for (const sign of [-1, 1]) {
+      strip(i, sign * 15, -8.8, sign * 21, -10.5, [0.42, 0.235, 0.19]); strip(i, sign * 21, -10.5, sign * 21, -20, [0.19, 0.124, 0.11]); strip(i, sign * 21.05, -11, sign * 21.05, -11.6, [1, 0.51, 0.19]);
+      if (i % 4 === 0) { box(i, sign * 21, -14, 0, 2, 13, 5, [0.25, 0.134, 0.12]); box(i, sign * 20.8, -7.8, 0, 3, 1.6, 6, [0.43, 0.31, 0.25]); }
+    }
+  }
+  const geo = new T.BufferGeometry();
+  for (const [key, data, size] of [['position', xyz, 3], ['color', colors, 3], ['uv', uvs, 2]]) geo.setAttribute(key, new T.Float32BufferAttribute(data, size));
+  geo.computeBoundingSphere();
+  const road = new T.Mesh(geo, new T.ShaderMaterial({ side: T.DoubleSide, vertexColors: true, uniforms: { air: { value: 1 }, power: { value: 1 }, skin: { value: skin }, lengthM: { value: L } }, vertexShader: /* glsl */`
+ varying vec3 c,eye,loc;varying vec2 lane;
+ void main(){c=color;lane=uv;loc=position;vec4 p=modelViewMatrix*vec4(position,1.);eye=p.xyz;gl_Position=projectionMatrix*p;}`, fragmentShader: /* glsl */`${atmosphere}
+ uniform sampler2D sunDepth;uniform float omitRoad;
+ float compareSun(vec2 uv,float x){ vec4 both=texture2D(sunDepth,uv); float delta=dot(mix(both.rg,both.ba,omitRoad),vec2(4080.,15.9375))-1600.+x; return smoothstep(13.,31.,delta); }
+ float castLight(vec3 q){
+  vec2 resolution=${lite ? 'vec2(1024.,512.)' : 'vec2(2048.,1024.)'};
+  vec2 p=vec2(q.z+q.x/3.,q.y+q.x*7./12.)/vec2(6400.,3200.)+.5;
+  vec2 k=p*resolution-.5,uv=(floor(k)+.5)/resolution,d=1./resolution; vec2 f=fract(k);
+  float l=mix(compareSun(uv,q.x),compareSun(uv+vec2(d.x,0.),q.x),f.x);
+  float r=mix(compareSun(uv+vec2(0.,d.y),q.x),compareSun(uv+d,q.x),f.x);
+  return 1.-mix(l,r,f.y);
+ }
+ varying vec3 c,eye,loc;varying vec2 lane;uniform sampler2D skin;uniform float air,power,lengthM;
+ void main(){
+ float depth=length(eye),x=abs(lane.x),s=lane.y;
+ float shade=castLight(loc);
+ vec3 panelSkin=texture2D(skin,vec2(.51,.01)+.48*fract(vec2(s*.005,loc.y*.028))).rgb;
+ vec3 a=c*(.48+.65*shade*power);
+ if(c.r>.96)a=c*.8;            // faroles y tiras de luz: en lineal y con bloom ya brillan (el prototipo usaba ×1,35)
+ else if(x>15.9){
+   float panel=abs(mod(s,6.)-3.);
+   a*=.57+.43*smoothstep(.06,.23,panel);
+   if(panel<.66)a*=.63;
+   if(panel<.36&&mod(s,24.)<6.)a+=vec3(.84,.41,.13);
+   if(x>17.35)a+=vec3(.086,.048,.029)*step(.36,fract(s*.08));
+ }
+ if(c.r<.55&&c.r>.11){
+  a*=vec3(.6,.69,.79)+panelSkin*1.28;
+  if(x>16.9&&c.r<.35)a+=vec3(.16,.103,.071)*step(.79,fract(s*.07))*step(.68,fract(loc.y*.18));
+ }
+ gl_FragColor=vec4(OUT(atmosphereAt(mix(a,vec3(.51,.445,.452),.74*(1.-exp(-depth*.00032*air))),normalize(loc-eyeLocal),depth,power)),1.);}` }));
+  road.name = 'HELIX viaducto'; root.add(road);
+
+  // ── Sombra del sol: profundidad ortográfica estática en espacio de estación (un texel = 3,125 m o 6,25 m) ──
+  const W = lite ? 1024 : 2048, H = W / 2, unit = W / 6400;
+  const depthAtlas = new Float32Array(W * H); depthAtlas.fill(-1600);
+  const points = new Float32Array(24);
+  const project = (k, x, y, z) => { points[k] = W * 0.5 + (z + x / 3) * unit; points[k + 1] = H * 0.5 + (y + x * 7 / 12) * unit; points[k + 2] = -x; };
+  const stamp = (a, b, c) => {
+    const u = points[a], v = points[a + 1], x = points[b], y = points[b + 1], s = points[c], t = points[c + 1];
+    const xmin = Math.max(0, Math.floor(Math.min(u, x, s))), xmax = Math.min(W - 1, Math.ceil(Math.max(u, x, s)));
+    const ymin = Math.max(0, Math.floor(Math.min(v, y, t))), ymax = Math.min(H - 1, Math.ceil(Math.max(v, y, t)));
+    const A = x - u, B = y - v, Cc = s - u, D = t - v, det = A * D - B * Cc;
+    if (Math.abs(det) < 0.001 || xmin > xmax || ymin > ymax) return;
+    const iz = points[a + 2], dz = points[b + 2] - iz, ez = points[c + 2] - iz;
+    for (let j = ymin; j <= ymax; j++) {
+      let l = ((xmin + 0.5 - u) * D - (j + 0.5 - v) * Cc) / det, r = ((j + 0.5 - v) * A - (xmin + 0.5 - u) * B) / det;
+      for (let i = xmin; i <= xmax; i++, l += D / det, r -= B / det) { if (l < 0 || r < 0 || l + r > 1) continue; const k = j * W + i; depthAtlas[k] = Math.max(depthAtlas[k], iz + l * dz + r * ez); }
+    }
+  };
+  const faces = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5], [2, 3, 7, 6], [0, 1, 5, 4]];
+  for (const batch of Object.values(batches)) for (const [m] of batch) {
+    const e = m.elements; if (Math.abs(e[14]) > 4020 || Math.abs(e[13]) > 3000) continue;
+    for (let i = 0; i < 8; i++) { const x = i & 1 ? 0.5 : -0.5, y = i & 2 ? 0.5 : -0.5, z = i & 4 ? 0.5 : -0.5; project(i * 3, e[12] + x * e[0] + y * e[4], e[13] + x * e[1] + y * e[5] + z * e[9], e[14] + x * e[2] + y * e[6] + z * e[10]); }
+    for (const [a, b, c, d] of faces) { stamp(a * 3, b * 3, c * 3); stamp(a * 3, c * 3, d * 3); }
+  }
+  const pixels = new Uint8Array(W * H * 4);
+  for (let i = 0; i < W * H; i++) { const z = Math.round((1600 + depthAtlas[i]) * 16); pixels[4 * i + 2] = z >> 8; pixels[4 * i + 3] = z & 255; }
+  for (let i = 0; i < all.length; i += 9) { for (let j = 0; j < 9; j += 3) project(j, all[i + j], all[i + j + 1], all[i + j + 2]); stamp(0, 3, 6); }
+  for (let i = 0; i < W * H; i++) { const z = Math.round((1600 + depthAtlas[i]) * 16); pixels[4 * i] = z >> 8; pixels[4 * i + 1] = z & 255; }
+  const sunDepth = new T.DataTexture(pixels, W, H, T.RGBAFormat);
+  sunDepth.magFilter = sunDepth.minFilter = T.NearestFilter; sunDepth.needsUpdate = true;
+  for (const mesh of root.children) { Object.assign(mesh.material.uniforms, root.userData.fx); mesh.material.uniforms.sunDepth = { value: sunDepth }; mesh.material.uniforms.omitRoad = { value: 0 }; }
+  root.userData.sunDepth = sunDepth;
+  root.userData.atmosphere = atmosphere;
+  return root;
+}
+
+// ── Cielo: estrellas, Júpiter y Ganímedes (mapas del prototipo), sin sol visible. Gira con el anillo ──
+function buildSky(T, atmosphere, fx, jTex, gTex) {
+  const mat = new T.ShaderMaterial({
+    side: T.BackSide, depthWrite: false, fog: false,
+    uniforms: { ...fx, power: { value: 1 }, scaleSky: { value: 1 }, g: { value: gTex }, j: { value: jTex } },
+    vertexShader: /* glsl */`varying vec3 dir,wdir;void main(){dir=position;wdir=mat3(modelMatrix)*position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: /* glsl */`${atmosphere}
+varying vec3 dir,wdir;uniform sampler2D g,j;uniform float power,scaleSky;
+vec3 planet(vec3 d,vec3 p,float r,sampler2D t,vec3 bg,float gas){
+ p=normalize(p);vec3 h=normalize(cross(p,vec3(0.,1.,0.))),v=cross(h,p);
+ float dp=dot(d,p);vec2 q=vec2(dot(d,h),dot(d,v))/r;
+ float a=length(q),z=sqrt(max(0.,1.-a*a)); vec3 n=vec3(q,z);
+ vec3 light=normalize(vec3(.92,.44,.02));
+ vec2 uv=vec2(q.x,q.y+.067*gas*(1.-q.x*q.x)*q.y);
+ vec3 al=texture2D(t,uv*.5+.5).rgb; float l=dot(n,light);
+ vec3 c=al*(vec3(.062,.081,.12)+vec3(1.11,1.065,1.01)*pow(max(0.,l),.67));
+ float rim=pow(1.-z,3.)*max(0.,l); c+=mix(vec3(.35,.47,.68),vec3(.83,.71,.52),gas)*rim;
+ float edge=1.-smoothstep(.996,1.,a);
+ if(dp<=0.)return bg;
+ return mix(bg,c,edge)+vec3(.18,.16,.13)*exp(-abs(a-1.)*56.)*max(l,0.);
+}
+void main(){
+ vec3 d=normalize(dir);vec3 p=floor(d*630.);
+ float a=fract(sin(dot(p,vec3(37.1,97.3,17.7)))*4275.93);
+ vec3 c=vec3(.008,.012,.026)+vec3(.78,.86,1.)*max(0.,(a-.996)*232.);
+ c=planet(d,vec3(-.84,.23,-.59),.473*scaleSky,j,c,1.);
+ c=planet(d,vec3(-.82,-.38,-.50),.511*scaleSky,g,c,0.);
+ gl_FragColor=vec4(OUT(atmosphereAt(c,localDir(normalize(wdir)),8000.,power)),1.);
+}`,
+  });
+  const sky = new T.Mesh(new T.SphereGeometry(40000, 48, 24), mat);
+  sky.renderOrder = 10; sky.frustumCulled = false; sky.name = 'HELIX cielo';
+  return sky;
+}
+
+export function buildHelix(def, { world, own, srcMat }) {
+  const T0 = performance.now();
+  const rt = route(), { frames, Q, tilt } = rt, steps = frames.length;
+  const lite = LITE;
+
+  // ── Pista: la línea central y la vertical del prototipo, en coordenadas del mundo ──
+  const W = frames.map((q) => ({ p: q.p.clone().applyQuaternion(Q), up: q.up.clone().applyQuaternion(Q) }));
+  const Qi = Q.clone().invert(), _l = new THREE.Vector3();
+  const upAt = (f) => { const x = f * steps, i = Math.floor(x) % steps, j = (i + 1) % steps, t = x - Math.floor(x); return W[i].up.clone().lerp(W[j].up, t).normalize(); };
+  const gravUp = (p, out) => { _l.copy(p).applyQuaternion(Qi); return out.set(0, R - _l.y, -_l.z).normalize().applyQuaternion(Q); };
+  const track = new Track(null, { points: W.map((w) => w.p), width: 32, inSectorOrder: false, sectors: [0, 0.25, 0.5, 0.75], upAt, gravUp, widen: 0 });
+  track.gravUp = gravUp; track.loopRange = rt.loop;
+  const F = track.frame(), L = track.length;
+
+  // ── Ciudad del prototipo (grupo en coordenadas de estación, girado al mundo) ──
+  const loader = new THREE.TextureLoader();
+  const tex = (url) => { const t = loader.load(url); t.flipY = true; t.anisotropy = 4; own.push(t); return t; };
+  const skin = tex('helix-skin.png'), glow = tex('helix-glow.png');
+  const city = buildCity(THREE, skin, glow, lite, rt);
+  city.rotation.x = tilt; city.updateMatrixWorld(true);
+  world.add(city);
+  city.traverse((o) => { if (o.isMesh) { own.push(o.geometry, o.material); o.userData.noChunk = true; } });
+  own.push(city.userData.sunDepth);
+
+  // ── Tablero del juego: grafito con las marcas de SARUS, muros de cerámica marfil y remate de titanio ──
+  const MT = {
+    deck: deckMaterial(srcMat('S6 | UV worn technology', (m) => m.color.setHex(0x3a3640))),
+    guard: guardMaterial(srcMat('S6 | Pale mineral track', (m) => m.color.setHex(0xe6dccd))),
+    edge: srcMat('S6 | Satin silver edges', (m) => m.color?.setHex(0xb9afa4)),
+    under: srcMat('S6 | Charcoal structure', (m) => m.color.setHex(0x2a2430)),
+    buoy: reflectorMaterial(def.paint.buoy), guide: amberGuideMaterial(def.paint.guide),
+  };
+  Object.values(MT).forEach((m) => own.push(m));
+  // barrido con atributos de pista exactos (s, x, h, máscara): en el loop la planta no sirve para localizar vértices
+  const sweep = (s0, s1, stp, prof, closed, kind, vScale = 20) => {
+    const rows = Math.max(1, Math.round((s1 - s0) / stp)), m = prof.length;
+    const pos = [], uv = [], idx = [], at = [];
+    for (let r = 0; r <= rows; r++) {
+      const s = s0 + (s1 - s0) * r / rows; track.sample(s, F);
+      let mask = 0;
+      if (kind === 'deck') { let ahead = 0; for (let d = 20; d <= 130; d += 10) ahead = Math.max(ahead, Math.abs(track.kappaAt(s + d))); mask = smooth(0.0065, 0.011, ahead) * (1 - smooth(0.004, 0.008, Math.abs(F.kappa))); }
+      else if (kind === 'guard') mask = smooth(0.005, 0.009, Math.abs(F.kappa));
+      prof.forEach(([x, h], k) => { pos.push(F.pos.x + F.right.x * x + F.up.x * h, F.pos.y + F.right.y * x + F.up.y * h, F.pos.z + F.right.z * x + F.up.z * h); uv.push(k / (m - 1), s / vScale); at.push(track.wrap(s), x, h, mask); });
+    }
+    const segs = closed ? m : m - 1;
+    for (let r = 0; r < rows; r++) for (let k = 0; k < segs; k++) { const a = r * m + k, b = r * m + (k + 1) % m, c = a + m, d = b + m; idx.push(a, c, b, b, c, d); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    if (kind) g.setAttribute('aTrack', new THREE.Float32BufferAttribute(at, 4));
+    g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  };
+  const boxAt = (s, x, h, w, hh, d, list) => {
+    track.sample(s, F);
+    const bx = new THREE.BoxGeometry(w, hh, d);
+    bx.applyMatrix4(new THREE.Matrix4().makeBasis(F.right.clone().negate(), F.up, F.tan));
+    bx.translate(F.pos.x + F.right.x * x + F.up.x * h, F.pos.y + F.right.y * x + F.up.y * h, F.pos.z + F.right.z * x + F.up.z * h);
+    const n = bx.attributes.position.count, at = new Float32Array(n * 4); for (let i = 0; i < n; i++) at.set([track.wrap(s), x, h, 0], i * 4);
+    bx.setAttribute('aTrack', new THREE.BufferAttribute(at, 4));
+    list.push(bx);
+  };
+  const parts = { deck: [], guard: [], edge: [], under: [], buoy: [], guide: [] };
+  const wallL = [[-16.35, -0.05], [-16.35, 1.75], [-16.9, 1.95], [-17.4, 1.75], [-17.4, -0.7]];
+  const wallR = wallL.map(([x, h]) => [-x, h]).reverse();
+  parts.deck.push(sweep(0, L, 2.5, DECK_SOLID, true, 'deck', 32));
+  parts.guard.push(sweep(0, L, 2.5, wallL, false, 'guard'), sweep(0, L, 2.5, wallR, false, 'guard'));
+  parts.edge.push(sweep(0, L, 3, [[-17.45, 1.72], [-17.45, 1.98], [-16.3, 1.98]], false, null), sweep(0, L, 3, [[16.3, 1.98], [17.45, 1.98], [17.45, 1.72]], false, null));
+  for (let s = 5; s < L; s += 24) for (const x of [-16.2, 16.2]) boxAt(s, x, 1.0, 0.28, 0.4, 1.3, parts.buoy);
+  for (let s = 0; s < L; s += 14) boxAt(s, 0, 0.03, 0.28, 0.06, 3.2, parts.guide);
+  const norm = (list) => list.map((g) => { if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); if (!g.attributes.aTrack) g.setAttribute('aTrack', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 4), 4)); if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]); return g; });
+  for (const [k, list] of Object.entries(parts)) {
+    if (!list.length) continue;
+    const merged = mergeGeometries(norm(list), false); list.forEach((g) => g.dispose());
+    const mesh = new THREE.Mesh(merged, MT[k]); mesh.receiveShadow = true; mesh.castShadow = k !== 'deck';
+    mesh.name = 'HELIX ' + k; world.add(mesh); own.push(merged);
+  }
+
+  // ── Cielo que gira con el anillo ──
+  const sky = buildSky(THREE, city.userData.atmosphere, city.userData.fx, tex('helix-jupiter.jpg'), tex('helix-ganimedes.jpg'));
+  world.add(sky); own.push(sky.geometry, sky.material);
+
+  // ── Intro: los encuadres del prototipo (Horizonte → Ciudad → Panorámica) y llegada a la parrilla ──
+  const view = (bx, by, bz, ax, ay, az, far = 900) => {
+    const a = bz / R, r = R - by, p = new THREE.Vector3(bx, R - r * Math.cos(a), r * Math.sin(a));
+    const d = new THREE.Vector3(ax, ay, az).normalize().applyAxisAngle(XA, -a);
+    return [p.clone().applyQuaternion(Q), p.addScaledVector(d, far).applyQuaternion(Q)];
+  };
+  const introKeys = () => {
+    const [h0, h0t] = view(-165, -309, 3350, -0.86, 0.015, -1), [h1, h1t] = view(-150, -300, 3150, -0.8, 0.03, -1);
+    const [c0, c0t] = view(98, -526, 1170, -0.585, 0.095, -1), [c1, c1t] = view(70, -520, 1010, -0.56, 0.11, -1);
+    const [p0, p0t] = view(166, -497, 1760, -0.535, 0.12, -1);
+    return [[0, h0, h0t, 46], [3.6, h1, h1t, 46], [4.4, c0, c0t, 50], [7.6, c1, c1t, 52], [9.5, p0, p0t, 56]];
+  };
+
+  let spin = 0, t = 0;
+  const fx = {
+    reset() { },
+    update(dt, cam) {
+      t += dt; spin += dt * SPIN;
+      sky.position.copy(cam.position); sky.rotation.x = tilt - spin;     // el cielo gira al revés que el anillo
+      city.userData.setView(cam, t);
+    },
+  };
+  console.info(`[SRS] HELIX: ${(L / 1000).toFixed(2)} km, ciudad ${city.children.length} lotes, ${(performance.now() - T0).toFixed(0)} ms`);
+  return { track, ground: () => -1e5, tunnel: false, bridges: 0, introKeys, fx, ownTunnel: false };
+}

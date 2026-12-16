@@ -705,8 +705,50 @@ CIRCUITS.push({
   pad: 0x221d1c,
 });
 
+// Fase 12: HELIX, hábitat toroidal en rotación en órbita de Ganímedes (prototipo HELIX 06 de Dear; helix.js).
+// Metrópoli en la cara interior del anillo, viaducto que cruza la ciudad y loop de 360° hacia el eje del tubo.
+// Paleta de Dear: #211C28 · #713D50 · #958B9E · #D4C2AE · #F2BA65 (sombras berenjena, burdeos, lavanda mineral,
+// champán y ámbar dorado).
+CIRCUITS.push({
+  id: 'helix',
+  name: 'HELIX',
+  sub: L('Júpiter · anillo orbital de Ganímedes', 'Jupiter · Ganymede orbital ring'),
+  blurb: L('Ganímedes · metrópoli dentro de un anillo que gira · viaducto entre rascacielos y loop de 360°', 'Ganymede · a metropolis inside a spinning ring · viaduct between towers and a 360° loop'),
+  generated: 'helix',
+  music: 'horizon',
+  inSectorOrder: false,
+  hoverMax: 6,
+  far: 60000,
+  rockets: true,
+  sunFrom: 'helix',
+  camTrackUp: true,                // en el loop la cámara sigue la vertical del tablero
+  motes: true,
+  atmosphere: {
+    sunDir: new THREE.Vector3(-0.84, 0.49, 0.28).normalize(),
+    baseDensity: 0.000022, heightDensity: 0.0, heightFalloff: 0.002, fogMax: 0.45,
+    exposure: 1.0, saturation: 1.1, redKeep: 1,
+    bloom: { strength: 0.42, radius: 0.6, threshold: 0.86 },
+    sky: {
+      horizon: [0.016, 0.012, 0.022], zenith: [0.004, 0.004, 0.008], below: [0.014, 0.01, 0.018], zLow: -0.4, zHigh: 0.6,
+      glow: [0.95, 0.73, 0.4], glowK: 0.05, glowExp: 8, haloCol: [0.95, 0.76, 0.55], halo: 0.04, haloExp: 60,
+      sun: [1.0, 0.9, 0.75], corona: 0.0, coronaExp: 2400, disc: 0.0, discExp: 60000,
+    },
+    stars: 0,
+    clouds: null,
+  },
+  light: { sun: 0xffdcae, sunI: 3.0, hemiSky: 0x958b9e, hemiGround: 0x3a2430, hemiI: 0.55, env: 0.55 },
+  grade: { tint: [1.07, 1.0, 0.94], vignette: 0.42, grain: 0.045, contrast: 0.3 },
+  paint: {
+    edge: [0.95, 0.73, 0.4], chev: [0.8, 0.34, 0.42], lane: [0.88, 0.82, 0.74],
+    kerbA: [0.83, 0.76, 0.68], kerbB: [0.6, 0.26, 0.34], edgeGlow: 0.55, chevGlow: 0.35, kerbGlow: 0.2,
+    buoy: 0xf2ba65, guide: 0xffe2b8,
+  },
+  structures: { dark: 0x211c28, pale: 0xd4c2ae, lamp: 0xf2ba65, ivory: 0xf2ebe0 },
+  pad: 0x211c28,
+});
+
 // ── Orden del campeonato (Solar Map): cada circuito se desbloquea al terminar el anterior ──
-const ORDER = ['arcadia', 'saturn', 'tiphares', 'caloris', 'itaka', 'olympus', 'tharsis', 'phobos', 'ceres', 'europa', 'io', 'cassini', 'enceladus', 'miranda', 'triton', 'pluto'];
+const ORDER = ['arcadia', 'saturn', 'tiphares', 'caloris', 'itaka', 'olympus', 'tharsis', 'phobos', 'ceres', 'europa', 'io', 'helix', 'cassini', 'enceladus', 'miranda', 'triton', 'pluto'];
 CIRCUITS.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 CIRCUITS.forEach((c, i) => {
   c.unlockAfter = i ? CIRCUITS[i - 1].id : undefined;
