@@ -202,7 +202,7 @@ export class SolarMap {
     const moon = (parent, name, r, mat, dist, a0, speed, tilt = 0) => {
       const pivot = new THREE.Group(); pivot.position.copy(parent.position); pivot.rotation.z = tilt; S.add(pivot);
       const m = sphere(r, mat); m.name = name; m.position.copy(polar(dist, 0)); pivot.add(m);
-      m.userData.pivot = pivot;
+      m.userData.pivot = pivot; m.userData.parent = parent;
       pivot.rotation.y = a0;
       this.spin.push([pivot, speed]);
       return m;
@@ -218,7 +218,51 @@ export class SolarMap {
     B.ganymede = moon(B.jupiter, 'ganymede', 0.73, planetMaterial({ type: 6, a: 0xbcb09c, b: 0x4a4036, c: 0xe8e4dc, scale: 3 }), 8.8, LA.ganymede, 0.02, -0.02);
     B.triton = moon(B.neptune, 'triton', 0.36, planetMaterial({ type: 0, a: 0xc8c0b4, b: 0x6c7468, scale: 4 }), 4.0, 2.2, -0.05, 0.35);   // retrógrada
     B.charon = moon(B.pluto, 'charon', 0.32, planetMaterial({ type: 0, a: 0xa8a49e, b: 0x4a3c36, scale: 4 }), 1.6, 0.8, 0.09, 0.2);
+    // Heliópolis: anillo habitado en órbita de Ganímedes (fuera de escala, para que se vea); gira sobre su eje
+    {
+      const hp = new THREE.Group(); hp.name = 'heliopolis';
+      const hull = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.03, 10, 56), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.57, 0.52) }));
+      const glowR = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.006, 6, 56), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.95, 0.42) }));
+      glowR.position.z = 0.03;
+      const ribs = new THREE.InstancedMesh(new THREE.TorusGeometry(0.036, 0.006, 4, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.85, 0.76) }), 16);
+      for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, o = new THREE.Object3D(); o.position.set(Math.cos(a) * 0.17, Math.sin(a) * 0.17, 0); o.rotation.set(Math.PI / 2, 0, a); o.updateMatrix(); ribs.setMatrixAt(i, o.matrix); }
+      const hub = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 0.9, 0.55) }));
+      const spokes = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.008, 0.008), hull.material); const sp2 = spokes.clone(); sp2.rotation.z = Math.PI / 2;
+      const spin = new THREE.Group(); spin.add(hull, glowR, ribs, spokes, sp2); hp.add(spin, hub);
+      hp.rotation.set(0.5, 0.9, 0);
+      const orbit = new THREE.Group(); orbit.rotation.z = 0.25; B.ganymede.parent.add(orbit); orbit.position.copy(B.ganymede.position);
+      const piv = new THREE.Group(); orbit.add(piv); hp.position.set(1.05, 0, 0); piv.add(hp);
+      this.spin.push([piv, 0.35]); this.spinZ = [spin];
+      B.heliopolis = hp;
+    }
     B.miranda = moon(B.uranus, 'miranda', 0.34, planetMaterial({ type: 0, a: 0xb4c4c8, b: 0x4c5a60, scale: 4 }), 4.2, -2.4, 0.05, 0.4);
+
+    // Saturno · Cassini: la estación de la fase, en la división de Cassini (r 6,27 en el anillo del mapa)
+    {
+      const st = new THREE.Group(); st.name = 'cassini';
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.025, 8, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 1.3, 0.7) }));
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.06, 0.12, 16), new THREE.MeshBasicMaterial({ color: 0xe8dcc4 }));
+      core.rotation.x = Math.PI / 2;
+      st.add(halo, core);
+      const a = 2.35; st.position.set(Math.cos(a) * 6.27, Math.sin(a) * 6.27, 0.0);
+      sr.add(st); B.cassini = st; st.userData.parent = B.saturn;
+    }
+    // Encélado: en el plano de los anillos, por fuera de ellos (anillo E), con los chorros del polo sur
+    {
+      const plane = new THREE.Group(); plane.position.copy(B.saturn.position); plane.rotation.copy(sr.rotation); S.add(plane);
+      const up = new THREE.Group(); up.rotation.x = Math.PI / 2; plane.add(up);         // su eje Y es la normal del anillo
+      const piv = new THREE.Group(); up.add(piv); piv.rotation.y = 0.6; this.spin.push([piv, 0.07]);
+      const en = sphere(0.24, planetMaterial({ type: 3, a: 0xf8fbff, b: 0xdfe8ee, c: 0x8fd4ff, scale: 4 })); en.name = 'enceladus';
+      en.position.set(9.4, 0, 0); piv.add(en);
+      en.userData.pivot = piv; en.userData.parent = B.saturn;
+      // anillo E: polvo de hielo que sale de Encélado
+      const ep = []; for (let i = 0; i < 700; i++) { const t = Math.random() * Math.PI * 2, r = 8.4 + Math.random() * 2.2; ep.push(Math.cos(t) * r, (Math.random() - 0.5) * 0.25, Math.sin(t) * r); }
+      const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3));
+      up.add(new THREE.Points(eg, new THREE.PointsMaterial({ color: 0x9fd8ff, size: 1.1, sizeAttenuation: false, transparent: true, opacity: 0.28, depthWrite: false })));
+      const jet = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(230,248,255,1)', 'rgba(120,200,255,0.35)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      jet.scale.set(0.22, 0.5, 1); jet.position.set(0, -0.36, 0); en.add(jet); this.jet = jet;
+      B.enceladus = en;
+    }
 
     // Nueva Itaka: isla orbital entre la Tierra y la Luna (anillo de luz + núcleo)
     const it = new THREE.Group(); it.name = 'itaka';
@@ -250,10 +294,10 @@ export class SolarMap {
 
     // anclas de cada nodo y encuadre al seleccionarlo (objeto que se sigue, centro del sistema, distancia)
     this.nodes = NODES.map((nd) => {
-      const anchor = { pluto: B.pluto, neptune: B.triton, mercury: B.mercury, earth: B.earth, moon: B.moon, venus: B.venus, itaka: B.itaka, mars: B.mars, phobos: B.phobos, belt: B.belt, europa: B.europa, io: B.io, ganymede: B.ganymede, saturn: B.saturn, uranus: B.miranda }[nd.id];
+      const anchor = { pluto: B.pluto, neptune: B.triton, mercury: B.mercury, earth: B.earth, moon: B.moon, venus: B.venus, itaka: B.itaka, mars: B.mars, phobos: B.phobos, belt: B.belt, europa: B.europa, io: B.io, ganymede: B.ganymede, cassini: B.cassini, enceladus: B.enceladus, uranus: B.miranda }[nd.id];
       // las lunas de Júpiter se encuadran solas, con el planeta de fondo (la cámara gira con su órbita)
-      const center = { neptune: B.neptune, moon: B.earth, itaka: B.earth, phobos: B.mars, uranus: B.uranus }[nd.id] || anchor;
-      const dist = { pluto: 9, neptune: 16, mercury: 6, earth: 11, moon: 11, itaka: 9, venus: 7, mars: 8, phobos: 8, belt: 9, europa: 7.5, io: 7.5, ganymede: 9, saturn: 24, uranus: 17 }[nd.id];
+      const center = { neptune: B.neptune, moon: B.earth, itaka: B.earth, phobos: B.mars, cassini: B.saturn, uranus: B.uranus }[nd.id] || anchor;
+      const dist = { pluto: 9, neptune: 16, mercury: 6, earth: 11, moon: 11, itaka: 9, venus: 7, mars: 8, phobos: 8, belt: 9, europa: 7.5, io: 7.5, ganymede: 9, cassini: 18, enceladus: 6.5, uranus: 17 }[nd.id];
       return { ...nd, anchor, center, dist, el: null };
     });
 
@@ -334,7 +378,11 @@ export class SolarMap {
     const dir = this.camera.position.clone().sub(this.controls.target).setY(0);
     const pv = node.center.userData.pivot;
     // luna que orbita (Ío, Europa, Ganímedes): la cámara se pone por fuera de la órbita, algo de lado, y el planeta queda detrás
-    if (pv && node.center === node.anchor) dir.copy(c).sub(pv.position).setY(0).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.6);
+    // (y algo hacia el Sol, para ver la cara iluminada)
+    const par = node.anchor.userData.parent;
+    if (par) { const a = node.anchor.getWorldPosition(new THREE.Vector3());
+      dir.copy(a).sub(par.getWorldPosition(new THREE.Vector3())).setY(0).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.6).normalize();
+      dir.addScaledVector(a.setY(0).normalize(), -0.45); }
     if (dir.lengthSq() < 1e-4) dir.set(0, 0, 1);
     dir.normalize();
     this._pa = pv && node.center === node.anchor ? pv.rotation.y : null;
@@ -349,7 +397,8 @@ export class SolarMap {
     const pv = this.focused?.center === this.focused?.anchor && this.focused?.center.userData.pivot;
     if (!pv || this._pa == null) return 0;
     const da = pv.rotation.y - this._pa; this._pa = pv.rotation.y;
-    this._y || (this._y = new THREE.Vector3(0, 1, 0));
+    this._q || (this._q = new THREE.Quaternion());
+    this._y = (this._y || new THREE.Vector3()).set(0, 1, 0).applyQuaternion(pv.getWorldQuaternion(this._q));   // eje de la órbita (Encélado: la normal del anillo)
     return da;
   }
 
@@ -377,11 +426,14 @@ export class SolarMap {
     if (Math.abs(this.sx) + Math.abs(this.sy) > 1e-3) cam.setViewOffset(W, H, W * this.sx, H * this.sy, W, H); else cam.clearViewOffset();
     cam.updateProjectionMatrix();
     for (const [o, s] of this.spin) o.rotation.y += dt * s;
-    for (const k of ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'moon', 'io', 'europa', 'ganymede', 'miranda', 'phobos', 'triton', 'charon']) {
+    for (const k of ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'moon', 'io', 'europa', 'ganymede', 'enceladus', 'miranda', 'phobos', 'triton', 'charon']) {
       const b = this.bodies[k]; b.rotation.y += dt * 0.05;
       if (b.material.uniforms?.uTime) b.material.uniforms.uTime.value = this.t;
     }
     this.bodies.itaka.rotation.y += dt * 0.6;
+    for (const o of this.spinZ) o.rotation.z += dt * 1.2;
+    this.bodies.cassini.rotation.z += dt * 0.4;
+    this.jet.material.opacity = 0.65 + 0.35 * Math.sin(this.t * 2.3);
     this.bodies.belt.rotation.y += dt * 0.05;
     this.sunGlow.scale.setScalar(36 + Math.sin(this.t * 1.3) * 1.2);
     this.updateRoute();
