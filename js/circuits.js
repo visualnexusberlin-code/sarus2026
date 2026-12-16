@@ -705,15 +705,15 @@ CIRCUITS.push({
   pad: 0x221d1c,
 });
 
-// Fase 12: HELIX, hábitat toroidal en rotación en órbita de Ganímedes (prototipo HELIX 06 de Dear; helix.js).
+// Fase 12: HELIÓPOLIS (id interno 'helix'), hábitat toroidal en rotación en órbita de Ganímedes (prototipo HELIX 06 de Dear; helix.js).
 // Metrópoli en la cara interior del anillo, viaducto que cruza la ciudad y loop de 360° hacia el eje del tubo.
 // Paleta de Dear: #211C28 · #713D50 · #958B9E · #D4C2AE · #F2BA65 (sombras berenjena, burdeos, lavanda mineral,
 // champán y ámbar dorado).
 CIRCUITS.push({
   id: 'helix',
-  name: 'HELIX',
+  name: 'HELIOPOLIS',
   sub: L('Júpiter · anillo orbital de Ganímedes', 'Jupiter · Ganymede orbital ring'),
-  blurb: L('Ganímedes · metrópoli dentro de un anillo que gira · viaducto entre rascacielos y loop de 360°', 'Ganymede · a metropolis inside a spinning ring · viaduct between towers and a 360° loop'),
+  blurb: L('Ganímedes · Heliópolis, metrópoli dentro de un anillo que gira · viaducto entre rascacielos y loop de 360°', 'Ganymede · Heliopolis, a metropolis inside a spinning ring · viaduct between towers and a 360° loop'),
   generated: 'helix',
   music: 'horizon',
   inSectorOrder: false,
