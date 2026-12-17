@@ -64,6 +64,7 @@ THREE.Material.prototype.customProgramCacheKey = function () { return baseKey.ca
 
 // Cambia la atmósfera en caliente: parámetros → chunks → shaders propios → recompilación.
 export function applyAtmosphere(params, ...scenes) {
+  A.capa = 0;                          // techo de la capa de nubes (m): por encima se ve el espacio (TRITÓN)
   A.stars = 0;                         // las claves opcionales no se heredan del circuito anterior
   Object.assign(A, params);
   atmosVersion++;
@@ -151,7 +152,7 @@ const skyFrag = () => {
         float s = starAt(d, 260.0) + starAt(d.yzx, 140.0) * 1.4;
         return c + vec3(0.92, 0.95, 1.0) * s * m * ${f(A.stars)};
       }` : 'vec3 stars(vec3 c, vec3 d) { return c; }'}
-      void main() { vec3 d = normalize(vDir); gl_FragColor = vec4(stars(clouds(skyColor(d), d), d), 1.0); }`;
+      void main() { vec3 d = normalize(vDir); ${A.capa ? `vec3 c = clouds(skyColor(d), d), e = c * 0.02; e += (stars(c, d) - c); float k = smoothstep(${f(A.capa)}, ${f(A.capa * 2.4)}, cameraPosition.y); gl_FragColor = vec4(mix(c, e, k), 1.0);` : 'gl_FragColor = vec4(stars(clouds(skyColor(d), d), d), 1.0);'} }`;
 };
 export function createSky() {
   const mat = new THREE.ShaderMaterial({

@@ -15,6 +15,8 @@ import { tagParts, AO_ATTRS, archAO, contactFeet } from './archao.js';
 import { Track } from './track.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { buildRaceRings } from './rings.js';
+import { CIUDAD2 } from './salas.js';
+import { buildIncendios } from './humo.js';
 import { QUALITY } from './quality.js';
 import { facadeShader, blinkByPos } from './skyline.js';
 import { curtainWall } from './landscape.js';
@@ -121,15 +123,16 @@ const NOISE = /* glsl */`
     return (d2 - d1) / C; }
 `;
 
+const FOCOS = { value: Array.from({ length: 16 }, () => new THREE.Vector4(0, 0, 1, 0)) };   // incendios: x, z, radio, fuerza (humo.js)
 // Hielo de Tritón: llanura de nitrógeno rosada y clara; cantalupo gris verdoso con bordes claros; vetas oscuras de los géiseres
-function groundMaterial(plains) {
+function groundMaterial(plains, uni) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.0 });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uPl = { value: plains };
+    sh.uniforms.uPl = { value: plains }; if (CIUDAD2) { sh.uniforms.uFo = FOCOS; sh.uniforms.uT = uni.uT; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vGW; uniform vec4 uPl[4];
+      varying vec3 vGW; uniform vec4 uPl[4]; ${CIUDAD2 ? 'uniform vec4 uFo[16]; uniform float uT; float gAgua = 0.0; vec3 gFue = vec3(0.0);' : ''}
       ${NOISE}`)
       .replace('void main() {', 'void main() {\n  float gBump = 0.0;')
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -154,14 +157,27 @@ function groundMaterial(plains) {
           vec3 ni = vec3(0.86, 0.8, 0.77) * (0.92 + 0.12 * b) * (0.95 + 0.08 * c * aa);
           ni = mix(ni, vec3(0.7, 0.62, 0.6), smoothstep(0.6, 0.75, tF(p / 70.0)) * 0.35);
           col = mix(col, ni, pl);
-          gBump = (b * 3.0 + c * 1.6 * aa) * (1.0 - pl * 0.7);
+          gBump = (b * 3.0 + c * 1.6 * aa) * (1.0 - pl * ${CIUDAD2 ? '0.35' : '0.7'});
+          ${CIUDAD2 ? `{   // banquisa: placas pálidas separadas por canales de agua oscura, cantos azulados, nieve y hollín junto a los incendios
+            float L1 = dot(col, vec3(0.3, 0.55, 0.15)); col = mix(vec3(0.3, 0.37, 0.38), vec3(0.8, 0.88, 0.87), smoothstep(0.18, 0.8, L1)) * (0.8 + 0.3 * b);
+            vec2 pw = p + (vec2(b, tF(p / 160.0 + 9.0)) - 0.5) * 60.0; float fw = length(fwidth(p));
+            float v1 = tVor(pw, 118.0), v2 = tVor(pw * 1.02 + 31.0, 41.0), ab = smoothstep(0.42, 0.66, tF(p / 420.0 + 2.0)), llano = max(pl, 0.2 * smoothstep(0.35, 0.6, tF(p / 900.0 + 4.0)));
+            float k1 = (0.006 + 0.1 * ab) * (0.35 + 1.3 * tN(p / 70.0)), k2 = 0.012 + 0.05 * ab; float can = max(1.0 - smoothstep(k1, k1 + 0.02 + fw / 118.0, v1), (1.0 - smoothstep(k2, k2 + 0.03 + fw / 41.0, v2)) * ab) * llano;
+            float canto = (smoothstep(k1 + 0.11, k1 + 0.02, v1) + smoothstep(k2 + 0.14, k2 + 0.03, v2) * ab * 0.7) * (1.0 - can) * llano; col = mix(col, vec3(0.4, 0.62, 0.66), min(1.0, canto) * 0.5);
+            col *= 0.9 + 0.2 * tH(floor(vec2(v1 * 7.0, b * 5.0))); gAgua = can; col = mix(col, vec3(0.035, 0.06, 0.066) * (0.7 + 0.6 * c), can);
+            float ho = 0.0; for (int i = 0; i < 16; i++) { if (uFo[i].w <= 0.0) continue; vec2 d = p - uFo[i].xy; float q = length(d) / uFo[i].z; if (q > 3.0) continue;
+              vec2 dw = vec2(dot(d, vec2(0.8, -0.6)), dot(d, vec2(0.6, 0.8))) / uFo[i].z; float es = exp(-dw.y * dw.y * 5.0) * smoothstep(-0.35, 0.1, dw.x) * exp(-max(0.0, dw.x) * 0.9); ho = max(ho, max(exp(-q * q * 16.0), es * 0.75 * smoothstep(0.3, 0.7, b)));
+              float par = 0.78 + 0.22 * sin(uT * 7.0 + float(i) * 2.1) * sin(uT * 4.3 + float(i)); gFue += vec3(1.0, 0.34, 0.07) * exp(-q * q * 2.6) * par * uFo[i].w; }
+            col = mix(col, vec3(0.03, 0.032, 0.034), ho * 0.85);
+          }` : ''}
           diffuseColor.rgb = col;
         }`)
+      .replace('#include <roughnessmap_fragment>', CIUDAD2 ? '#include <roughnessmap_fragment>\n roughnessFactor = mix(0.74, 0.16, gAgua);' : '#include <roughnessmap_fragment>')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec3 sp = -vViewPosition; vec3 dpx = dFdx(sp), dpy = dFdy(sp); float hx = dFdx(gBump), hy = dFdy(gBump);
           vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
           normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2)); }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.05, 0.06, 0.09);');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.05, 0.06, 0.09);' + (CIUDAD2 ? ' totalEmissiveRadiance += (diffuseColor.rgb + 0.12 * gAgua) * gFue * 1.5;' : ''));
   };
   m.customProgramCacheKey = () => 'triGround';
   return m;
@@ -322,6 +338,7 @@ export function neptuneMaterial(uni, center, sun, axis) {
         c += vec3(0.3, 0.6, 1.0) * rim * smoothstep(-0.3, 0.3, lam) * 0.9;
         c += vec3(0.015, 0.05, 0.14) * smoothstep(-0.28, 0.02, lam) * (1.0 - smoothstep(0.02, 0.3, lam));   // crepúsculo azul en el terminador
         if (any(isnan(c))) c = vec3(0.04, 0.12, 0.4);
+        ${CIUDAD2 ? 'c = mix(c, vec3(0.085, 0.118, 0.126), 0.62 * (1.0 - smoothstep(2600.0, 6200.0, cameraPosition.y)));   // velado por la bruma y el humo' : ''}
         gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -459,7 +476,7 @@ export function buildTriton(def, { world, own, srcMat }) {
   };
 
   // ── Malla del terreno (losetas) ──
-  const ground = groundMaterial(plainSeg.flatMap(([A, B]) => [new THREE.Vector4(A.x, A.z, B.x, B.z), new THREE.Vector4(140, 520, 0, 0)])); own.push(ground);
+  const ground = groundMaterial(plainSeg.flatMap(([A, B]) => [new THREE.Vector4(A.x, A.z, B.x, B.z), new THREE.Vector4(140, 520, 0, 0)]), uni); own.push(ground);
   const heightGrid = (fn, RES, mat, shadow, B, hole = null) => {
     const [x0, x1, z0, z1] = B;
     const nx = Math.ceil((x1 - x0) / RES), nz = Math.ceil((z1 - z0) / RES);
@@ -550,9 +567,9 @@ export function buildTriton(def, { world, own, srcMat }) {
     // brillo del horizonte: centrado en el horizonte real de la esfera (baja con la altura de la cámara); antes quedaba
     // en la horizontal y, en la intro, flotaba como una franja gris por encima del suelo
     const shell = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
+      side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, ...(CIUDAD2 ? { blending: THREE.CustomBlending } : {}),   // CIUDAD2: el espacio solo asoma por encima de la capa de humo
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize((modelMatrix * vec4(position, 1.0)).xyz - cameraPosition); gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'varying vec3 vDir; void main(){ vec3 d = normalize(vDir); float h = d.y + sqrt(2.0 * max(cameraPosition.y + 40.0, 0.0) / ' + TRITON_R.toFixed(1) + '); vec3 c = vec3(0.16, 0.22, 0.3) * exp(-max(h, 0.0) / 0.018) * smoothstep(-0.012, 0.0, h) * 0.55 * (1.0 - smoothstep(400.0, 2500.0, cameraPosition.y)); gl_FragColor = vec4(c, 1.0); }',
+      fragmentShader: 'varying vec3 vDir; void main(){ vec3 d = normalize(vDir); float h = d.y + sqrt(2.0 * max(cameraPosition.y + 40.0, 0.0) / ' + TRITON_R.toFixed(1) + '); vec3 c = vec3(0.16, 0.22, 0.3) * exp(-max(h, 0.0) / 0.018) * smoothstep(-0.012, 0.0, h) * 0.55 * (1.0 - smoothstep(400.0, 2500.0, cameraPosition.y)); gl_FragColor = vec4(c, ' + (CIUDAD2 ? 'smoothstep(2600.0, 6200.0, cameraPosition.y)' : '1.0') + '); }',
     }));
     shell.renderOrder = -999; shell.frustumCulled = false;
     shell.onBeforeRender = (r, sc, cam) => { shell.position.copy(cam.position); shell.updateMatrixWorld(); };
@@ -573,7 +590,8 @@ export function buildTriton(def, { world, own, srcMat }) {
     }
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); gg.setAttribute('color', new THREE.BufferAttribute(col, 3));
     const sm = new THREE.PointsMaterial({ size: 1.5, sizeAttenuation: false, vertexColors: true, fog: false, depthWrite: false });
-    const stp = new THREE.Points(gg, sm); stp.frustumCulled = false; stp.renderOrder = -4; world.add(stp); own.push(gg, sm);
+    const alto = (y) => Math.min(1, Math.max(0, (y - 2600) / 3600)); if (CIUDAD2) sm.blending = THREE.AdditiveBlending;
+    const stp = new THREE.Points(gg, sm); stp.frustumCulled = false; stp.renderOrder = -4; world.add(stp); own.push(gg, sm); if (CIUDAD2) stp.onBeforeRender = (r, sc, cam) => { sm.color.setScalar(alto(cam.position.y)); };
   }
 
   // ── Tablero ──
@@ -881,7 +899,16 @@ export function buildTriton(def, { world, own, srcMat }) {
       const vent = new THREE.CylinderGeometry(10, 18, 4, 14); vent.translate(x, gy + 2, z); arch.slab.push(vent);
       k++;
     }
-    if (tubes.length) { const gg = mergeGeometries(tubes, false); tubes.forEach((t) => t.dispose()); const m = new THREE.Mesh(gg, pm); m.renderOrder = 6; m.frustumCulled = false; world.add(m); own.push(gg); }
+    if (tubes.length) { const gg = mergeGeometries(tubes, false); tubes.forEach((t) => t.dispose()); const m = new THREE.Mesh(gg, pm); m.renderOrder = 6; m.frustumCulled = false; if (!CIUDAD2) world.add(m); own.push(gg); }
+  }
+  // ── Incendios sobre el hielo (humo.js): depósitos de combustible ardiendo; sustituyen a los géiseres ──
+  let fuego = null;
+  if (CIUDAD2) {
+    const cota = (x, z) => (inInner(x, z) ? terrain(x, z) : cantH(x, z) * 0.6 - 2), sites = []; let a = 977; const r = () => { a = (a * 16807) % 2147483647; return a / 2147483647; };
+    const mete = (x, z, w, h, k, d0 = 150) => { if (sites.length >= 16 || (inInner(x, z) && nearIn(surfHash, x, z, 300).d < d0 + w) || sites.some((s) => Math.hypot(s.p.x - x, s.p.z - z) < 260)) return; const y = cota(x, z); if (y < -150) return; sites.push({ p: new THREE.Vector3(x, y, z), w, h, k, bend: 0.6 + 0.35 * r() }); };
+    for (const [x, z, w, h] of [[1020, 190, 62, 900], [1560, -260, 84, 1300], [2300, 330, 96, 1500], [-1180, 420, 70, 1000], [-1560, -60, 84, 1200], [-1050, -1250, 78, 1100], [-340, -560, 46, 620], [330, -620, 44, 600], [420, 330, 40, 560], [-60, -1500, 90, 1400], [-2700, 900, 120, 1900], [3300, -900, 120, 1900]]) mete(x, z, w, h, 1);
+    for (let k = 0; k < 200 && sites.length < 16; k++) { const q = r() * 6.283, R = 900 + 1900 * r(); mete(Math.cos(q) * R, Math.sin(q) * R - 150, 50 + 50 * r(), 700 + 700 * r(), 0.6 + 0.4 * r()); }
+    fuego = buildIncendios(world, own, { sites, wind: new THREE.Vector3(0.8, 0, -0.6), sun: SUN, haze: [0.25, 0.33, 0.34] }); FOCOS.value.forEach((v, i) => { if (fuego.focos[i]) v.copy(fuego.focos[i]); else v.set(0, 0, 1, 0); }); console.info('[SRS] TRITÓN: incendios', sites.length);
   }
 
   // ── Compuertas de esclusa: en el túnel técnico y la rampa de salida, se elevan al techo cuando se acerca una nave ──
@@ -942,7 +969,7 @@ export function buildTriton(def, { world, own, srcMat }) {
   const fx = {
     t: 0, gates: rr.gates, zones,
     update(dt, camera, G) {
-      this.t += dt; uni.uT.value = this.t; rr.update(dt);
+      this.t += dt; uni.uT.value = this.t; fuego?.update(this.t); rr.update(dt);
       const ships = G?.ships || [];
       for (const d of doors) {
         let want = 0;
