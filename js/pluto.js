@@ -7,7 +7,9 @@
 //   ELLIOT BOWL       cuenco técnico: paredes interiores, eses en el fondo y el pico central
 //   THE CLIMB         rampa a ~52° por la pared sur hasta el borde y vuelta a la superficie
 //   WHALE BACK        cierre ondulante sobre la superficie rojiza antes de la recta final
+import { conGrabado } from './grabado.js';
 import { DECK_SOLID } from './deckprofile.js';
+import { CIUDAD2 } from './salas.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { contactShadows } from './contact.js';
@@ -192,12 +194,15 @@ function strataMaterial(uni, opts = {}) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0.0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uT = uni.uT;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSu; varying vec3 vSW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSu = uv; vSW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSu; varying vec3 vSW; attribute vec3 aG; varying vec3 vG;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSu = uv; vG = aG; vSW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vSu; varying vec3 vSW; uniform float uT;
-      ${NOISE}`)
-      .replace('void main() {', 'void main() {\n  vec3 sGlow = vec3(0.0);')
+      varying vec2 vSu; varying vec3 vSW; varying vec3 vG; uniform float uT;
+      ${NOISE}
+      // vG = (metros en altura o a lo ancho desde el tablero, 1 en las naves / 0 en las galerías, metros por labio)
+      float obra(){ float b = step(0.5, vG.y); vec2 c = floor(vec2(vSu.y, vG.x) / mix(vec2(30.0, 11.0), vec2(48.0, 26.0), b)); float e = 1.0 - smoothstep(0.02, 0.05, min(vG.y, 1.0 - vG.y));
+        return e * step(mix(0.2, 1.06 - 1.05 * smoothstep(0.3, 0.6, tN(c * 0.33 + 9.0)), b), tH(c + 5.0)); }`)
+      .replace('void main() {', 'void main() {\n  vec3 sGlow = vec3(0.0), sBano = vec3(0.0);')
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           float y = vSW.y + (tF(vSW.xz / 140.0) - 0.5) * 14.0;
@@ -220,11 +225,17 @@ function strataMaterial(uni, opts = {}) {
           float lw = clamp(fwidth(vSu.x) * 1.5, 0.04, 0.25);
           float dots = 1.0 - smoothstep(0.08, 0.14, abs(fract(vSu.y / 9.0) - 0.5));
           float far = smoothstep(0.6, 2.5, fy);
-          sGlow += vec3(1.0, 0.62, 0.3) * (1.0 - smoothstep(lw, lw * 2.0, abs(lp - 0.5))) * on * mix(dots * 3.0, 0.5, far);` : ''}
+          sGlow += vec3(1.0, 0.62, 0.3) * (1.0 - smoothstep(lw, lw * 2.0, abs(lp - 0.5))) * on * mix(dots * 3.0, 0.5, far);
+          ${CIUDAD2 ? `{   // cada fila de lámparas baña el muro que tiene al lado (más hacia abajo) y descubre el relieve; entre filas, negro
+            float n = floor((vSu.x - 0.5) / 4.0 + 0.5) * 4.0, dm = (vSu.x - n - 0.5) * vG.z, b = step(0.5, vG.y), sg = vSu.y / 120.0;
+            float o1 = step(0.35, tH(vec2(floor(sg), n))), o2 = step(0.35, tH(vec2(floor(sg + (fract(sg) > 0.5 ? 1.0 : -1.0)), n))), tr = mix(o1, mix(o1, o2, 0.5), smoothstep(0.42, 0.5, abs(fract(sg) - 0.5)));
+            float ca = dm > 0.0 ? exp(-dm / mix(3.5, 9.0, b)) : exp(dm / mix(9.0, 24.0, b)), punto = mix(0.62 + 0.38 * cos(6.2832 * (fract(vSu.y / 9.0) - 0.5)), 0.62, smoothstep(0.0, 14.0, abs(dm)));
+            sBano = vec3(1.0, 0.56, 0.25) * ca * tr * punto; }` : ''}` : ''}
+          ${CIUDAD2 && opts.ceil ? 'sBano = vec3(1.0, 0.5, 0.22) * 0.16 * smoothstep(0.3, 0.8, tN(vec2(vSu.y / 70.0, 2.0)));' : ''}${CIUDAD2 && opts.floor ? 'sBano = vec3(1.0, 0.5, 0.22) * 0.55 * smoothstep(0.4, 0.85, tN(vec2(vSu.y / 60.0, vG.x / 50.0)));' : ''}
           sGlow += col * vec3(0.02, 0.015, 0.015);
           diffuseColor.rgb = col;
         }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += sGlow;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += sGlow + diffuseColor.rgb * sBano * 1.15;');
   };
   m.customProgramCacheKey = () => 'pluRock' + (opts.ceil ? 'c' : '') + (opts.floor ? 'f' : '') + (opts.lips ? 'l' : '');
   return m;
@@ -618,6 +629,7 @@ export function buildPluto(def, { world, own, srcMat }) {
     steel: new THREE.MeshStandardMaterial({ color: 0x272223, roughness: 0.55, metalness: 0.75 }),
     grey: new THREE.MeshStandardMaterial({ color: 0x3e3836, roughness: 0.7, metalness: 0.35, emissive: 0x050404 }),
     slab: new THREE.MeshStandardMaterial({ color: 0x3b3430, roughness: 0.9, metalness: 0.05, emissive: 0x050303 }),
+    muro: new THREE.MeshStandardMaterial({ color: 0x3b3430, roughness: 0.9, metalness: 0.05, emissive: 0x050303 }),   // como slab, para pilares y cabinas de las minas
     rust: new THREE.MeshStandardMaterial({ color: 0x4a2414, roughness: 0.8, metalness: 0.4, emissive: 0x080302 }),
     hazard: new THREE.MeshStandardMaterial({ color: 0xc98a12, roughness: 0.55, metalness: 0.1, emissive: 0x2a1802 }),
     warm: new THREE.MeshStandardMaterial({ color: 0x2a1405, emissive: 0xffa04a, emissiveIntensity: 3.2 }),
@@ -638,6 +650,7 @@ export function buildPluto(def, { world, own, srcMat }) {
   blinkByPos(SM.blink, uni.uT, 'pluBlink');
   own.push(...Object.values(SM));
   for (const [k, m] of Object.entries(SM)) if (m.emissiveIntensity <= 1 && k !== 'glass') archAO(m, 'plu' + k, { k: 1, grime: 0.7, tint: [0.82, 0.7, 0.6] });   // oclusión y desgaste (archao.js)
+  if (CIUDAD2) conGrabado(SM.muro, { p: '(abs(gn.y) > 0.75 ? vGrW.xz : abs(gn.x) > abs(gn.z) ? vGrW.zy : vGrW.xy) * 0.7', prof: 1.3, tono: [0.15, 3.0], fuga: 'vec3(0.6, 0.28, 0.1)', k: 0.22, emb: 1.0 });
   const arch = Object.fromEntries(Object.keys(SM).map((k) => [k, []]));
   const cyl = (a, b, r, list, seg = 10, r2 = r) => {
     const d = b.clone().sub(a), len = d.length(); if (len < 0.1) return;
@@ -676,6 +689,12 @@ export function buildPluto(def, { world, own, srcMat }) {
   }
   const gAt = (q) => G6[Math.min(NG - 1, Math.max(0, Math.round((q - sIn) / STEP)))];
   const CW = strataMaterial(uni, { lips: true }), CC = strataMaterial(uni, { ceil: true }), CF = strataMaterial(uni, { floor: true });
+  if (CIUDAD2) {   // relieve industrial menudo en la roca forrada (grabado.js)
+    const p = 'vec2(vSu.y, vG.x + 21.0) * mix(0.9, 0.46, step(0.5, vG.y))', fuga = 'vec3(0.6, 0.27, 0.1)', brasa = 'mix(vec3(1.0, 0.45, 0.14), vec3(0.95, 0.12, 0.04), step(0.75, tH(floor(vec2(vSu.y, vG.x) / 40.0))))';
+    conGrabado(CW, { p, prof: 1.7, tono: [0.06, 2.8], fuga, k: 0.16, emb: 1.0, si: 'obra()', brasa });
+    conGrabado(CC, { p, prof: 1.6, tono: [0.08, 3.0], fuga, k: 0.14, emb: 0.6, si: 'obra()', brasa });
+    conGrabado(CF, { p, prof: 2.0, tono: [0.08, 3.0], fuga, k: 0.1, emb: 1.0, brasa });
+  }
   own.push(CW, CC, CF);
   const NL = 16;
   const wallProf = (g, sd) => {
@@ -688,13 +707,13 @@ export function buildPluto(def, { world, own, srcMat }) {
     return sd > 0 ? out : out.reverse();
   };
   const sweepHall = (profFn, mat, shadow) => {
-    const pos = [], uv = [], idx = []; let m = 0;
+    const pos = [], uv = [], ag = [], idx = []; let m = 0;
     for (let i = 0; i < NG; i++) {
       const g = G6[i], prof = profFn(g); m = prof.length;
-      prof.forEach(([x, h, u]) => { pos.push(g.p.x + g.rH.x * x, g.p.y + h, g.p.z + g.rH.z * x); uv.push(u ?? 0, g.q); });
+      prof.forEach(([x, h, u]) => { ag.push(mat === CW ? h : x, g.W > 60 ? 1 : 0, (g.H - 6 + g.D) / NL); pos.push(g.p.x + g.rH.x * x, g.p.y + h, g.p.z + g.rH.z * x); uv.push(u ?? 0, g.q); });
     }
     for (let r = 0; r < NG - 1; r++) for (let k = 0; k < m - 1; k++) { const a = r * m + k, b = a + 1, c = a + m, d = c + 1; idx.push(a, c, b, b, c, d); }
-    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setIndex(idx); gg.computeVertexNormals();
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setAttribute('aG', new THREE.Float32BufferAttribute(ag, 3)); gg.setIndex(idx); gg.computeVertexNormals();
     const mesh = new THREE.Mesh(gg, mat); mesh.receiveShadow = true; mesh.castShadow = shadow && !lite; world.add(mesh); own.push(gg);
   };
   sweepHall((g) => wallProf(g, 1), CW, true);
@@ -778,13 +797,13 @@ export function buildPluto(def, { world, own, srcMat }) {
     if (big && i % 17 === 5) for (const sd of [-1, 1]) if (h2(i, sd) > 0.4) {
       const x = sd * (24 + Math.max(0, g.W - 34) * h2(i, sd + 4)), r = 4 + 6 * h2(i, 9);
       const base = new THREE.Vector3(g.p.x + g.rH.x * x, g.p.y - g.D, g.p.z + g.rH.z * x), top = base.clone().setY(g.p.y + g.H + 4);
-      cyl(base, top, r, arch.slab, 8, r * 0.8);
+      cyl(base, top, r, arch.muro, 8, r * 0.8);
       if (h2(i, 11) > 0.6) { const lb = new THREE.BoxGeometry(r * 2.2, 0.8, r * 2.2); lb.translate(base.x, g.p.y + g.H * 0.4, base.z); arch.warm.push(lb); }
     }
     // cabinas de control colgadas de los muros, con ventanales
     if (big && i % 13 === 0 && h2(i, 6) > 0.4) {
       const sd = h2(i, 7) < 0.5 ? -1 : 1, w = 8 + 10 * h2(i, 8), hh = 6 + 8 * h2(i, 9), h = -g.D * 0.3 + (g.H + g.D * 0.3 - 20) * h2(i, 10);
-      hbox(g, sd * (g.W - w / 2), h, w, hh, 10 + 12 * h2(i, 11), arch.slab);
+      hbox(g, sd * (g.W - w / 2), h, w, hh, 10 + 12 * h2(i, 11), arch.muro);
       hbox(g, sd * (g.W - w - 0.2), h + 0.5, 0.3, hh * 0.35, 8, h2(i, 12) > 0.8 ? arch.cold : arch.warm);
     }
     // quilla bajo el tablero y péndolas
@@ -900,7 +919,7 @@ export function buildPluto(def, { world, own, srcMat }) {
     tagParts(list); contactFeet(list, (x, z) => terrain(x, z), aoFeet);     // pie y altura de cada pieza para la oclusión; sombras de contacto (archao.js)
     const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!AO_ATTRS.includes(a)) q.deleteAttribute(a); if (q.index === null) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
     list.forEach((q) => q.dispose()); gg.computeVertexNormals();
-    const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = ['steel', 'slab', 'grey', 'rust', 'hab'].includes(k) && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
+    const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = ['steel', 'slab', 'muro', 'grey', 'rust', 'hab'].includes(k) && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
   }
   contactShadows(world, aoFeet, own, { strength: 0.5, name: 'ESTRUCTURAS | sombras de contacto' });
 
