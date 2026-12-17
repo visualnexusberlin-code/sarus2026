@@ -433,3 +433,8 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - **Cohetes:** cada circuito usa sus propias plataformas (antes se quedaban las del primero que se cargaba).
 - **Sin medir:** rendimiento en tarjeta gráfica real. Pendiente: maquinaria más detallada y más presencia de la cantera desde la pista.
 - **Copia previa:** `estable/2026-12-17-antes-de-ciudad2`.
+
+## SELENE · maquinaria y blindaje (17 dic. 2026, rama `claude/selene-maquinaria`)
+- **`js/luna_piezas.js`:** piel de blindaje pintada en lienzo (placas, juntas, escotillas, rejillas, tornillos, rótulos propios; color y relieve, con mipmaps), tubos articulados por curva (`tubo`: placas con canto, juntas dentadas, abrazaderas con franjas, faldón), cuerpos facetados (`loft`, `beam`) y máquinas: caminante de cuatro patas, grúa de disco, rotopala (la rueda gira), estación «caracol» del acantilado (el rotor gira), cinta de la cantera, volquetes y excavadoras nuevos, y la ciudadela anular del horizonte.
+- **Dónde:** tubo del maglev en la salida, conductos de la nave-taller y de la pared norte, caracol frente a la pista en f 0,11–0,17, ciudadela bajo la Tierra en f 0,8–0,87.
+- **Siguiente (Dear):** referencias para llevar el detalle fino a interiores (CALORIS y otras fases con túneles) y megaestructuras sobre suelo rojo.

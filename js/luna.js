@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surfaceDetail } from './detail.js';
+import { lunaSkins, tubo, beam, loft, en, caminante, grua, rotopala, rueda, caracol, rotorCaracol, flota, ciudadela, megaMaterial } from './luna_piezas.js';
 
 const h1 = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -16,6 +17,7 @@ const mix = (a, b, t) => a + (b - a) * t;
 const n2 = (x, y) => { const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); return mix(mix(h1(i, j), h1(i + 1, j), u), mix(h1(i, j + 1), h1(i + 1, j + 1), u), v); };
 const fbm = (x, y, o = 4) => { let a = 0.5, s = 0; for (let k = 0; k < o; k++) { s += a * n2(x, y); x = x * 2.03 + 17.1; y = y * 2.03 + 9.2; a *= 0.5; } return s; };
 
+const CIUDADELA = new THREE.Vector3(1830, 40, -1560);
 const pitWob = (a) => 1 + 0.1 * Math.sin(a * 3 + 1) + 0.06 * Math.sin(a * 5);
 const PIT = { x: -365, z: 345, R: 292, steps: 6, depth: 175 };
 const TEX_R = 2800, TEX_N = 1400;                                         // textura de luz: ±2.800 m a 4 m
@@ -47,6 +49,7 @@ function makeGround(track, pads) {
     { const dx = x - PIT.x, dz = z - PIT.z, a = Math.atan2(dz, dx), d = Math.hypot(dx, dz) * pitWob(a) / PIT.R;
       if (d < 1.12) { const t = (1 - d) * PIT.steps * 1.18 + 0.14 * Math.sin(a), k = Math.floor(t), f = t - k; const s = Math.max(0, Math.min(PIT.steps, k + sm(0, 0.44, f))); h = mix(h, -24, sm(1.12, 1.0, d)) - (t > 0 ? s / PIT.steps * PIT.depth : 0); } }
     { const P = pads[1], ax = P ? P.x - 588 : 0, az2 = P ? P.z + 770 : 1, t = Math.min(1, Math.max(-0.12, ((x - 588) * ax + (z + 770) * az2) / (ax * ax + az2 * az2))), d = Math.hypot(x - 588 - ax * t, z + 770 - az2 * t); if (d < 250) h = mix(-27 + 2.5 * (fbm(x / 50, z / 50) - 0.5), h, sm(130, 250, d)); }   // avenida de depósitos
+    { const d = Math.hypot(CIUDADELA.x - x, CIUDADELA.z - z); if (d < 900) h = mix(CIUDADELA.y - 6 + 8 * (fbm(x / 90, z / 90) - 0.5), h, sm(470, 900, d)); }
     for (const p of pads) { const d = Math.hypot(p.x - x, p.z - z); if (d < 190) h = mix(p.y - 1.5, h, sm(95, 190, d)); }
     // pasillo de la pista: el suelo nunca sube hasta el tablero
     const near = bins.get(Math.floor(x / cell) * 4099 + Math.floor(z / cell));
@@ -78,7 +81,7 @@ function bakeLight(ground, stamps, track, sun, cold, warm) {
 }
 
 // La luz del sol pasa por la textura de sombra (terreno y piezas)
-function lunarSun(m, uni, sun, soil = false, nave = null) {
+function lunarSun(m, uni, sun, soil = false, nave = null, flood = null) {
   const prev = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m), hx = Math.hypot(sun.x, sun.z);
   m.userData.detailed = true;
   m.onBeforeCompile = (sh, r) => {
@@ -99,9 +102,10 @@ function lunarSun(m, uni, sun, soil = false, nave = null) {
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= lunS;'))
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb * (lunT.b * vec3(0.8, 0.95, 1.25) + lunT.a * vec3(1.5, 0.72, 0.28)) * ${soil ? '1.0' : 'smoothstep(60.0, 0.0, abs(vLn.y + 10.0)) * 0.5'};
-        ${nave ? `{ vec3 nw = inverseTransformDirection(normal, viewMatrix); float q = 0.18 + 0.82 * pow(max(0.0, dot(nw, normalize(vec3(${nave.map((v) => v.toFixed(3)).join(', ')})))), 1.4); totalEmissiveRadiance += diffuseColor.rgb * vec3(0.62, 0.8, 1.12) * q * 0.5; }` : ''}`);
+        ${nave ? `{ vec3 nw = inverseTransformDirection(normal, viewMatrix); float q = 0.18 + 0.82 * pow(max(0.0, dot(nw, normalize(vec3(${nave.map((v) => v.toFixed(3)).join(', ')})))), 1.4); totalEmissiveRadiance += diffuseColor.rgb * vec3(0.62, 0.8, 1.12) * q * 0.5; }` : ''}
+        ${flood ? `{ vec3 nw = inverseTransformDirection(normal, viewMatrix), fl = vec3(0.0); ${flood.map(([x, y, z, r, k]) => `{ vec3 d = vec3(${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) - vLn; float q = dot(d, d), g = max(0.0, 1.0 - q / ${(r * r).toFixed(1)}); fl += ${k.toFixed(2)} * g * g * max(0.0, dot(nw, d * inversesqrt(q))); }`).join(' ')} totalEmissiveRadiance += diffuseColor.rgb * fl * vec3(0.82, 0.93, 1.12); }` : ''}`);
   };
-  m.customProgramCacheKey = () => key() + '|luna' + (soil ? 'S' : '') + (nave ? 'N' + nave.map((v) => v.toFixed(2)) : '');
+  m.customProgramCacheKey = () => key() + '|luna' + (soil ? 'S' : '') + (nave ? 'N' + nave.map((v) => v.toFixed(2)) : '') + (flood ? 'F' : '');
   return m;
 }
 
@@ -217,11 +221,12 @@ function solarCell() {
 // las piezas curvas llevan material liso: el despiece en paneles (por ejes de mundo) se rompe en puntos sobre un cilindro
 const LISO = { steel: 'metal', hull: 'tank', drum: 'tambor', steelN: 'metalN', wallN: 'metalN', hullN: 'metalN' };
 class Kit {
-  constructor() { this.L = {}; this.stamps = []; this.cold = []; this.warm = []; this.lamps = []; }
+  constructor() { this.L = {}; this.stamps = []; this.cold = []; this.warm = []; this.lamps = []; this.flood = []; }
   add(role, g) { (this.L[role] ||= []).push(g); return g; }
   box(role, w, h, d, x, y, z, ry = 0, rx = 0, rz = 0) { const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); if (rz) g.rotateZ(rz); if (ry) g.rotateY(ry); g.translate(x, y, z); return this.add(role, g); }
-  cyl(role, r0, r1, h, x, y, z, seg = 20, open = false) { role = LISO[role] || role; const g = new THREE.CylinderGeometry(r1, r0, h, seg, 1, open); g.translate(x, y + h / 2, z); return this.add(role, g); }
-  rod(role, a, b, r, seg = 6, r2 = r) { role = LISO[role] || role; const d = b.clone().sub(a), l = d.length(); if (l < 0.01) return null; const g = new THREE.CylinderGeometry(r2, r, l, seg, 1); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); return this.add(role, g); }
+  cyl(role, r0, r1, h, x, y, z, seg = 20, open = false) { role = LISO[role] || role; const g = new THREE.CylinderGeometry(r1, r0, h, seg, 1, open); this.uv(role, g, r0, h); g.translate(x, y + h / 2, z); return this.add(role, g); }
+  uv(role, g, r, h) { if (!/^(armor|collar)/.test(role)) return; const u = g.attributes.uv, c = /^collar/.test(role), a = Math.max(1, Math.round(r * 6.283 / (c ? 22 : 40))), b = c ? 1 : h / 20; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * a, u.getY(i) * b); }
+  rod(role, a, b, r, seg = 6, r2 = r) { role = LISO[role] || role; const d = b.clone().sub(a), l = d.length(); if (l < 0.01) return null; const g = new THREE.CylinderGeometry(r2, r, l, seg, 1); this.uv(role, g, r, l); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); return this.add(role, g); }
   stamp(x, z, r, top) { this.stamps.push([x, z, r, top]); }
   lamp(x, y, z, k = 1, warm = false) { this.lamps.push([x, y, z, k, warm]); }
 }
@@ -289,12 +294,13 @@ export function buildLuna(world, track, own, pads, sunDir, tunnel) {
 
   // Tubo por una lista de puntos: casco claro, juntas oscuras, ventanas ámbar y línea de luz; caballetes hasta el suelo
   const tube = (P, R, opts = {}) => {
+    if (opts.skin) tubo(K, P, R, opts.skin);
     for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], d = b.clone().sub(a).normalize(), side = V(-d.z, 0, d.x).normalize().multiplyScalar(opts.face || 1);
-      K.rod(opts.role || 'hull', a, b, R, 22); const j = b.clone(); K.rod('steel', j.clone().addScaledVector(d, -2.4), j.clone().addScaledVector(d, 2.4), R * 1.1, 22);
-      for (const q of [-1.1, 0, 1.1]) K.rod('frame', j.clone().addScaledVector(d, q * 1.5 - 0.2), j.clone().addScaledVector(d, q * 1.5 + 0.2), R * 1.14, 22);
+      if (!opts.skin) K.rod(opts.role || 'hull', a, b, R, 22); const j = b.clone(); if (!opts.skin) K.rod('steel', j.clone().addScaledVector(d, -2.4), j.clone().addScaledVector(d, 2.4), R * 1.1, 22);
+      if (!opts.skin) for (const q of [-1.1, 0, 1.1]) K.rod('frame', j.clone().addScaledVector(d, q * 1.5 - 0.2), j.clone().addScaledVector(d, q * 1.5 + 0.2), R * 1.14, 22);
       const ry = Math.atan2(d.x, d.z), len = a.distanceTo(b), rx = -Math.asin(d.y); const strip = (role, off, up, w, h, l) => { const c = a.clone().lerp(b, 0.5).addScaledVector(side, off); c.y += up; K.box(role, w, h, l, c.x, c.y, c.z, ry, rx); };
-      if (opts.windows && i % 3 !== 1) for (let k = 0; k < 4; k++) { const c = a.clone().lerp(b, (k + 1.2) / 6.4).addScaledVector(side, R * 0.95); c.y += R * 0.1; K.box('glowA', 0.8, R * 0.34, len / 8.2, c.x, c.y, c.z, ry, rx); }
-      if (opts.line && i % 3 === 1) strip('glowW', R * 0.92, R * 0.38, 0.8, 0.7, len * 0.66); else if (opts.line) strip('glowW', R * 0.72, R * 0.68, 0.8, 0.5, len * 0.3);
+      if (opts.windows && !opts.skin && i % 3 !== 1) for (let k = 0; k < 4; k++) { const c = a.clone().lerp(b, (k + 1.2) / 6.4).addScaledVector(side, R * (opts.skin ? 1 : 0.95)); c.y += R * 0.1; K.box('glowA', 0.8, R * 0.34, len / 8.2, c.x, c.y, c.z, ry, rx); }
+      if (opts.skin) ; else if (opts.line && i % 3 === 1) strip('glowW', R * 0.92, R * 0.38, 0.8, 0.7, len * 0.66); else if (opts.line) strip('glowW', R * 0.72, R * 0.68, 0.8, 0.5, len * 0.3);
       const gy = ground(b.x, b.z); if (b.y - R - gy > 1.5 && (i % (opts.every || 1) === 0)) { const t = b.y - R * 0.9, sp = 2 + (t - gy) * 0.07; for (const q of [-1, 1]) { K.rod('steel', V(b.x + side.x * q * R * 0.5, t, b.z + side.z * q * R * 0.5), V(b.x + side.x * q * (R * 0.5 + sp), gy - 2, b.z + side.z * q * (R * 0.5 + sp)), 1.3, 6); } const nb = Math.min(6, Math.floor((t - gy) / 22)); for (let q = 1; q <= nb; q++) { const yy = mix(gy, t, q / (nb + 1)), e = R * 0.5 + sp * (1 - q / (nb + 1)); K.rod('steel', V(b.x + side.x * e, yy, b.z + side.z * e), V(b.x - side.x * e, yy, b.z - side.z * e), 0.6, 4); } }
       if (opts.stamp) for (let q = 0; q < len; q += 8) { const c = a.clone().lerp(b, q / len); K.stamp(c.x, c.z, R, c.y + R); } }
   };
@@ -316,18 +322,42 @@ export function buildLuna(world, track, own, pads, sunDir, tunnel) {
   for (const p of padP) { for (const sd of [-1, 1]) { const x = p.x + nrm.x * sd * 34, z = p.z + nrm.z * sd * 34, H = 118; for (const [a, b] of [[-5, -5], [5, -5], [5, 5], [-5, 5]]) K.rod('steel', V(x + a, p.y - 4, z + b), V(x + a, p.y + H, z + b), 0.8, 5); for (let q = 0; q < 10; q++) { const y0 = p.y + H * q / 10, y1 = p.y + H * (q + 1) / 10; for (const [a, b, c, d] of [[-5, -5, 5, -5], [5, 5, -5, 5], [5, -5, 5, 5], [-5, 5, -5, -5]]) { K.rod('frame', V(x + a, y0, z + b), V(x + c, y1, z + d), 0.35, 3); } if (q % 2) K.box('glowB', 10.6, 0.5, 10.6, x, y1, z); }
       K.stamp(x, z, 5, p.y + H * 0.7); K.lamp(x, p.y + H + 3, z, 0.8); } for (let a = 0; a < 6; a++) { const q = a / 6 * 6.283 + 0.4; mast(p.x + Math.cos(q) * 82, p.z + Math.sin(q) * 82, 26); } K.cold.push([p.x, p.z, 120, 1.1]); }
   // 4) tubo de maglev junto a la recta de salida, por fuera
-  { const s0 = L * 0.955, s1 = L * 1.075, lat = outer(0) * 66; tube(follow(s0, s1, 27, lat, -3), 8.5, { windows: true, line: true, every: 2, face: -Math.sign(lat) * 1, stamp: false }); }
+  { const s0 = L * 0.955, s1 = L * 1.075, lat = outer(0) * 66; tube(follow(s0, s1, 27, lat, -3), 8.5, { windows: true, line: true, every: 2, face: -Math.sign(lat) * 1, stamp: false, skin: { plate: 27, teeth: 20, collar: 3, belt: false, tile: 46, win: -Math.sign(lat) * Math.PI / 2, step: 9, radial: 26 } }); }
   // 5) tubos presurizados por el suelo, entre cantera, plantas y perforadoras
   const onGround = (list, R, step = 24) => { const out = []; for (let i = 0; i < list.length - 1; i++) { const a = V(list[i][0], 0, list[i][1]), b = V(list[i + 1][0], 0, list[i + 1][1]), n = Math.round(a.distanceTo(b) / step); for (let k = i ? 1 : 0; k <= n; k++) { const p = a.clone().lerp(b, k / n); p.y = ground(p.x, p.z) + R + 4; out.push(p); } } for (let k = 0; k < 3; k++) for (let i = 1; i < out.length - 1; i++) out[i].y = Math.max(ground(out[i].x, out[i].z) + R + 2, (out[i - 1].y + out[i].y + out[i + 1].y) / 3); return out; };
-  tube(onGround([[-60, 300], [40, 130], [-90, -60], [-60, -330], [150, -470]], 7), 7, { role: 'white', stamp: true });
-  tube(onGround([[-90, -60], [-330, 10], [-430, -260]], 6), 6, { role: 'white', stamp: true, line: true });
-  tube(onGround([[260, 790], [620, 860], [980, 700]], 7), 7, { role: 'white', stamp: true, line: true });
+  tube(onGround([[-60, 300], [40, 130], [-90, -60], [-60, -330], [150, -470]], 7), 7, { role: 'armor', stamp: true });
+  tube(onGround([[-90, -60], [-330, 10], [-430, -260]], 6), 6, { role: 'armor', stamp: true, line: true });
+  tube(onGround([[260, 790], [620, 860], [980, 700]], 7), 7, { role: 'armor', stamp: true, line: true });
   // 6) perforadoras, plantas y bloques en la llanura interior
-  for (const [x, z, H, a] of [[60, 250, 150, 0.4], [-120, -180, 190, 1.1], [215, 20, 120, 2.2], [-330, -190, 165, 0.2], [60, -420, 140, 1.7], [-60, 620, 170, 0.9], [420, 790, 190, 2.6]]) if (clear(x, z, 34, ground(x, z) + H + 10)) rig(x, z, H, a, x);
+  for (const [x, z, H, a] of [[-120, -180, 190, 1.1], [215, 20, 120, 2.2], [-330, -190, 165, 0.2], [60, -420, 140, 1.7], [-60, 620, 170, 0.9]]) if (clear(x, z, 34, ground(x, z) + H + 10)) rig(x, z, H, a, x);
   const block = (x, z, seed) => { const y = ground(x, z) - 1, a = h1(seed) * 3; K.box('hull', 26, 12, 17, x, y + 6, z, a); K.box('hull', 15, 9, 17, x + Math.cos(a) * 4, y + 16, z - Math.sin(a) * 4, a); K.box('glowW', 18, 0.8, 17.4, x, y + 9, z, a); K.box('glowA', 26.4, 2.2, 5, x, y + 5, z, a); for (let k = 0; k < 2; k++) K.cyl('hull', 5, 5, 21, x + Math.sin(a) * (16 + k * 11), y, z + Math.cos(a) * (16 + k * 11), 16); K.stamp(x, z, 14, y + 18); K.cold.push([x, z, 55, 0.7]); };
   for (const [x, z] of [[-20, 60], [120, -250], [-190, -330], [-470, 40], [110, 360], [300, 820], [560, 760], [760, 560], [840, -640], [900, 150], [-80, 560], [-560, 720], [-250, 760]]) if (clear(x, z, 30, ground(x, z) + 40)) { block(x, z, x * 0.37 + z); mast(x + 30, z + 18, 32); }
   for (let k = 0; k < 10; k++) { const a = k / 10 * 6.283 + 0.2, x = PIT.x + Math.cos(a) * PIT.R * 1.06, z = PIT.z + Math.sin(a) * PIT.R * 1.06; if (clear(x, z, 26)) mast(x, z, 38, k % 5 === 2); }
   for (const [a, r] of [[0.6, 0.42], [2.4, 0.5], [4.2, 0.36], [5.4, 0.62]]) mast(PIT.x + Math.cos(a) * PIT.R * r, PIT.z + Math.sin(a) * PIT.R * r, 26, r < 0.4);
+
+  // 6b) caminantes, grúas de disco, rotopalas, cinta y estación del acantilado (luna_piezas.js)
+  const wheels = [], fy = (x, z, ry, sc) => { const c = Math.cos(ry), s = Math.sin(ry), y0 = ground(x, z); return (a, b) => (ground(x + (c * a + s * b) * sc, z + (-s * a + c * b) * sc) - y0) / sc; };
+  for (const [x, z, a, sc] of [[-150, 105, 1.25, 1.0], [22, 205, 0.5, 0.95], [420, 850, -2.2, 1.3], [40, -130, 2.3, 1.1], [640, 655, -2.5, 1.2], [-600, -120, 0.9, 0.9]]) if (clear(x, z, 62 * sc, ground(x, z) + 112 * sc)) en(K, V(x, ground(x, z), z), a, sc, () => caminante(K, fy(x, z, a, sc))); else console.info('[SRS] SELENE: caminante sin sitio', x, z);
+  for (const [a, sc] of [[-0.75, 1.15], [1.15, 1.25], [2.75, 1.2], [4.1, 1.1]]) { const x = PIT.x + Math.cos(a) * PIT.R * 1.1 / pitWob(a), z = PIT.z + Math.sin(a) * PIT.R * 1.1 / pitWob(a); if (clear(x, z, 60, ground(x, z) + 80)) en(K, V(x, ground(x, z), z), Math.PI - a + 0.35, sc, () => grua(K, 96, 22)); else console.info('[SRS] SELENE: grúa sin sitio', a); }
+  for (const [k, a] of [[1, 2.75], [3, 3.0], [6, 2.6]]) { const x = 862 - 62 * k + 5 * k * k, z = 330 + 118 * k, H = 225 + 60 * h1(k, 4); en(K, V(x, ground(x, z) + 16 + H + 6, z), a, 0.82, () => grua(K, 90, 6)); }
+  for (const [a, sc] of [[0.42, 1.2], [3.5, 1.3]]) { const x = PIT.x + Math.cos(a) * PIT.R * 1.12 / pitWob(a), z = PIT.z + Math.sin(a) * PIT.R * 1.12 / pitWob(a), y = ground(x, z); if (!clear(x, z, 70, y + 100)) { console.info('[SRS] SELENE: rotopala sin sitio', a); continue; }
+    let best = null; for (let q = 0; q < 48; q++) { const b = q / 48 * 6.2832, tx = x + Math.cos(b) * 98 * sc, tz = z - Math.sin(b) * 98 * sc, e = Math.abs((ground(tx, tz) - y) / sc + 1); if (clear(tx, tz, 40, y + 60) && (!best || e < best[0])) best = [e, b, (ground(tx, tz) - y) / sc]; }
+    const tip = en(K, V(x, y, z), best[1], sc, () => rotopala(K)); wheels.push([V(98, 17, 0).applyMatrix4(tip), best[1], sc, 'rueda', 0.55]); }
+  { // cinta: galería blindada desde el fondo de la cantera hasta la tolva
+    const A = V(-340, 0, 372), B = V(-178, 0, 520); A.y = ground(A.x, A.z) + 9; B.y = ground(B.x, B.z) + 74; const d = B.clone().sub(A); K.add('armor', beam(A, B, 9, 7, 9, 7, 30)); for (const o of [-4.8, 4.8]) { const s = V(-d.z, 0, d.x).normalize().multiplyScalar(o); for (let q = 0; q < 12; q++) K.rod(q % 4 === 1 ? 'glowA' : 'glowW', A.clone().lerp(B, (q + 0.2) / 12).add(s), A.clone().lerp(B, (q + 0.7) / 12).add(s), 0.35, 4); }
+    for (let q = 1; q < 7; q++) { const c = A.clone().lerp(B, q / 7), gy = ground(c.x, c.z), s = V(-d.z, 0, d.x).normalize(); if (c.y - gy < 8) continue; for (const o of [-1, 1]) K.rod('steel', c.clone().addScaledVector(s, o * 4).setY(c.y - 3), V(c.x + s.x * o * (5 + (c.y - gy) * 0.08), gy - 2, c.z + s.z * o * (5 + (c.y - gy) * 0.08)), 1.1, 6); K.stamp(c.x, c.z, 5, c.y); }
+    en(K, V(B.x, ground(B.x, B.z), B.z), Math.atan2(d.x, d.z), 1, () => { const sq = (y, w, l) => [[w, -l], [-w, -l], [-w, l], [w, l]].map(([x, z]) => V(x, y, z + 12)); K.add('armor', loft([sq(34, 5, 5), sq(52, 15, 17), sq(84, 15, 17), sq(92, 10, 12)])); for (const [x, z] of [[-13, -15], [13, -15], [13, 15], [-13, 15]]) { K.rod('steel', V(x, 54, z + 12), V(x * 1.25, -3, z * 1.25 + 12), 1.8, 7); K.rod('frame', V(x, 50, z + 12), V(-x * 1.1, 20, z * 1.1 + 12), 0.6, 4); K.rod('frame', V(x * 1.1, 24, z * 1.1 + 12), V(-x * 1.2, -2, z * 1.2 + 12), 0.6, 4); } K.cyl('collar', 5.6, 5.6, 4, 0, 30, 12, 16); K.cyl('soil', 22, 1.5, 15, 0, -1, 12, 18); K.box('glowA', 30.6, 2, 12, 0, 66, 12); K.lamp(0, 95, 12, 0.8); K.lamp(0, 28, 12, 0.6, true); K.warm.push([0, 12, 50, 1.4]); K.stamp(0, 12, 14, 88); });
+  }
+  const cara = V(-556, 78, 208); en(K, cara, 1.03, 1, () => caracol(K)); wheels.push([V(0, 0, 18.6).applyAxisAngle(V(0, 1, 0), 1.03).add(cara), 1.03, 1, 'rotor', 0.5]);
+  { // conductos por la pared norte: siguen el cantil a media altura, a la izquierda de la subida
+    const path = [[-690, -232], [-684, -317], [-674, -380], [-640, -475], [-554, -582], [-423, -630], [-294, -634], [-203, -593], [-142, -551]];
+    for (const [y, R, o] of [[140, 11, { tile: 46, plate: 31, teeth: 22, collar: 2, beltA: 2.6 }], [113, 6.5, { tile: 34, plate: 22, teeth: 16, radial: 20, belt: false, collar: 3 }], [126, 3, { tile: 24, plate: 18, teeth: 0, radial: 12, belt: false, collar: 4 }]]) {
+      const Q = path.map(([x, z], i) => { const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)]; let nx = -(b[1] - a[1]), nz = b[0] - a[0]; const l = Math.hypot(nx, nz); nx /= l; nz /= l; let t = -60; while (t < 120 && !(ground(x + nx * t, z + nz * t) < y - R - 3 && ground(x + nx * (t + R), z + nz * (t + R)) < y - R && ground(x + nx * (t + R * 2), z + nz * (t + R * 2)) < y - R)) t += 3; return V(x + nx * (t + R * 0.4), y + 5 * Math.sin(i * 1.7), z + nz * (t + R * 0.4)); });
+      for (let q = 0; q < 2; q++) for (let i = 1; i < Q.length - 1; i++) { const m = Q[i - 1].clone().add(Q[i + 1]).multiplyScalar(0.5); if (ground(mix(Q[i].x, m.x, 0.3), mix(Q[i].z, m.z, 0.3)) < y - R) Q[i].lerp(m, 0.3); }
+      const tb = tubo(K, Q, R, o); if (R > 5) for (let s = 24; s < tb.L; s += 62) { const { p, t } = tb.at(s), n = V(-t.z, 0, t.x).normalize(); let sg = ground(p.x + n.x * 30, p.z + n.z * 30) > ground(p.x - n.x * 30, p.z - n.z * 30) ? 1 : -1; K.add('steel', beam(p.clone().add(V(0, -R * 0.8, 0)).addScaledVector(n, -sg * R * 0.7), p.clone().add(V(0, -R * 1.7, 0)).addScaledVector(n, sg * (R + 26)), R * 0.5, R * 0.4, R * 0.8, R * 0.8)); if (R > 9) { K.lamp(p.x - n.x * sg * R * 1.2, p.y + R * 0.9, p.z - n.z * sg * R * 1.2, 0.5); } }
+    }
+  }
+  en(K, CIUDADELA, 0.5, 1, () => ciudadela(K));
 
   // 7) línea de paneles solares sobre la cresta, de canto a la pista, con el filo superior encendido
   const solar = [];
@@ -349,16 +379,13 @@ export function buildLuna(world, track, own, pads, sunDir, tunnel) {
   {
     const paint = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g; };
     const bx = (w, h, d, x, y, z, c, rx = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); g.translate(x, y, z); return paint(g, c); };
-    const wh = (r, w, x, y, z) => { const g = new THREE.CylinderGeometry(r, r, w, 10); g.rotateZ(Math.PI / 2); g.translate(x, y, z); return paint(g, [0.05, 0.05, 0.06]); };
-    const A = [0.42, 0.44, 0.47], Dk = [0.13, 0.14, 0.16], Y = [0.55, 0.4, 0.16];
-    const truck = mergeGeometries([bx(8.4, 2, 17, 0, 3.6, 0, Dk), bx(8.8, 4.6, 11, 0, 7, -3, A, 0.08), bx(6, 4.6, 4.4, 1, 7, 6.2, A), bx(8.8, 0.8, 5, 0, 10, 5, A), ...[-1, 1].flatMap((s) => [5.6, -2.4, -6.4].map((z) => wh(2.5, 2.2, s * 4.2, 2.5, z)))], false);
-    const digger = mergeGeometries([...[-1, 1].map((s) => bx(2.6, 3.2, 15, s * 4.4, 1.6, 0, Dk)), bx(8.6, 5.4, 11, 0, 6.4, -1.4, A), bx(3.4, 4, 4, -2.6, 10.6, 2, Y), bx(2, 2, 15, 1.6, 11.6, 8, A, -0.6), bx(1.6, 1.8, 12, 1.6, 11, 17, A, 0.7), bx(6.4, 5, 5, 1.6, 4.6, 20, Dk, 0.4)], false);
+    const A = [0.42, 0.44, 0.47], Dk = [0.13, 0.14, 0.16], { truck, digger } = flota(own, mergeGeometries);
     const bot = mergeGeometries([bx(3, 3.4, 2.6, 0, 4, 0, A), bx(0.7, 3, 0.7, -1, 1.4, 0, Dk), bx(0.7, 3, 0.7, 1, 1.4, 0, Dk)], false);
-    own.push(truck, digger, bot);
+    own.push(bot);
     const T = [], E = [], R = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V(0, 1, 0);
     const put = (l, x, z, a, s = 1.25) => { const y = ground(x, z); m4.compose(V(x, y, z), q.setFromAxisAngle(up, a), V(s, s, s)); l.push(m4.clone()); if (l !== R) { K.stamp(x, z, 5, y + 11); if (h1(x, z) > 0.45) K.lamp(x + Math.sin(a) * 12, y + 6, z + Math.cos(a) * 12, 0.32, h1(z, x) > 0.8); } };
     for (let k = 0; k < 74; k++) { const a = h1(k, 11) * 6.283, t = Math.floor(h1(k, 12) * 6), r = PIT.R * (0.9 - t * 0.142), x = PIT.x + Math.cos(a) * r, z = PIT.z + Math.sin(a) * r; put(k % 4 === 0 ? E : T, x, z, -a + (h1(k, 13) > 0.5 ? 0 : Math.PI), 1.15); }
-    for (const [cx, cz, nx, nz, a] of [[-30, 470, 5, 4, 0.5], [700, 760, 7, 4, -0.2], [20, -230, 4, 3, 1.2], [880, -330, 3, 6, 0.1], [-560, 60, 3, 3, 0.9], [150, 900, 6, 3, 0.3]]) for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const u = (i - nx / 2) * 24 + 5 * h1(i, cx + j), v = (j - nz / 2) * 36 + 8 * h1(j, cz + i), x = cx + Math.cos(a) * u + Math.sin(a) * v, z = cz - Math.sin(a) * u + Math.cos(a) * v; if (h1(i + cx, j) > 0.14 && clear(x, z, 24, ground(x, z) + 20)) put((i + j) % 3 === 0 ? E : T, x, z, a + (h1(i, j + cx) - 0.5) * 0.5); }
+    for (const [cx, cz, nx, nz, a] of [[110, 445, 5, 4, 0.5], [700, 760, 7, 4, -0.2], [20, -230, 4, 3, 1.2], [880, -330, 3, 6, 0.1], [-560, 60, 3, 3, 0.9], [150, 900, 6, 3, 0.3]]) for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const u = (i - nx / 2) * 24 + 5 * h1(i, cx + j), v = (j - nz / 2) * 36 + 8 * h1(j, cz + i), x = cx + Math.cos(a) * u + Math.sin(a) * v, z = cz - Math.sin(a) * u + Math.cos(a) * v; if (h1(i + cx, j) > 0.14 && clear(x, z, 24, ground(x, z) + 20)) put((i + j) % 3 === 0 ? E : T, x, z, a + (h1(i, j + cx) - 0.5) * 0.5); }
     for (let k = 0; k < 90; k++) { const a = h1(k, 31) * 6.283, r = 120 + 900 * Math.sqrt(h1(k, 32)), x = Math.cos(a) * r, z = Math.sin(a) * r; put(R, x, z, a * 3, 1); }
     K.inst.push([truck, 'paint', T, false], [digger, 'paint', E, false], [bot, 'paint', R, false]);
     console.info(`[SRS] SELENE base: ${T.length} volquetes, ${E.length} excavadoras, ${solar.length} paneles`);
@@ -374,7 +401,7 @@ export function buildLuna(world, track, own, pads, sunDir, tunnel) {
   let naveDir = [0, 1, 0];
   if (tunnel) {
     const K0 = K;
-    const bay = 25, n = Math.round(tunnel.len / bay), sd = 1, RN = { white: 'whiteN', wall: 'wallN', cable: 'cableN', steel: 'steelN', conc: 'concN', hull: 'hullN' };
+    const bay = 25, n = Math.round(tunnel.len / bay), sd = 1, RN = { white: 'whiteN', wall: 'wallN', cable: 'cableN', steel: 'steelN', conc: 'concN', hull: 'hullN', armor: 'armorN', collar: 'collarN', metal: 'metalN', steelT: 'metalN' };
     for (let k = 0; k <= n; k++) {
       const s = track.wrap(tunnel.s + k * bay); track.sample(s, F); const T = F.tan.clone().setY(0).normalize(), X = V(-T.z, 0, T.x).multiplyScalar(Math.sign(V(-T.z, 0, T.x).dot(F.right)) * sd), a = Math.atan2(X.x, X.z) - Math.PI / 2, K = { box: (r, ...q) => K0.box(RN[r] || r, ...q), cyl: (r, ...q) => K0.cyl(RN[r] || r, ...q), rod: (r, ...q) => K0.rod(RN[r] || r, ...q), add: (r, g) => K0.add(RN[r] || r, g), warm: K0.warm, lamp: (...q) => K0.lamp(...q) }, B = F.pos.clone(), nd = (naveDir = [-X.x, 0.5, -X.z]), P = (x, y, t = 0) => B.clone().addScaledVector(X, x).addScaledVector(T, t).setY(B.y + y);
       const bx = (role, w, h, d, x, y, t = 0, rz = 0) => { const p = P(x, y, t); return K.box(role, w, h, d, p.x, p.y, p.z, a, 0, rz); }, gy = ground(B.x + X.x * 40, B.z + X.z * 40) - 4, skirt = Math.max(8, B.y - gy);
@@ -385,10 +412,12 @@ export function buildLuna(world, track, own, pads, sunDir, tunnel) {
         bx('glowW', 0.5, 0.35, bay, 20.2, -0.7, bay / 2); for (let q = 0; q < 3; q++) bx('steel', 4.2, 3.6, 5.4, 23.6, 1, 4 + q * 7.4);
         // máquina: tambor con boca ámbar, fuelle blanco y mazo de cable
         const c = P(46, -1, bay / 2); K.cyl('steel', 7.5, 7, 12, c.x, c.y, c.z, 20); K.cyl('frame', 7.8, 7.8, 1.2, c.x, c.y + 9, c.z, 20, true); bx('glowA', 0.8, 2.6, 7, 38.3, 5, bay / 2); K.warm.push([c.x, c.z, 26, 0.8]);
-        const arch = (role, R, r, t, seg) => { const g = new THREE.TorusGeometry(R, r, 9, seg, Math.PI); g.scale(0.82, 1.55, 1); g.rotateY(a); const p = P(50, 10, t); g.translate(p.x, p.y, p.z); K.add(role, g); }; arch('cable', 9.5, 2.7, bay * 0.28, 16); arch('white', 12.5, 3.3, bay * 0.72, 22);
+        const arch = (role, R, r, t, seg) => { const g = new THREE.TorusGeometry(R, r, 9, seg, Math.PI); g.scale(0.82, 1.55, 1); g.rotateY(a); const p = P(50, 10, t); g.translate(p.x, p.y, p.z); K.add(role, g); }; arch('cable', 9.5, 2.7, bay * 0.28, 16);
+        tubo(K, [P(59, -3, bay * 0.7), P(59, 14, bay * 0.72), P(56, 26, bay * 0.72), P(48, 31, bay * 0.72), P(40, 25, bay * 0.72), P(37.5, 12, bay * 0.72), P(37.5, -3, bay * 0.7)], 4.3, { plate: 12.5, teeth: 12, radial: 18, tile: 26, collar: 2, beltA: 0, ref: T, step: 2.6 });
       }
+      if (k === n) { const Q = []; for (let q = -1; q <= n + 1; q++) { track.sample(track.wrap(tunnel.s + q * bay), F); const T2 = F.tan.clone().setY(0).normalize(), X2 = V(-T2.z, 0, T2.x).multiplyScalar(Math.sign(V(-T2.z, 0, T2.x).dot(F.right)) * sd); Q.push(F.pos.clone().addScaledVector(X2, 47).setY(F.pos.y + 47)); } tubo(K, Q, 5.2, { plate: 25, teeth: 14, radial: 20, tile: 30, collar: 2, beltA: 2.2, step: 12 }); track.sample(s, F); }
       // eje: columnas con filo de luz, cercha y aleta del lado abierto
-      for (const x of [33, 56]) { const c = P(x, -2); K.cyl('wall', 2.9, 2.9, 70, c.x, c.y, c.z, 16); } bx('glowW', 0.35, 62, 0.35, 30, 31, 0.6); if (k % 2) bx('glowW', 0.35, 50, 0.35, 53, 40, 0.6);
+      for (const x of k % 3 === 0 ? [33, 56] : [56]) { const c = P(x, -2); K.cyl('wall', 2.9, 2.9, 70, c.x, c.y, c.z, 16); } if (k % 3 === 0) bx('glowW', 0.35, 62, 0.35, 30, 31, 0.6); if (k % 2) bx('glowW', 0.35, 50, 0.35, 53, 40, 0.6);
       bx('steel', 96, 2.4, 2.2, 15, 71, 0); bx('steel', 96, 1.6, 1.6, 15, 63.5, 0); for (let q = 0; q < 8; q++) { const u = -30 + q * 11.8; K.rod('steel', P(u, 63.5), P(u + 5.9, 71), 0.6, 5); K.rod('steel', P(u + 5.9, 71), P(u + 11.8, 63.5), 0.6, 5); }
       K.rod('steel', P(33, 48), P(16, 64), 1.1, 6); K.rod('steel', P(56, 44), P(34, 64), 1.1, 6);
       if (k % 2 === 0) { bx('steel', 3.2, 40, 5, -32, 52, 0, 0.1); bx('hull', 0.6, 40, 5.2, -30.2, 52, 0, 0.1); bx('glowW', 0.35, 36, 0.35, -30, 52, 2.8, 0.1); const f = P(-31, 34), e = P(-28, 0), g0 = ground(e.x, e.z) - 3; K.rod('steel', f, V(e.x, g0, e.z), 1.6, 8, 1.6); }
@@ -439,13 +468,19 @@ export function buildLuna(world, track, own, pads, sunDir, tunnel) {
     white: quilted(0xd2d7de), tank: skin(0xccd3db, 0.5, 0.05, 0), solar: solarCell(), soil: std(0x8d939b, 0.96, 0), paint: std(0xffffff, 0.6, 0.2),
     glowW: glow(0x202830, 0xdce9ff, 3.4), glowB: glow(0x081424, 0x4fa0ff, 3.0), glowA: glow(0x2a1404, 0xff9436, 2.8),
   };
-  MT.paint.vertexColors = true; for (const [k, m] of Object.entries(MT)) { own.push(m); if (!k.startsWith('glow')) lunarSun(m, uni, sun); }
+  const skins = lunaSkins(); own.push(skins.armor.map, skins.armor.bump, skins.collar.map, skins.collar.bump);
+  const skin2 = (k) => new THREE.MeshStandardMaterial({ map: skins[k].map, bumpMap: skins[k].bump, bumpScale: k === 'armor' ? 2.2 : 3, color: k === 'armor' ? 0xe6e9ee : 0xffffff, roughness: k === 'armor' ? 0.58 : 0.5, metalness: k === 'armor' ? 0.06 : 0.3, envMapIntensity: 0.7 });
+  Object.assign(MT, { armor: skin2('armor'), armorD: skin2('armor'), collar: skin2('collar'), steelT: std(0x20252c, 0.5, 0.45), mega: megaMaterial() }); MT.armorD.color.set(0x59616d);
+  MT.paint.vertexColors = true; for (const [k, m] of Object.entries(MT)) { own.push(m); if (!k.startsWith('glow')) lunarSun(m, uni, sun, false, null, /^(armorD?|collar|metal|steelT|steel|frame)$/.test(k) ? K.flood : null); }
   for (const [k, c, r, me, d] of [['wall', 0x4a5563, 0.6, 0.25, { panel: 6, tall: 9, grime: 0.3, seam: 0.55, vary: 0.14 }], ['steel', 0x39414d, 0.46, 0.5, { panel: 5, tall: 4, grime: 0.3, seam: 0.5, vary: 0.2 }], ['conc', 0x848b94, 0.9, 0.02, { panel: 8, tall: 6, grime: 0.3, seam: 0.4, vary: 0.14 }], ['hull', 0xaeb5be, 0.5, 0.15, { panel: 6, tall: 4, grime: 0.34, seam: 0.5, vary: 0.12 }], ['cable', 0x15181e, 0.5, 0.1, null], ['metal', 0x4a5563, 0.48, 0.4, null], ['white', 0, 0, 0, null]]) { const m = MT[k + 'N'] = k === 'white' ? quilted(0xd2d7de) : std(c, r, me, d); own.push(m); lunarSun(m, uni, sun, false, naveDir); }
+  for (const k of ['armor', 'collar']) { const m = MT[k + 'N'] = skin2(k); own.push(m); m.color.multiplyScalar(0.72); lunarSun(m, uni, sun, false, naveDir); }
   for (const [k, list] of Object.entries(K.L)) {
-    const g = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!['position', 'normal'].includes(a)) q.deleteAttribute(a); return q; }), false); list.forEach((q) => q.dispose());
-    const m = new THREE.Mesh(g, MT[k]); m.castShadow = !k.startsWith('glow'); m.receiveShadow = m.castShadow; m.name = 'SELENE | ' + k; world.add(m); own.push(g);
+    const g = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!['position', 'normal', ...(/^(armor|collar)/.test(k) ? ['uv'] : [])].includes(a)) q.deleteAttribute(a); return q; }), false); list.forEach((q) => q.dispose());
+    const m = new THREE.Mesh(g, MT[k]); m.receiveShadow = !k.startsWith('glow'); m.castShadow = m.receiveShadow && !/^(armorD?|collar|steelT|metal|mega|soil)$/.test(k);   // lejos de la pista: su sombra ya está en la textura de luz
+    m.name = 'SELENE | ' + k; world.add(m); own.push(g);
   }
   for (const [g, role, mats, cast] of K.inst) { const im = new THREE.InstancedMesh(g, MT[role], mats.length); mats.forEach((m, i) => im.setMatrixAt(i, m)); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.castShadow = cast; im.receiveShadow = true; im.userData.chunkInst = !cast; im.name = 'SELENE | ' + role; world.add(im); own.push(im); }
+  const moving = wheels.map(([p, ry, sc, tipo, w]) => { const l = tipo === 'rueda' ? rueda() : rotorCaracol(), g = mergeGeometries(l, false), m = new THREE.Mesh(g, tipo === 'rueda' ? MT.metal : MT.frame), piv = new THREE.Group(); l.forEach((q) => q.dispose()); own.push(g); m.name = 'SELENE | ' + tipo; m.userData.noChunk = true; piv.position.copy(p); piv.rotation.y = ry; piv.scale.setScalar(sc); piv.add(m); world.add(piv); return [m, w]; });
   uni.value = bakeLight(ground, K.stamps, track, sun, K.cold, K.warm); own.push(uni.value);
 
   // ── Halos de los focos ──
@@ -466,5 +501,5 @@ export function buildLuna(world, track, own, pads, sunDir, tunnel) {
     [9.5, V(700, 330, -330), V(-60, 40, 160), 60],
   ];
   console.info(`[SRS] SELENE base: ${K.lamps.length} focos · terreno ${(performance.now() - tg).toFixed(0)} ms · total ${(performance.now() - t0).toFixed(0)} ms`);
-  return { ground, introKeys };
+  return { ground, introKeys, fx: { update(dt) { for (const [m, w] of moving) m.rotation.z -= w * dt; } } };
 }

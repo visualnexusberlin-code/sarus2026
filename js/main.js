@@ -856,7 +856,7 @@ function buildCircuit(def) {
   scene.add(world);
   if (def.city === 'luna') {                    // la nave-taller ocupa el sitio exacto del túnel
     G.structures = buildStructures(world, track, def.structures, { openTunnel: true });
-    G.introKeys = buildLuna(world, track, own, pads, def.atmosphere.sunDir, G.structures.tunnel).introKeys;
+    const luna = buildLuna(world, track, own, pads, def.atmosphere.sunDir, G.structures.tunnel); G.introKeys = luna.introKeys; G.circuitFx = luna.fx;   // la rueda de cangilones y el rotor giran
   } else G.structures = buildStructures(world, track, def.structures);
   if (def.city === 'selene') buildSelene(world, track, own, avoidBoxes, def.seaLevel ?? -66);
   G.structures.group.traverse((o) => { if (o.isMesh) own.push(o.geometry, o.material); });
