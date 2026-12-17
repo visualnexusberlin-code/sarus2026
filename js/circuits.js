@@ -3,6 +3,7 @@
 import { L } from './i18n.js';
 import * as THREE from 'three';
 import { NODES, CIRCUIT_LORE } from './lore.js';
+import { CIUDAD2 } from './salas.js';
 
 const hex = (h) => new THREE.Color(h);
 
@@ -44,6 +45,25 @@ export const CIRCUITS = [
     },
     structures: { dark: 0x1b1d1e, pale: 0x8f8e88, lamp: 0xff7a1c, ivory: 0xf1ece0 },
     pad: 0x1b1d1e,
+    // ?ciudad2 (dic. 2026, en prueba): base minera (js/luna.js). Cielo azul tinta, regolito claro y frío, sombras marinas, luz blanca con acentos ámbar
+    ...(CIUDAD2 ? {
+      city: 'luna', skyline: null,
+      blurb: L('Luna · base minera en el mar basáltico · trazado en espejo de ARCADIA · la Tierra sobre la salida', 'Moon · mining base on the basalt mare · ARCADIA mirrored · Earth above the start'),
+      atmosphere: {
+        sunDir: new THREE.Vector3(0.78, 0.35, -0.56).normalize(),
+        baseDensity: 0.00013, heightDensity: 0.0002, heightFalloff: 0.004, fogMax: 0.82,
+        exposure: 1.04, saturation: 0.95, redKeep: 1,
+        bloom: { strength: 0.36, radius: 0.55, threshold: 0.9 },
+        sky: {
+          horizon: [0.036, 0.066, 0.112], zenith: [0.007, 0.0145, 0.028], below: [0.024, 0.042, 0.07], zLow: 0.0, zHigh: 0.3,
+          glow: [0.5, 0.6, 0.75], glowK: 0.03, glowExp: 6, haloCol: [0.92, 0.96, 1.0], halo: 0.07, haloExp: 80,
+          sun: [1.0, 0.99, 0.97], corona: 0.3, coronaExp: 2400, disc: 7.0, discExp: 140000,
+        },
+        stars: 1, clouds: null,
+      },
+      light: { sun: 0xf4f7ff, sunI: 4.4, hemiSky: 0x4c668c, hemiGround: 0x161c28, hemiI: 1.15, env: 0.65 },
+      grade: { tint: [0.97, 1.0, 1.05], vignette: 0.44, grain: 0.04, contrast: 0.32 },
+    } : {}),
   },
   {
     id: 'arcadia',

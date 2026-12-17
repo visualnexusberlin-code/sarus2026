@@ -50,6 +50,8 @@ import { buildMercury, mercurySunDir } from './mercury.js';
 import { buildTriton, tritonSunDir } from './triton.js';
 import { buildPluto, plutoSunDir } from './pluto.js';
 import { buildHelix, helixSunDir } from './helix.js';
+import { buildLuna } from './luna.js';
+import { CIUDAD2 } from './salas.js';
 import { buildSelene } from './selene.js';
 import { buildDeckDetail } from './deckdetail.js';
 import { chunkWorld, thinInstances } from './chunks.js';
@@ -786,6 +788,7 @@ function buildCircuit(def) {
   circuit.traverse((o) => {
     if (!o.isMesh || keep.has(o)) return;
     const n = normName(o);
+    if (def.city === 'luna' && (land.includes(o) || /^(LAND|COAST|CITY|MONOLITH)/.test(n))) { toRemove.push(o); return; }   // base minera: terreno y piezas propios (luna.js); la pista ya se ha calculado con los de siempre
     if (/^TECH \| guiding edge light/.test(n)) { toRemove.push(o); return; }   // duplicaba la línea luminosa (parpadeo)
     const g = o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);
@@ -848,15 +851,21 @@ function buildCircuit(def) {
   if (arcadia) { water.material.dispose(); water.material = seaMaterial(); }
   else if (def.earth) { water.material.dispose(); water.material = basaltMaterial(); water.material.color.set(0x2e2e32); water.receiveShadow = true; }   // SELENE: el «mar» es llanura de basalto con cráteres, no un espejo negro
   own.push(water.geometry, water.material);
+  if (def.city === 'luna') water.visible = false;
   world.add(water, padGroup);
   scene.add(world);
-  G.structures = buildStructures(world, track, def.structures);
+  if (def.city === 'luna') {                    // la nave-taller ocupa el sitio exacto del túnel: se construye aparte para conocer su posición
+    const probe = new THREE.Group(), st0 = buildStructures(probe, track, def.structures); probe.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    G.structures = buildStructures(world, track, def.structures, { tunnel: false }); G.structures.tunnel = st0.tunnel;
+    G.introKeys = buildLuna(world, track, own, pads, def.atmosphere.sunDir, st0.tunnel).introKeys;
+  } else G.structures = buildStructures(world, track, def.structures);
   if (def.city === 'selene') buildSelene(world, track, own, avoidBoxes, def.seaLevel ?? -66);
   G.structures.group.traverse((o) => { if (o.isMesh) own.push(o.geometry, o.material); });
   console.info('[SRS] túnel', G.structures.tunnel, 'puentes', G.structures.bridges);
 
   if (!G.fx.rockets) G.fx.rockets = new Rockets(scene, pads);
-  else if (!G.fx.rockets.pads.length) G.fx.rockets.pads = pads;
+  else if (!G.fx.rockets.pads.length || CIUDAD2) G.fx.rockets.pads = pads;   // ?ciudad2: cada circuito con sus plataformas (antes se quedaban las del primero que se cargaba)
+  if (CIUDAD2) G.fx.rockets.smoke.mat.uniforms.uColor.value.setRGB(...(def.city === 'luna' ? [0.3, 0.33, 0.39] : [1, 0.99, 0.95]));   // sobre el cielo oscuro de la base el humo blanco quemaba
   G.fx.rockets.enabled = def.rockets !== false;
   if (def.skyline) buildSkyline(world, track, def.earth ? () => (def.seaLevel ?? -66) : null, def.skyline, own);   // SELENE (pie sobre la llanura de basalto), ARCADIA: siluetas lejanas también en los circuitos de archivo
   finishCircuit(def, world, track, t0);
@@ -1647,7 +1656,7 @@ function startIntro() {
   G.state = 'intro';
   document.body.classList.add('cine');
   G.hud.show(false);
-  if (G.fx.rockets.enabled !== false) G.fx.rockets.launch(0, 1.4);        // un cohete despega junto al monolito del primer plano
+  if (G.fx.rockets.enabled !== false) G.fx.rockets.launch(G.circuit?.city === 'luna' ? 1 : 0, G.circuit?.city === 'luna' ? 0 : 1.4);        // un cohete despega junto al monolito del primer plano (en la base minera, al fondo de la avenida de depósitos)
   G.fx.rockets.timer = 40;
   audio.arrival();
   audio.ambience(true);                    // cama de ambiente bajo el tema durante la intro
