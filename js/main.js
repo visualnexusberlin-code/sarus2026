@@ -854,10 +854,9 @@ function buildCircuit(def) {
   if (def.city === 'luna') water.visible = false;
   world.add(water, padGroup);
   scene.add(world);
-  if (def.city === 'luna') {                    // la nave-taller ocupa el sitio exacto del túnel: se construye aparte para conocer su posición
-    const probe = new THREE.Group(), st0 = buildStructures(probe, track, def.structures); probe.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
-    G.structures = buildStructures(world, track, def.structures, { tunnel: false }); G.structures.tunnel = st0.tunnel;
-    G.introKeys = buildLuna(world, track, own, pads, def.atmosphere.sunDir, st0.tunnel).introKeys;
+  if (def.city === 'luna') {                    // la nave-taller ocupa el sitio exacto del túnel
+    G.structures = buildStructures(world, track, def.structures, { openTunnel: true });
+    G.introKeys = buildLuna(world, track, own, pads, def.atmosphere.sunDir, G.structures.tunnel).introKeys;
   } else G.structures = buildStructures(world, track, def.structures);
   if (def.city === 'selene') buildSelene(world, track, own, avoidBoxes, def.seaLevel ?? -66);
   G.structures.group.traverse((o) => { if (o.isMesh) own.push(o.geometry, o.material); });

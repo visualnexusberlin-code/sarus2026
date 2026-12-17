@@ -70,7 +70,7 @@ export function buildStructures(scene, track, palette, opts = {}) {
   if (opts.tunnel) { t0 = opts.tunnel.s; TL = opts.tunnel.len; }
   else if (opts.tunnel !== false) [t0] = findWindows(track, TL, 1, sectorsAvoid, 120);
   const tunnel = t0 !== undefined ? { s: t0, len: TL } : null;
-  if (tunnel) {
+  if (tunnel && !opts.openTunnel) {              // openTunnel: se reserva el sitio (y los pórticos no cambian), pero la cubierta la pone el circuito
     const wallL = [[-19.5, -1.5], [-19.5, 8], [-15.5, 12.5]];
     const wallR = wallL.map(([x, h]) => [-x, h]).reverse();
     const roof = [[-15.5, 12.5], [-6, 14.6], [6, 14.6], [15.5, 12.5]];
