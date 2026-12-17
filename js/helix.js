@@ -18,6 +18,9 @@ import { LITE } from './quality.js';
 import { buildRaceRings } from './rings.js';
 import { jupiterMap } from './europa.js';
 
+// ?ciudad2 (Dear, 17 dic. 2026, en prueba): salas con profundidad tras el vidrio, ritmo de luces y torres cilíndricas. Solo calidad completa.
+// Idea tomada de Prithvi-Web/cinematic-city-blender (MIT); shader escrito de nuevo para el juego.
+const CIUDAD2 = !LITE && typeof location !== 'undefined' && new URLSearchParams(location.search).has('ciudad2');
 const R = 36000 / (2 * Math.PI), XA = new THREE.Vector3(1, 0, 0), SPIN = 0.033;
 const SUN_ST = new THREE.Vector3(-0.84, 0.49, 0.28).normalize();     // sol en coordenadas de estación (prototipo)
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -319,13 +322,78 @@ function buildCity(T, skin, glow, lite, rt) {
   for (const [x, y, z, r] of [[-497, -313, 655, 26], [-584, -231, 532, 13], [-587, -282, 495, 8], [632, -187, -473, 34], [695, -125, -340, 16]]) { block(3, x, y, z, r * 2, r * 2, r * 2, 1.08, 'orb'); block(2, x, y, z, 2 * r + 2, 1.6, 2 * r + 2, 0.98, true); }
   const grid = (m) => { const e = m.elements, i = Math.round(e[12] / 55) + 12, j = Math.round((5970 - e[14]) / 60); return i >= 0 && i < nx && j >= 0 && j < nz && e[13] < -400 && e[13] > -840 ? j * nx + i : -1; };
   const cover = (k, h) => { let sum = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { if (!(i || j) || k % nx + i < 0 || k % nx + i >= nx) continue; const rise = Math.max(0, (heights[k + nx * j + i] || 0) - h); sum += rise / Math.sqrt(rise * rise + (i && j ? 4600 : 1820)); } return sum / 8; };
+  const SALAS = /* glsl */`
+  varying vec3 bP,bE,bN,bS;
+  // Salas tras el vidrio (interior mapping): el rayo entra en una caja por ventana y pinta lo que toca; no añade geometría.
+  // Sirve para cajas y para torres cilíndricas (la fachada se desenrolla por el ángulo). rgb = luz; a = cuánto sustituye a lo pintado.
+  vec3 salaTono(float h){ return h<.46?vec3(1.,.74,.46):h<.78?vec3(1.,.88,.7):h<.93?vec3(.84,.92,1.):vec3(.36,.62,1.); }   // ámbar, champán, blanco frío, azul
+  vec4 salas(float seed,float sty,float district,vec3 env,out float wall,out vec3 glass,out float near,out vec3 spill){
+   near=0.; wall=1.; glass=vec3(0.); spill=vec3(0.); seed=floor(seed*4096.+.5)/4096.;
+   vec3 rd=normalize(bP-bE), N=normalize(bN); bool fx=abs(N.x)>.9, rnd=DISCO>0;
+   if(abs(N.y)>.5) return vec4(0.);
+   vec3 S=rnd?vec3(N.z,0.,-N.x):fx?vec3(0.,0.,1.):vec3(1.,0.,0.);
+   float rad=bS.x*.5, W=rnd?6.2831853*rad:fx?bS.z:bS.x, H=bS.y;
+   float a=rnd?(atan(N.x,N.z)+3.14159265)*rad:(fx?bP.z:bP.x)+W*.5, b=bP.y+H*.5;
+   bool cw0=sty<.2; float nW=max(1.,floor(W/(cw0?3.4:rnd?3.9:4.6))), nH=max(1.,floor(H/4.1)), cw=W/nW, ch=H/nH;
+   vec2 g=vec2(a/cw,b/ch), fw=vec2(rnd?length(vec2(dot(dFdx(bP),S),dot(dFdy(bP),S)))/cw:fwidth(g.x),fwidth(g.y));
+   vec2 id=min(floor(g),vec2(nW-1.,nH-1.)), f=g-id;
+   near=1.-smoothstep(.16,.42,max(fw.x,fw.y)); if(near<=0.) return vec4(0.);
+   float into=max(.04,-dot(rd,N)), ra=dot(rd,S), rb=rd.y;
+   float face=floor(seed*911.)+(rnd?5.:fx?(N.x>0.?3.:11.):(N.z>0.?17.:23.));
+   vec2 lo=cw0?vec2(.05,.12):rnd?vec2(.05,.2):vec2(.13,.2), hi=cw0?vec2(.95,.92):rnd?vec2(.95,.88):vec2(.87,.86);
+   vec2 q=f*vec2(cw,ch), L0=lo*vec2(cw,ch), H0=hi*vec2(cw,ch), ew=fw*vec2(cw,ch)*.75;
+   vec2 in0=smoothstep(L0-ew,L0+ew,q)*(1.-smoothstep(H0-ew,H0+ew,q)); float open=in0.x*in0.y;
+   vec2 gq=q+vec2(ra,rb)*(.45/into); vec2 in1=smoothstep(L0-ew,L0+ew,gq)*(1.-smoothstep(H0-ew,H0+ew,gq)); float pane=in1.x*in1.y;   // vidrio retranqueado: lo demás es jamba
+   float mul=cw0?0.:1.-smoothstep(.02,.02+ew.x+.02,abs(gq.x-cw*.5)-.02);
+   float grp=cw0?3.:1., ri=floor(id.x/grp), rw=cw*grp, px=gq.x+(id.x-ri*grp)*cw;
+   vec2 rid=vec2(ri,id.y)+face; float h0=h1(rid), h2=h1(rid*1.7+4.), h3=h1(rid*2.9+9.), h4=h1(rid*.73+21.);
+   float D=3.6+3.*h4;
+   float ta=(ra>0.?(rw-px):px)/max(.001,abs(ra)), tb=(rb>0.?(ch*.97-gq.y):gq.y-ch*.03)/max(.001,abs(rb)), tc=D/into;
+   float t=max(0.,min(tc,min(ta,tb))); vec3 hp=vec3(px+ra*t,gq.y+rb*t,into*t);
+   float isB=step(tc,min(ta,tb)), isV=(1.-isB)*step(tb,ta), isS=1.-isB-isV;
+   vec3 wallC=h2<.4?vec3(.52,.48,.42):h2<.6?vec3(.44,.39,.33):h2<.82?vec3(.34,.36,.4):vec3(.62,.6,.55);
+   float floorF=isV*step(rb,0.), ceilF=isV*step(0.,rb);
+   vec3 c=wallC*(isB*.95+isS*.7)+floorF*vec3(.2,.165,.13)+ceilF*vec3(.5,.48,.45);
+   c+=ceilF*vec3(2.1,2.,1.85)*step(abs(fract(hp.z*.45+h3)-.5),.1);                       // líneas de luz del techo
+   float cell=h1(vec2(floor(hp.x*1.3),floor(h0*97.)));
+   c*=1.-isB*.72*step(hp.y,ch*(.16+.34*cell))*step(.3,cell);                              // mobiliario y siluetas
+   c*=1.-floorF*.6*step(.55,h1(floor(hp.xz*1.1)+rid));
+   c*=1.-isB*.25*step(.8,fract(hp.y*1.9))*step(.5,h3);
+   c*=.35+.65*exp(-hp.z*.2);
+   float drop=h3>.52?(h3-.52)*1.5:0., v=(gq.y-L0.y)/(H0.y-L0.y);
+   vec3 blind=mix(vec3(.5,.46,.4),vec3(.34,.36,.4),step(.6,h2))*(.75+.25*step(.5,fract(gq.y*5.)));
+   c=mix(c,blind*.55,step(1.-drop,v));
+   // Ritmo: ocupación propia por edificio, vacíos grandes (manchas de varias plantas), plantas técnicas a oscuras y alguna planta entera viva
+   float ocu=h1(vec2(seed*57.,3.)); ocu=ocu<.3?.07:ocu<.75?.2:.36; ocu*=.65+.7*district; if(cw0) ocu=.3+.25*district; if(sty>=.36&&sty<.5) ocu=.04;
+   if(localHeight>300.) ocu*=.45;                                                         // torre colgante: más contenida
+   float u=id.x/(cw0?3.:1.);
+   float mancha=smoothstep(.42,.6,vn(vec2(u*.2+seed*31.,id.y*.17+face)));
+   float tecnica=step(.5,mod(id.y+floor(seed*9.),9.));                                    // una de cada nueve plantas, apagada
+   float viva=step(.955,h1(vec2(id.y*1.3,face+7.)));
+   float p=(ocu*(.12+1.75*mancha)+viva*.5)*tecnica;
+   float on=step(1.-p,h0);
+   float casa=h1(vec2(seed*23.,9.)), tk=mix(h4,casa*.8,.45); if(h2>.955) tk=.97; if(casa>.93) tk=.8+.2*h4;   // cada torre con su temperatura; azules sueltos
+   vec3 tone=salaTono(tk);
+   float fl=step(.985,h4)*step(.4,fract(sin(floor(epoch*9.))*43.7));
+   float nivel=.55+.75*h2;
+   vec3 room=c*tone*on*(1.-fl)*2.1*nivel;
+   float fr=.05+.95*pow(1.-into,5.);
+   glass=c*(1.-on)*.05+env*fr+vec3(.014,.017,.024);
+   room=mix(room,vec3(.05,.047,.045),mul*.85);
+   wall=mix(1.,mix(.5,1.,pane),open);
+   vec2 dd=max(max(L0-q,q-H0),0.); spill=tone*on*(1.-fl)*nivel*exp(-dot(dd,dd)*5.)*(1.-open)*.09*near;   // la luz mancha el marco
+   return vec4(room*pane+env*fr*on*.6*pane,near*open);
+  }
+`;
   const cityVS = /* glsl */`
   #include <common>
   #include <logdepthbuf_pars_vertex>
   varying vec3 cityPos;varying vec3 solar;varying float localHeight;varying vec2 st;varying vec3 P,N,col;varying float seed;varying vec3 base;
+  ${CIUDAD2 ? 'uniform vec3 eyeLocal;varying vec3 bP,bE,bN,bS;' : ''}
   attribute vec4 tile;attribute vec2 occlusion;varying float occ;
   void main(){seed=fract(sin(float(gl_InstanceID)*12.9898+tile.x*78.233)*43758.5453);base=(instanceMatrix*vec4(0.,-.5,0.,1.)).xyz;solar=mat3(modelMatrix)*normalize(vec3(-.84,.49,.28));cityPos=(instanceMatrix*vec4(position,1.)).xyz;localHeight=5729.578-length(vec2(5729.578-cityPos.y,cityPos.z));occ=mix(occlusion.x,occlusion.y,position.y+.5);st=.5*(floor(uv*2.)+fract(uv*2.)*tile.xy+tile.zw);P=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
   N=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);col=instanceColor;gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
+  ${CIUDAD2 ? `vec3 k0=instanceMatrix[0].xyz,k1=instanceMatrix[1].xyz,k2=instanceMatrix[2].xyz; bS=vec3(length(k0),length(k1),length(k2)); vec3 eo=eyeLocal-instanceMatrix[3].xyz; bP=position*bS; bE=vec3(dot(eo,k0)/bS.x,dot(eo,k1)/bS.y,dot(eo,k2)/bS.z); bN=normal;` : ''}
   #include <logdepthbuf_vertex>
   }`;
   const cityFS = /* glsl */`${atmosphere}
@@ -342,6 +410,7 @@ function buildCity(T, skin, glow, lite, rt) {
   varying vec3 cityPos;varying vec3 solar;varying float localHeight;varying vec2 st;varying vec3 P,N,col;varying float occ;varying float seed;varying vec3 base;
   float h1(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
   float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
+  ${CIUDAD2 ? SALAS : ''}
   void main(){
    #include <logdepthbuf_fragment>
    vec3 L=normalize(solar),V=normalize(cameraPosition-P),n=normalize(N);
@@ -403,6 +472,22 @@ function buildCity(T, skin, glow, lite, rt) {
     }
     lit=mix(win,lit*tone*farK,far);
     halo*=mix(.55,.9,district)*(sty<.5&&sty>=.36&&inner?.2:1.);
+${CIUDAD2 ? `    bool colgante=localHeight>300.&&abs(cityPos.x-250.)<135.&&abs(cityPos.z+400.)<150.;
+    float sombra=1.-clamp(sun*1.25,0.,1.);                                   // las luces mandan en la sombra y ceden al sol
+    float acento=mix(.5,1.55,sombra)*(colgante?.7:1.);
+    if((inner||colgante)&&civic>.5&&(DISCO>0||hb>3.)&&abs(n.y)<.5){
+     vec3 rf=localDir(reflect(-V,n)); float al1=pow(max(0.,dot(rf,vec3(-.84,.49,.28))),4.);
+     vec3 env=mix(vec3(.05,.05,.065),vec3(.62,.52,.43),smoothstep(-.25,.45,rf.y))*(.3+.7*shade)+vec3(1.,.76,.5)*al1*(.25+.75*shade);   // aire dorado del anillo reflejado
+     float wl,nr; vec3 gls,sp; vec4 S=salas(seed,sty,district,env,wl,gls,nr,sp);
+     float bandK=(sty>=.2&&sty<.36)?1.-smoothstep(.2,1.,abs(mod(localHeight+seed*40.,20.5)-1.)):0.; S.a*=1.-bandK; wl=mix(wl,1.,bandK);
+     vec3 avg=max(vec3(.02),(textureLod(skin,st,6.).rgb-.35)*1.24+.35), own=max(vec3(.02),(texel-.35)*1.24+.35);
+     c*=mix(vec3(1.),avg/own*1.2,nr);
+     if(DISCO>0){ vec3 hv=normalize(V+L); float an=pow(max(0.,dot(hv,n)),9.); c+=al*vec3(1.1,.86,.64)*an*shade*power*.55*nr; }           // brillo vertical satinado en los cilindros
+     gls+=al*sun*power*vec3(1.87,1.47,1.25)*.34;                              // al sol, el vidrio devuelve el tono claro de su torre
+     c=mix(c,gls,S.a*smoothstep(.5,1.,wl)); c*=mix(1.,.45,S.a*(1.-smoothstep(.5,1.,wl))); c+=sp*acento;
+     lit=mix(lit,vec3(0.),nr*(1.-bandK)); lit=mix(lit,S.rgb*acento,S.a); halo*=1.-nr;
+     lit=mix(lit,lit*mix(.75,1.3,sombra),1.-nr);
+    }` : ''}
    }
    c+=(lit*vec3(1.12,1.02,.96)+halo*vec3(.35,.25,.19))*(1.-.4*sun);
    float spec=pow(max(0.,dot(normalize(V+L),n)),23.);
@@ -457,7 +542,7 @@ function buildCity(T, skin, glow, lite, rt) {
    gl_FragColor=vec4(OUT(atmosphereAt(c,normalize(cityPos-eyeLocal),depth,power)),1.);
   }`;
   for (const [key, items] of Object.entries(batches)) {
-    const g = key[1] === 'S' ? new T.SphereGeometry(0.5, lite ? 12 : 20, lite ? 8 : 12) : key[1] === 'D' ? new T.CylinderGeometry(0.5, 0.5, 1, lite ? 10 : 16) : new T.BoxGeometry();
+    const g = key[1] === 'S' ? new T.SphereGeometry(0.5, lite ? 12 : 20, lite ? 8 : 12) : key[1] === 'D' ? new T.CylinderGeometry(0.5, 0.5, 1, lite ? 10 : CIUDAD2 ? 40 : 16) : new T.BoxGeometry();
     if (key[1] === 'R') g.setIndex(Array.from(g.index.array.slice(12)));
     const uv = g.attributes.uv, t = +key[0];
     for (let i = 0; i < uv.count; i++) { const q = t < 2 && Math.abs(g.attributes.normal.getY(i)) > 0.8 ? 3 : t; uv.setXY(i, ((q % 2) + 0.004 + 0.992 * uv.getX(i)) / 2, (1 - (q >> 1) + 0.004 + 0.992 * uv.getY(i)) / 2); }
@@ -477,7 +562,7 @@ function buildCity(T, skin, glow, lite, rt) {
       if (key[1] !== 'S') e[10] *= scale;
       m.premultiply(transform.makeRotationX(-angle)).setPosition(bend(center));
     }
-    const mat = new T.ShaderMaterial({ uniforms: { air: { value: 1 }, power: { value: 1 }, aoPower: { value: 1 }, skin: { value: skin }, glow: { value: glow } }, vertexShader: cityVS, fragmentShader: cityFS });
+    const mat = new T.ShaderMaterial({ uniforms: { air: { value: 1 }, power: { value: 1 }, aoPower: { value: 1 }, skin: { value: skin }, glow: { value: glow } }, vertexShader: cityVS, fragmentShader: cityFS, ...(CIUDAD2 ? { defines: { DISCO: key[1] === 'D' ? 1 : 0 } } : {}) });
     const mesh = new T.InstancedMesh(g, mat, items.length); mesh.name = 'HELIX ' + key;
     items.forEach(([m, c], i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, c); });
     mesh.frustumCulled = false; root.add(mesh);
