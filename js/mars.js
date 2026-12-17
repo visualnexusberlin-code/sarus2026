@@ -24,6 +24,8 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 const lerp = (a, b, t) => a + (b - a) * t;
 import { CIUDAD2 } from './salas.js';
 import { buildMole } from './mole.js';
+import { buildOlimpo } from './olimpo.js';
+import { CONFIG } from './config.js';
 function h2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
 function vn(x, z) { const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz; const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz); return lerp(lerp(h2(ix, iz), h2(ix + 1, iz), ux), lerp(h2(ix, iz + 1), h2(ix + 1, iz + 1), ux), uz); }
 function fbm(x, z, o = 4) { let a = 0, w = 0.5, t = 0; for (let i = 0; i < o; i++) { a += vn(x, z) * w; t += w; x = x * 2.03 + 3.1; z = z * 2.03 + 1.7; w *= 0.5; } return a / t; }
@@ -47,7 +49,7 @@ function layout() {
 }
 
 // Dirección del sol: al final de la recta larga, casi en el horizonte (atardecer azul marciano)
-export function marsSunDir(elev = 0.15) {
+export function marsSunDir(elev = CIUDAD2 ? 0.215 : 0.15) {   // algo más alto con el domo del Olimpo delante
   const { P } = layout();
   const d = P[IDX.longStraight + 1].clone().sub(P[IDX.longStraight - 2]).setY(0).normalize();
   return d.multiplyScalar(Math.cos(elev)).setY(Math.sin(elev)).normalize();
@@ -407,8 +409,13 @@ export function buildMars(def, { world, own, srcMat }) {
       const mg = mergeGeometries(list, false); list.forEach((g) => g.dispose()); const m = new THREE.Mesh(mg, mats[k]); m.receiveShadow = k !== 'lamp'; m.castShadow = false; m.name = 'base_' + k; world.add(m); own.push(mg, mats[k]); }
   }
 
-  // ── Moles del horizonte (mole.js): una al este, con el sol de cara, sobre la recta de salida; otra al oeste, a contraluz ──
-  if (CIUDAD2) for (const [mx, mz, f, sc, sd] of [[2620, 1010, [-0.97, -0.24], 1, 7], [-2050, -1330, [0.95, 0.3], 0.9, 23]]) { let lo = 1e9; for (const [dx, dz] of [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300], [0, 700], [0, -700]]) lo = Math.min(lo, ground(mx + dx, mz + dz)); buildMole(world, own, { x: mx, z: mz, y: lo + 165 * sc, ry: Math.atan2(f[0], f[1]), s: sc, seed: sd }); }
+  // ── El Monte Olimpo a contraluz, el terreno habitado (olimpo.js) y una mole con rampa al este, con el sol de cara (mole.js) ──
+  let olimpo = null;
+  if (CIUDAD2) {
+    const sun = marsSunDir(); olimpo = buildOlimpo({ world, own, track, ground, sun, eye: new THREE.Vector3(0, 70, -610), vale: (x, z, rad) => Math.hypot(x - C.x, z - C.z) - R_CALDERA > rad + 60 && bumpAt(x, z) < 8 && !portals.some((q) => Math.hypot(q.x - x, q.z - z) < 190 + rad) });
+    SURCOS.value.forEach((v, i) => { if (olimpo.surcos[i]) v.copy(olimpo.surcos[i]); else v.set(0, 0, 1, 0); });
+    const mx = 2620, mz = 1010; let lo = 1e9; for (const [dx, dz] of [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300], [0, 700], [0, -700]]) lo = Math.min(lo, ground(mx + dx, mz + dz)); buildMole(world, own, { x: mx, z: mz, y: lo + 165, ry: Math.atan2(-0.97, -0.24), s: 1, seed: 7 });
+  }
 
   // ── Viento: velos de polvo y remolinos ──
   const dust = new MarsDust(world, track, ground, nOut);
@@ -426,6 +433,7 @@ export function buildMars(def, { world, own, srcMat }) {
   ];
 
   console.info(`[SRS] OLYMPUS-3: ${track.length.toFixed(0)} m · cota ${Math.min(...y).toFixed(0)}…${Math.max(...y).toFixed(0)} m · túnel ${tunnel ? tunnel.len.toFixed(0) + ' m' : 'no'} · saltos ${track.gaps.length} · ${(performance.now() - T0).toFixed(0)} ms`);
+  if (olimpo) { const u = dust.update.bind(dust); let t = 0; dust.update = (dt, cam, G) => { t += dt; olimpo.update(t); u(dt, cam, G); }; }
   return { track, ground, tunnel, introKeys, fx: dust };
 }
 
@@ -461,15 +469,17 @@ function marsPortalMaterial() {
   return m;
 }
 
+const SURCOS = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 1, 0)) };   // plataformas circulares: x, z, radio, activa (olimpo.js)
 function marsTerrainMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0.0 });
   m.onBeforeCompile = (sh) => {
+    if (CIUDAD2) sh.uniforms.uSur = SURCOS;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vMW;\nvarying vec3 vMN;\nattribute float aRel; varying float vRel;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvMN = normalize(mat3(modelMatrix) * objectNormal); vRel = aRel;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vMW; varying vec3 vMN; varying float vRel;
+        varying vec3 vMW; varying vec3 vMN; varying float vRel; ${CIUDAD2 ? 'uniform vec4 uSur[8]; float sBump = 0.0;' : ''}
         float mh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         float mn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(mh(i), mh(i+vec2(1,0)), f.x), mix(mh(i+vec2(0,1)), mh(i+vec2(1,1)), f.x), f.y); }
         ${REG_NOISE}`)
@@ -496,9 +506,19 @@ function marsTerrainMaterial() {
           { float crF = smoothstep(3.0, 24.0, -vRel), rimF = smoothstep(4.0, 12.0, vRel);
             c = mix(c, c * vec3(0.58, 0.54, 0.53), crF * 0.8); c = mix(c, c * 1.24 + vec3(0.035, 0.016, 0.0), rimF * 0.6); }
           ${regolithColor('c', 'P.xz', '1.0 - 0.45 * steep')}
+          ${CIUDAD2 ? `{   // suelo trabajado: surcos concéntricos alrededor de las plataformas, rodadas, costras oscuras y rizos de viento
+            float fw = length(fwidth(P.xz)), ll = smoothstep(0.72, 0.93, up);
+            for (int i = 0; i < 8; i++) { if (uSur[i].w < 0.5) continue; vec2 d = P.xz - uSur[i].xy; float q = length(d) / uSur[i].z; if (q > 2.7) continue; float an = atan(d.y, d.x), on = smoothstep(2.7, 1.5, q) * smoothstep(0.96, 1.04, q);
+              float g = sin(q * uSur[i].z * 0.36 + 2.5 * mn(d * 0.01)), roto = smoothstep(0.35, 0.55, mn(vec2(an * 2.2 + 7.0, floor(q * uSur[i].z / 17.4) * 3.1))); float k = on * roto * clamp(1.0 - fw / 6.0, 0.0, 1.0); c *= 1.0 - 0.42 * k * smoothstep(-0.1, 0.7, g); sBump += k * g * 1.1;
+              c = mix(c, c * vec3(0.5, 0.46, 0.46), smoothstep(1.5, 1.0, q) * 0.45 * on); }
+            float rd = abs(mn(P.xz * 0.0052 + 17.0) - 0.5), rd2 = abs(mn(P.xz * 0.0074 + 41.0) - 0.47), w = fwidth(rd) + 0.0016, w2 = fwidth(rd2) + 0.0016; float hu = (1.0 - smoothstep(0.0022, 0.0022 + w, abs(rd - 0.007))) + (1.0 - smoothstep(0.0022, 0.0022 + w2, abs(rd2 - 0.008))) * 0.8; c *= 1.0 - 0.34 * min(1.0, hu) * ll;
+            float cos1 = smoothstep(0.56, 0.7, mn(P.xz * 0.006 + 3.0) * 0.6 + mn(P.xz * 0.031) * 0.4); c = mix(c, basalt * (0.9 + 0.7 * n3), cos1 * 0.62 * ll);
+            float ri = sin(dot(P.xz, vec2(0.33, 0.94)) * 0.62 + 5.0 * mn(P.xz * 0.018)), rk = (1.0 - cos1) * ll * clamp(1.0 - fw / 3.0, 0.0, 1.0) * smoothstep(0.35, 0.6, mn(P.xz * 0.0038 + 60.0)); c *= 1.0 + 0.16 * ri * rk; sBump += ri * rk * 0.5 - cos1 * 1.2 + mn(P.xz * 0.22) * 0.9 * cos1;
+          }` : ''}
           diffuseColor.rgb = c;
         }`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${REG_BUMP}`);
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${REG_BUMP}${CIUDAD2 ? `
+        { vec3 sp = -vViewPosition; vec3 ax = dFdx(sp), ay = dFdy(sp); float hx = dFdx(sBump), hy = dFdy(sBump); vec3 r1 = cross(ay, normal), r2 = cross(normal, ax); float det = dot(ax, r1); normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2)); }` : ''}`);
   };
   m.customProgramCacheKey = () => 'marsRegolith';
   return m;

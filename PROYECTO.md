@@ -444,3 +444,8 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - **`js/mole.js`:** megaestructura con rampa, capilla bajo visera y cuerpo en sombra. Dos en OLYMPUS: al este con el sol de cara (recta de salida) y al oeste a contraluz.
 - **`js/humo.js`:** columnas de humo negro tumbadas por el viento, fuego, brasas y restos. En TRITÓN sustituyen a los géiseres; el suelo pasa a banquisa con canales, hollín y resplandor. Cielo plomizo por debajo de `capa` (2600 m); por encima se ve el espacio, así que la intro desde órbita no cambia.
 - Todo detrás de `CIUDAD2` (`?ciudad1` = aspecto anterior; la versión ligera no cambia).
+
+## OLYMPUS: el Monte Olimpo y el terreno habitado (17 dic. 2026)
+- **`js/olimpo.js`:** domo de 13 km de ancho al oeste, con escarpe en los hombros, caserío, luces e hileras, y el sol rompiendo por la cresta en la recta larga. Su faldón se apoya en el terreno y cae como pared hacia la caldera. Color rojo cerca del sol y casi negro abajo.
+- **Cielo:** `sky.core` (atmosphere.js) pinta el núcleo azul del sol marciano. Sol a 0,215 (antes 0,15); `skyline.claro` despeja de torres la calle hacia el sol.
+- **Terreno:** plataformas circulares con anillos rotos y máquina central, costillares en ruinas, grupos de torres con pasarelas, peñascos y luces sueltas; el suelo lleva surcos concéntricos, rodadas, costras y rizos de viento. La mole con rampa queda solo al este.

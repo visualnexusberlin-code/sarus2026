@@ -19,6 +19,7 @@ export function skyGLSL() {
     float s = max(dot(d, SUN_DIR), 0.0);
     ${K.glowMix ? `c = mix(c, ${v3(K.glowMix.color)}, clamp(pow(s, ${f(K.glowMix.exp)}) * ${f(K.glowMix.k)}, 0.0, 1.0));` : ''}
     c += ${v3(K.glow)} * pow(s, ${f(K.glowExp ?? 3)}) * ${f(K.glowK)} + ${v3(K.haloCol ?? K.sun)} * pow(s, ${f(K.haloExp ?? 5)}) * ${f(K.halo)} + ${v3(K.sun)} * (pow(s, ${f(K.coronaExp ?? 48)}) * ${f(K.corona)} + pow(s, ${f(K.discExp ?? 900)}) * ${f(K.disc)});
+    ${K.core ? `{ float an = acos(clamp(dot(d, SUN_DIR), -1.0, 1.0)) * 57.29578; c = mix(c, ${v3(K.core.halo)}, exp(-an * an / ${f(K.core.ancho * K.core.ancho)}) * ${f(K.core.k)}); c = mix(c, ${v3(K.core.color)}, 1.0 - smoothstep(${f(K.core.deg * 0.72)}, ${f(K.core.deg)}, an)); }` : ''}
     ${K.bow ? `{ // arco de color en la bruma, centrado en el punto opuesto al sol (gloria / arco de niebla; dic. 2026)
       float ang = acos(clamp(dot(d, -SUN_DIR), -1.0, 1.0));
       float t = (ang - ${f((K.bow.deg ?? 42) * Math.PI / 180)}) / ${f((K.bow.w ?? 2.2) * Math.PI / 180)};

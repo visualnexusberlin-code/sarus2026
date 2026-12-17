@@ -52,6 +52,7 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
     const K = opts.cluster;
     const az = K ? sunAz + (K.az ?? 0) + (rnd() - 0.5) * (K.spread ?? 0.6) : toSun ? sunAz + (rnd() - 0.5) * 1.9 : rnd() * Math.PI * 2;
     const r = near + Math.pow(rnd(), K ? 1.4 : 0.8) * (far - near);
+    if (opts.claro && Math.abs(Math.atan2(Math.sin(az - sunAz), Math.cos(az - sunAz))) < opts.claro) continue;   // calle despejada hacia el sol (OLYMPUS: el domo)
     const x = C.x + Math.cos(az) * r, z = C.z + Math.sin(az) * r;
     if (!clearOf(x, z, K ? (K.clear ?? 400) : 600)) continue;
     let gy = ground && !opts.free ? ground(x, z) : yMin; if (!Number.isFinite(gy)) gy = yMin;

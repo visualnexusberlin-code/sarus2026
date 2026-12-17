@@ -155,7 +155,7 @@ CIRCUITS.push({
   // sol que quema la bruma y siluetas de torres a contraluz (skyline.js)
   atmosphere: {
     sunDir: new THREE.Vector3(0.6, 0.075, -0.8).normalize(),   // se recalcula con el trazado (marsSunDir)
-    baseDensity: 0.00006, heightDensity: 0.00008, heightFalloff: 0.00036, fogMax: 0.88,
+    baseDensity: CIUDAD2 ? 0.000034 : 0.00006, heightDensity: CIUDAD2 ? 0.00004 : 0.00008, heightFalloff: 0.00036, fogMax: 0.88,
     exposure: 0.8, saturation: 1.0, redKeep: 0.85,
     bloom: { strength: 0.55, radius: 0.78, threshold: 0.8 },
     sky: {
@@ -164,12 +164,14 @@ CIRCUITS.push({
       glow: [1.0, 0.6, 0.26], glowK: 0.28, glowExp: 7,
       haloCol: [1.0, 0.9, 0.7], halo: 0.22, haloExp: 120,
       sun: [1.0, 0.96, 0.88], corona: 0.45, coronaExp: 1200, disc: 2.6, discExp: 50000,
+      // CIUDAD2 (referencias de Dear, 17 dic. 2026): atardecer encendido, de naranja a granate, con el núcleo azul del sol marciano
+      ...(CIUDAD2 ? { horizon: [0.86, 0.265, 0.06], zenith: [0.235, 0.085, 0.08], below: [0.42, 0.16, 0.07], zLow: -0.02, zHigh: 0.55, glowMix: { color: [1.0, 0.5, 0.14], exp: 6, k: 0.7 }, glow: [1.0, 0.42, 0.1], glowK: 0.16, glowExp: 10, haloCol: [1.0, 0.8, 0.45], halo: 0.4, haloExp: 110, corona: 0, disc: 0, core: { color: [0.0, 0.95, 1.5], deg: 2.9, halo: [1.05, 1.0, 0.72], ancho: 4.8, k: 0.85 } } : {}),
     },
-    clouds: { scale: 0.7, cover: 0.66, opacity: 0.22, light: [1.0, 0.84, 0.62], shadow: [0.7, 0.46, 0.3] },
+    clouds: CIUDAD2 ? { scale: 0.7, cover: 0.6, opacity: 0.3, light: [0.95, 0.5, 0.24], shadow: [0.34, 0.14, 0.1] } : { scale: 0.7, cover: 0.66, opacity: 0.22, light: [1.0, 0.84, 0.62], shadow: [0.7, 0.46, 0.3] },
   },
   light: { sun: 0xffc994, sunI: 2.9, hemiSky: 0xd29466, hemiGround: 0x4a2212, hemiI: 0.72, env: 0.7 },
   grade: { tint: [1.06, 0.97, 0.88], vignette: 0.5, grain: 0.05, contrast: 0.36 },
-  skyline: { n: 64, near: 600, far: 6000, sunBias: 0.7, h: [260, 1100], color: 0x1a100a, seed: 11, lamp: 0xff3a1a, blink: true,
+  skyline: { n: CIUDAD2 ? 52 : 64, claro: CIUDAD2 ? 0.3 : 0, near: 600, far: 6000, sunBias: 0.7, h: [260, 1100], color: 0x1a100a, seed: 11, lamp: 0xff3a1a, blink: true,
     windows: { color: 0xffb46a, density: 0.5, k: 1.4, cell: [4.5, 4.2], zones: { k: 0.16 } }, streak: [0.7, 0.62, 0.55] },   // torres industriales: zonas habitadas sueltas, de lejos a oscuras (dic. 2026)
   paint: {
     edge: [0.9, 0.88, 0.84], chev: [0.95, 0.38, 0.1], lane: [0.8, 0.78, 0.74],
