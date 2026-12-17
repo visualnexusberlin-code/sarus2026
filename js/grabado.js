@@ -60,8 +60,8 @@ export const GRAB_GLSL = /* glsl */`
 `;
 
 // Añade el grabado a un material estándar que ya tiene su propio shader. p: expresión GLSL (a lo largo, altura) en metros;
-// tono: [mínimo, máximo] que multiplica el color; fuga: color GLSL de la luz del fondo; si: condición GLSL (0…1) donde se aplica
-export function conGrabado(m, { p, prof = 1.2, tono = [0.2, 1.8], fuga = 'vec3(0.34, 0.72, 0.64)', k = 1, emb = 1, si = '1.0' }) {
+// brasa: color GLSL de las luces menudas; tono: [mínimo, máximo] que multiplica el color; fuga: color GLSL de la luz del fondo; si: condición GLSL (0…1) donde se aplica
+export function conGrabado(m, { p, prof = 1.2, tono = [0.2, 1.8], fuga = 'vec3(0.34, 0.72, 0.64)', k = 1, emb = 1, si = '1.0', brasa = 'vec3(1.0, 0.42, 0.12)' }) {
   const prev = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = (sh, r) => {
     prev?.call(m, sh, r); sh.uniforms.uGrab = { value: grabadoTexture() };
@@ -73,11 +73,11 @@ export function conGrabado(m, { p, prof = 1.2, tono = [0.2, 1.8], fuga = 'vec3(0
         vGrW = (modelMatrix * gw).xyz; }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vGrW; float grSi = 0.0; vec3 grLuz = vec3(0.0);\n${GRAB_GLSL}`)
       .replace('#include <roughnessmap_fragment>', `{ grSi = ${si}; vec3 gn = normalize(cross(dFdx(vGrW), dFdy(vGrW))); grabado(${p}, vGrW, gn, ${prof.toFixed(2)}); grS *= grSi;
-          diffuseColor.rgb *= mix(1.0, mix(${tono[0].toFixed(2)}, ${tono[1].toFixed(2)}, grTone * grTone * 0.9 + grTone * 0.25), grSi); grLuz = (grabFuga(${fuga}, ${k.toFixed(2)}) + vec3(1.0, 0.42, 0.12) * grEmb * ${emb.toFixed(2)}) * grSi; }
+          diffuseColor.rgb *= mix(1.0, mix(${tono[0].toFixed(2)}, ${tono[1].toFixed(2)}, grTone * grTone * 0.9 + grTone * 0.25), grSi); grLuz = (grabFuga(${fuga}, ${k.toFixed(2)}) + ${brasa} * grEmb * ${emb.toFixed(2)}) * grSi; }
         #include <roughnessmap_fragment>`)
       .replace('#include <clearcoat_normal_fragment_begin>', 'normal = grabNormal(normal);\n#include <clearcoat_normal_fragment_begin>')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += grLuz;');
   };
-  m.customProgramCacheKey = () => key() + '|grab' + p + prof + tono + fuga + k + emb + si;
+  m.customProgramCacheKey = () => key() + '|grab' + p + prof + tono + fuga + k + emb + si + brasa;
   return m;
 }

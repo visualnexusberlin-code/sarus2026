@@ -16,6 +16,7 @@ import { Track } from './track.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { buildRaceRings } from './rings.js';
 import { CIUDAD2 } from './salas.js';
+import { conGrabado } from './grabado.js';
 import { buildIncendios } from './humo.js';
 import { QUALITY } from './quality.js';
 import { facadeShader, blinkByPos } from './skyline.js';
@@ -190,11 +191,14 @@ function strataMaterial(uni, opts = {}) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uT = uni.uT;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSu; varying vec3 vSW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSu = uv; vSW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSu; varying vec3 vSW; attribute vec2 aG; varying vec2 vG;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSu = uv; vG = aG; vSW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vSu; varying vec3 vSW; uniform float uT;
-      ${NOISE}`)
+      varying vec2 vSu; varying vec3 vSW; varying vec2 vG; uniform float uT;
+      ${NOISE}
+      // dónde hay obra y dónde hielo vivo: paños enteros, agrupados; en la sima se alternan, en las galerías casi todo está forrado
+      float obra(){ vec2 c = floor(vec2(vSu.y, vG.x) / mix(vec2(26.0, 8.0), vec2(52.0, 34.0), step(0.5, vG.y))); float e = 1.0 - smoothstep(0.02, 0.05, min(vG.y, 1.0 - vG.y));
+        return e * step(mix(0.1, 1.06 - 1.05 * smoothstep(0.3, 0.62, tN(c * 0.31 + 4.0)), step(0.5, vG.y)), tH(c + 11.0)); }`)
       .replace('void main() {', 'void main() {\n  vec3 sGlow = vec3(0.0);')
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -213,7 +217,11 @@ function strataMaterial(uni, opts = {}) {
           float lid = floor(vSu.x), lp = fract(vSu.x);
           float on = step(mod(lid, 3.0), 0.5) * step(0.25, tH(vec2(floor(vSu.y / 80.0), lid)));
           float lw = clamp(fwidth(vSu.x) * 1.5, 0.04, 0.25);
-          sGlow += vec3(0.35, 0.65, 1.0) * (1.0 - smoothstep(lw, lw * 2.0, abs(lp - 0.5))) * on * 2.2 * (0.12 / max(0.12, lw * 2.0) + 0.0);` : ''}
+          sGlow += vec3(0.35, 0.65, 1.0) * (1.0 - smoothstep(lw, lw * 2.0, abs(lp - 0.5))) * on * 2.2 * (0.12 / max(0.12, lw * 2.0) + 0.0)${CIUDAD2 ? ' * (1.0 - step(0.5, vG.y))' : ''};
+          ${CIUDAD2 ? `if (vG.y > 0.5) {   // en la sima, dos líneas finas con cortes en vez de una banda de varios metros
+            float fl = max(fwidth(vSu.x), 1e-4), a1 = max(0.018, fl * 0.8), corte = step(0.22, tH(vec2(floor(vSu.y / 18.0), lid + 5.0))), fino = step(0.35, fract(vSu.y / 9.0));
+            float l1 = (1.0 - smoothstep(a1 * 0.6, a1, abs(lp - 0.5))) * 0.018 / a1, l2 = (1.0 - smoothstep(a1 * 0.4, a1 * 0.7, abs(lp - 0.62))) * 0.012 / a1 * fino;
+            sGlow += vec3(0.42, 0.7, 1.0) * on * corte * (l1 * 2.6 + l2 * 1.8); }` : ''}` : ''}
           // translucidez: el hielo devuelve un poco de azul
           sGlow += col * vec3(0.022, 0.04, 0.065);
           diffuseColor.rgb = col;
@@ -654,6 +662,7 @@ export function buildTriton(def, { world, own, srcMat }) {
     steel: new THREE.MeshStandardMaterial({ color: 0x252a30, roughness: 0.55, metalness: 0.75 }),
     grey: new THREE.MeshStandardMaterial({ color: 0x4c535a, roughness: 0.7, metalness: 0.35, emissive: 0x06080a }),
     slab: new THREE.MeshStandardMaterial({ color: 0x3c4249, roughness: 0.9, metalness: 0.05, emissive: 0x05070a }),
+    muro: new THREE.MeshStandardMaterial({ color: 0x3c4249, roughness: 0.9, metalness: 0.05, emissive: 0x05070a }),   // como slab, para pilares y fachadas bajo tierra
     pale: new THREE.MeshStandardMaterial({ color: 0x9aa4ad, roughness: 0.82, metalness: 0.05, emissive: 0x161c22 }),
     hazard: new THREE.MeshStandardMaterial({ color: 0xc98a12, roughness: 0.55, metalness: 0.1, emissive: 0x2a1802 }),
     cold: new THREE.MeshStandardMaterial({ color: 0x0a1626, emissive: 0x7fc4ff, emissiveIntensity: 3.2 }),
@@ -673,6 +682,7 @@ export function buildTriton(def, { world, own, srcMat }) {
   blinkByPos(SM.blink, uni.uT, 'triBlink');
   own.push(...Object.values(SM));
   for (const [k, m] of Object.entries(SM)) if (m.emissiveIntensity <= 1 && k !== 'glass') archAO(m, 'tri' + k, { k: 1, grime: 0.5, tint: [0.86, 0.9, 0.96] });   // oclusión y desgaste (archao.js)
+  if (CIUDAD2) conGrabado(SM.muro, { p: '(abs(gn.y) > 0.75 ? vGrW.xz : abs(gn.x) > abs(gn.z) ? vGrW.zy : vGrW.xy) * 0.62', prof: 1.4, tono: [0.15, 3.0], fuga: 'vec3(0.3, 0.52, 0.72)', k: 0.08, emb: 1.1, brasa: 'vec3(0.55, 0.8, 1.0)' });
   const arch = Object.fromEntries(Object.keys(SM).map((k) => [k, []]));
   const cyl = (a, b, r, list, seg = 10, r2 = r) => {
     const d = b.clone().sub(a), len = d.length(); if (len < 0.1) return;
@@ -717,6 +727,12 @@ export function buildTriton(def, { world, own, srcMat }) {
   }
   const gAt = (q) => G6[Math.min(NG - 1, Math.max(0, Math.round((q - sIn) / STEP)))];
   const CW = strataMaterial(uni, { lips: true }), CC = strataMaterial(uni, { ceil: true }), CF = strataMaterial(uni, { floor: true });
+  if (CIUDAD2) {   // relieve industrial menudo tallado en el hielo (grabado.js): más grande en la sima, que se ve de lejos
+    const p = 'vec2(vSu.y, vG.x + 13.0) * mix(1.0, 0.36, step(0.5, vG.y))', fuga = 'vec3(0.3, 0.52, 0.72)', brasa = 'mix(vec3(0.5, 0.78, 1.0), vec3(1.0, 0.5, 0.18), step(0.8, tH(floor(vec2(vSu.y, vG.x) / 46.0))))';
+    conGrabado(CW, { p, prof: 1.8, tono: [0.05, 2.0], fuga, k: 0.22, emb: 1.3, si: 'obra()', brasa });
+    conGrabado(CC, { p, prof: 1.6, tono: [0.06, 2.1], fuga, k: 0.18, emb: 0.9, si: 'obra()', brasa });
+    conGrabado(CF, { p, prof: 2.2, tono: [0.1, 1.9], fuga, k: 0.2, emb: 1.2, brasa });
+  }
   own.push(CW, CC, CF);
   // muros en estratos: labios redondeados que sobresalen, en número fijo por sección (repartidos entre el fondo y el techo)
   const NL = 14;
@@ -730,15 +746,15 @@ export function buildTriton(def, { world, own, srcMat }) {
     return sd > 0 ? out : out.reverse();
   };
   const sweepHall = (profFn, mat, shadow) => {
-    const pos = [], uv = [], idx = []; let m = 0;
+    const pos = [], uv = [], ag = [], idx = []; let m = 0;
     for (let i = 0; i < NG; i++) {
       const g = G6[i], prof = profFn(g); m = prof.length;
       // junto a la boca de salida, muros y techo del pozo no asoman por encima del hielo recortado
       const clip = track.delta(g.q, sOut) < 160;
-      prof.forEach(([x, h, u]) => { const X = g.p.x + g.rH.x * x, Z = g.p.z + g.rH.z * x; let Y = g.p.y + h; if (clip) Y = Math.min(Y, terrain(X, Z) - 0.6); pos.push(X, Y, Z); uv.push(u ?? 0, g.q); });
+      prof.forEach(([x, h, u]) => { ag.push(mat === CW ? h : x, g.kind === 'chasm' || g.kind === 'mid' ? 1 : 0); const X = g.p.x + g.rH.x * x, Z = g.p.z + g.rH.z * x; let Y = g.p.y + h; if (clip) Y = Math.min(Y, terrain(X, Z) - 0.6); pos.push(X, Y, Z); uv.push(u ?? 0, g.q); });
     }
     for (let r = 0; r < NG - 1; r++) for (let k = 0; k < m - 1; k++) { const a = r * m + k, b = a + 1, c = a + m, d = c + 1; idx.push(a, c, b, b, c, d); }
-    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setIndex(idx); gg.computeVertexNormals();
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gg.setAttribute('aG', new THREE.Float32BufferAttribute(ag, 2)); gg.setIndex(idx); gg.computeVertexNormals();
     const mesh = new THREE.Mesh(gg, mat); mesh.receiveShadow = true; mesh.castShadow = shadow && !lite; world.add(mesh); own.push(gg);
   };
   sweepHall((g) => wallProf(g, 1), CW, true);
@@ -779,7 +795,7 @@ export function buildTriton(def, { world, own, srcMat }) {
     if (big && i % 13 === 3) for (const sd of [-1, 1]) if (h2(i, sd) > 0.35) {
       const x = sd * (24 + Math.max(0, g.W - 34) * h2(i, sd + 4)), r = 4 + 7 * h2(i, 9);
       const base = new THREE.Vector3(g.p.x + g.rH.x * x, g.p.y - g.D, g.p.z + g.rH.z * x), top = base.clone().setY(g.p.y + g.H + 4);
-      cyl(base, top, r, arch.slab, 8, r * 0.8);
+      cyl(base, top, r, arch.muro, 8, r * 0.8);
       const lb = new THREE.BoxGeometry(r * 2.2, 1.2, r * 2.2); lb.translate(base.x, g.p.y - g.D * 0.4, base.z); arch.cold.push(lb);
       if (h2(i, 11) > 0.5) { const rb = new THREE.BoxGeometry(1.4, 1.4, 1.4); rb.translate(top.x, g.p.y + g.H * 0.7, top.z); arch.red.push(rb); }
     }
@@ -814,7 +830,7 @@ export function buildTriton(def, { world, own, srcMat }) {
         const w = 6 + 18 * h2(i + k, sd), hh = 8 + 26 * h2(i - k, sd + 2), dd = 10 + 22 * h2(i * 3 + k, sd);
         const h = -g.D * 0.8 + (g.H + g.D * 0.8 - 30) * h2(i * 7 + k, sd + 9);
         const x = sd * (g.W - w / 2 + 1);
-        const bx = hbox(g, x, h, w, hh, dd, arch.slab); void bx;
+        const bx = hbox(g, x, h, w, hh, dd, arch.muro); void bx;
         const rows = Math.floor(hh / 4);
         for (let r = 1; r < rows; r++) if (h2(i + r, k + sd) > 0.45) hbox(g, sd * (g.W - w - 0.3) + sd * 0.1, h - hh / 2 + r * 4, 0.3, 0.7, dd * (0.3 + 0.5 * h2(r, k)), h2(r, i) > 0.85 ? arch.cold : arch.white);
         if (h2(i, k + 13) > 0.7) hbox(g, sd * (g.W - w - 4), h + hh / 2 + 0.4, 8, 0.8, 1.2, arch.steel);
@@ -856,7 +872,7 @@ export function buildTriton(def, { world, own, srcMat }) {
       const i = Math.round(g.q / STEP); if ((g.kind !== 'chasm' && g.kind !== 'mid') || g.dep < 120 || i % (lite ? 10 : 5) !== 0) continue;
       const x = (h2(i, 1) - 0.5) * g.W * 1.6, h = -g.D * 0.9 + (g.D * 0.9 + g.H * 0.5) * h2(i, 2);
       if (Math.abs(x) < 26 && Math.abs(h) < 20) continue;                 // fuera del pasillo de la nave
-      const m = new THREE.SpriteMaterial({ map: tex, color: 0xb8cce0, transparent: true, opacity: 0.08 + 0.1 * h2(i, 3), depthWrite: false, fog: false });
+      const m = new THREE.SpriteMaterial({ map: tex, color: 0xb8cce0, transparent: true, opacity: (0.08 + 0.1 * h2(i, 3)) * (CIUDAD2 ? 0.6 : 1), depthWrite: false, fog: false });
       const sp = new THREE.Sprite(m); sp.position.set(g.p.x + g.rH.x * x, g.p.y + h, g.p.z + g.rH.z * x); sp.scale.setScalar(70 + 160 * h2(i, 4)); sp.renderOrder = 4;
       world.add(sp); own.push(m); smokes.push({ sp, base: sp.position.clone(), ph: h2(i, 5) * 6.28 });
     }
@@ -946,7 +962,7 @@ export function buildTriton(def, { world, own, srcMat }) {
     tagParts(list); contactFeet(list, (x, z) => terrain(x, z), aoFeet);     // pie y altura de cada pieza para la oclusión; sombras de contacto (archao.js)
     const gg = mergeGeometries(list.map((q) => { for (const a of Object.keys(q.attributes)) if (!AO_ATTRS.includes(a)) q.deleteAttribute(a); if (q.index === null) q.setIndex([...Array(q.attributes.position.count).keys()]); return q; }), false);
     list.forEach((q) => q.dispose()); gg.computeVertexNormals();
-    const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = ['steel', 'slab', 'grey', 'pale', 'hab'].includes(k) && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
+    const mesh = new THREE.Mesh(gg, SM[k]); mesh.castShadow = ['steel', 'slab', 'muro', 'grey', 'pale', 'hab'].includes(k) && !lite; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
   }
   contactShadows(world, aoFeet, own, { strength: 0.5, name: 'ESTRUCTURAS | sombras de contacto' });
 

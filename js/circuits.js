@@ -661,7 +661,7 @@ CIRCUITS.push({
   atmosphere: {
     sunDir: new THREE.Vector3(0.38, 0.4, 0.83).normalize(),
     // bruma de altura: casi nada en la superficie, muy densa en la sima (lo lejano se aclara)
-    baseDensity: CIUDAD2 ? 0.00017 : 0.000005, heightDensity: 0.00006, heightFalloff: 0.0085, fogMax: 0.96,
+    baseDensity: CIUDAD2 ? 0.00017 : 0.000005, heightDensity: CIUDAD2 ? 0.000021 : 0.00006, heightFalloff: 0.0085, fogMax: 0.96,
     exposure: 1.0, saturation: 0.85, redKeep: CIUDAD2 ? 1 : 0.9,
     bloom: { strength: 0.55, radius: 0.6, threshold: 0.82 },
     sky: {
