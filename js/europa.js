@@ -12,6 +12,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Track } from './track.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { cofferPatch, cofferKey } from './facades.js';
+import { CIUDAD2 } from './salas.js';
 import { buildRaceRings } from './rings.js';
 
 // Trazado (px del plano), salida hacia +x, sentido antihorario como el original
@@ -57,9 +58,11 @@ function layout() {
 const MAT = () => {
   const facade = new THREE.MeshStandardMaterial({ color: 0xeef2f6, roughness: 0.38, metalness: 0.15, emissive: 0x2c3a50 });
   const fo = { cell: 3.4, levels: 2, zone: 30, depth: 0.8, recess: 0.45, windows: { lit: 0.38, warm: [1.0, 0.72, 0.42], cool: [0.55, 0.85, 1.0], k: 2.4 } };
+  if (CIUDAD2) fo.salas = { along: 1, glass: [0.03, 0.06, 0.1], lit: 0.3, k: 1.7, dark: 0.25, warm: [1.0, 0.76, 0.48], cool: [0.8, 0.92, 1.0], blue: [0.4, 0.8, 1.0], env: 0.6 };   // ?ciudad2: salas tras el hielo, más frías que cálidas
   facade.onBeforeCompile = (sh) => cofferPatch(sh, fo); facade.customProgramCacheKey = () => cofferKey(fo) + 'eu';
   const deep = new THREE.MeshStandardMaterial({ color: 0x16283a, roughness: 0.12, metalness: 0.85, emissive: 0x0a3a5a, emissiveIntensity: 0.6 });
   const dop = { cell: 4.2, levels: 2, zone: 26, depth: 0.6, recess: 0.3, windows: { lit: 0.55, warm: [0.4, 0.9, 1.0], cool: [0.9, 0.95, 1.0], k: 3.0 } };
+  if (CIUDAD2) dop.salas = { along: 1, glass: [0.01, 0.03, 0.05], lit: 0.36, k: 1.9, dark: 0.2, warm: [0.45, 0.88, 1.0], cool: [0.86, 0.94, 1.0], blue: [1.0, 0.76, 0.48], env: 0.8 };
   deep.onBeforeCompile = (sh) => cofferPatch(sh, dop); deep.customProgramCacheKey = () => cofferKey(dop) + 'eud';
   return {
     facade, deep,
@@ -335,10 +338,14 @@ function planetMaterial(center, sunDir, kind, tex, jdir = JUP_DIR) {
 
 const lathe = (pts, segs = 32) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(Math.max(0, r), y)), segs);
 
+// ?ciudad2: en piezas de revolución la trama de fachada se desenrolla por el perímetro (uv.y en metros, múltiplo de la celda).
+// Con coordenadas de mundo se comprimía al girar la normal y las torres se veían lisas.
+const wrapU = (g, r, cell) => { if (!CIUDAD2) return g; const n = Math.max(2, Math.round(2 * Math.PI * r / (cell * 2))) * cell * 2, U = g.attributes.uv; for (let i = 0; i < U.count; i++) U.setXY(i, 0, U.getX(i) * n); return g; };
+
 // Cúpula hexagonal sobre tambor con ventanas, linterna y aguja
 function domeGeos(R, P) {
   const drumH = R * (0.18 + rnd() * 0.12);
-  P.facade.push(lathe([[R * 1.02, 0], [R * 1.02, drumH], [0, drumH]], 48));
+  P.facade.push(wrapU(lathe([[R * 1.02, 0], [R * 1.02, drumH], [0, drumH]], 48), R, 3.4));
   P.silver.push(lathe([[R * 1.06, drumH - 0.6], [R * 1.08, drumH], [R * 1.0, drumH + 0.8]], 48));
   P.silver.push(lathe([[R * 1.12, 0], [R * 1.12, 1.4], [R * 1.02, 1.6]], 48));
   const NA = Math.max(16, Math.round(2 * Math.PI * R / 3.4));
@@ -356,7 +363,7 @@ function domeGeos(R, P) {
 // Torre-faro: tambor, fuste con galerías, linterna brillante y aguja
 function towerGeos(H, P) {
   const R0 = H * (0.09 + rnd() * 0.04), R1 = R0 * (0.55 + rnd() * 0.15);
-  P.facade.push(lathe([[R0 * 1.4, 0], [R0 * 1.4, H * 0.12], [R0, H * 0.14], [R1 * 1.05, H * 0.62], [R1, H * 0.7], [0, H * 0.7]], 24));
+  P.facade.push(wrapU(lathe([[R0 * 1.4, 0], [R0 * 1.4, H * 0.12], [R0, H * 0.14], [R1 * 1.05, H * 0.62], [R1, H * 0.7], [0, H * 0.7]], 24), R0, 3.4));
   P.silver.push(lathe([[R0 * 1.55, H * 0.115], [R0 * 1.55, H * 0.13], [R0 * 1.4, H * 0.135]], 24));
   for (const f of [0.32, 0.5]) P.silver.push(lathe([[R1 * 1.5, H * f], [R1 * 1.55, H * f + 0.8], [R1 * 1.2, H * f + 1.4]], 24));
   P.silver.push(lathe([[R1 * 1.6, H * 0.7], [R1 * 1.6, H * 0.71], [R1 * 0.8, H * 0.72]], 24));
@@ -654,7 +661,7 @@ export function buildEuropa(def, { world, own, srcMat, renderer }) {
       const R = 6 + rnd() * 9;
       if ([0, 1, 2, 3, 4, 5].some((q) => chasmT(x + Math.cos(q * 1.05) * R * 2.6, z + Math.sin(q * 1.05) * R * 2.6) < 0.999)) continue;
       const top = -30 - rnd() * 140;
-      city.deep.push(lathe([[R, FLOOR - 40], [R, top], [R * 0.6, top + 6], [0, top + 6]], 20).translate(x, 0, z));
+      city.deep.push(wrapU(lathe([[R, FLOOR - 40], [R, top], [R * 0.6, top + 6], [0, top + 6]], 20), R, 4.2).translate(x, 0, z));
       const nd = 2 + Math.floor(rnd() * 3);
       for (let i = 0; i < nd; i++) {
         const yy = top - 12 - i * (40 + rnd() * 50), rd = R * (1.8 + rnd() * 1.2);

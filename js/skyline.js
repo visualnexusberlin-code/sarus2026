@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { groundAO, contactShadows } from './contact.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from './config.js';
+import { CIUDAD2, SALA_GLSL } from './salas.js';
 import { QUALITY } from './quality.js';
 import { trackUniforms } from './dressing.js';
 
@@ -194,7 +195,8 @@ export function buildSkyline(world, track, ground, opts = {}, own = []) {
 // Fachadas: ventanas por plantas (con barrido vertical tipo «señal») y chorreones de desgaste, en espacio de mundo.
 // A distancia, la rejilla se funde en su brillo medio (sin centelleo).
 export function facadeShader(m, opts) {
-  const W = opts.windows, ST = opts.streak;
+  const W = opts.windows, ST = opts.streak, SA = CIUDAD2 && W?.salas;   // salas: { warm, cool, blue, k } → de cerca, cada hueco abre una sala (salas.js)
+  const gv = (a) => `vec3(${a.map((x) => Number(x).toFixed(3)).join(',')})`;
   const wc = W ? new THREE.Color(W.color ?? 0xffb070) : null;
   const [CW, CH] = (W && W.cell) || [9, 7], SP = (W && W.scan) || 420;   // celda de ventana (m) y periodo del barrido
   m.onBeforeCompile = (sh) => {
@@ -203,7 +205,7 @@ export function facadeShader(m, opts) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSkW = (modelMatrix * vec4(transformed, 1.0)).xyz; vSkN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vSkW; varying vec3 vSkN; uniform float uTime; vec3 skWinC = vec3(0.0);
-      float skH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+      float skH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }${SA ? SALA_GLSL : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float skU = dot(vSkW.xz, vec2(-vSkN.z, vSkN.x));
         float skSide = 1.0 - smoothstep(0.4, 0.7, abs(vSkN.y));
@@ -226,7 +228,19 @@ export function facadeShader(m, opts) {
           float sharp = clamp(1.0 - max(fwidth(cell.x), fwidth(cell.y)) * 1.6, 0.0, 1.0);
           ${W.zones ? `scan = 0.0; float v = win * lit * (1.0 - dead) * sharp * sharp * (0.55 + 0.9 * skH(ci + 2.0));   // de lejos, a oscuras: sin rejilla`
             : `float v = mix(${((W.density ?? 0.32) * 0.26).toFixed(3)}, win * max(lit * (1.0 - dead), scan), sharp) + scan * (1.0 - sharp) * 0.25;`}
-          skWinC = vec3(${wc.r.toFixed(3)}, ${wc.g.toFixed(3)}, ${wc.b.toFixed(3)}) * v * skSide * ${(W.k ?? 1.6).toFixed(3)}; }` : ''}`)
+          skWinC = vec3(${wc.r.toFixed(3)}, ${wc.g.toFixed(3)}, ${wc.b.toFixed(3)}) * v * skSide * ${(W.k ?? 1.6).toFixed(3)};
+          ${SA ? `{ vec3 T = vec3(-vSkN.z, 0.0, vSkN.x), rdw = normalize(vSkW - cameraPosition), rd = vec3(dot(rdw, T), rdw.y, max(0.05, -dot(rdw, normalize(vSkN))));
+            vec2 id = ci + floor(vSkN.xz * 5.0), q = cf * vec2(${CW.toFixed(2)}, ${CH.toFixed(2)}) + rd.xy * (0.2 / rd.z), e = fwidth(cell) * 0.75;
+            vec2 w0 = smoothstep(vec2(0.14, 0.26) - e, vec2(0.14, 0.26) + e, cf) * (1.0 - smoothstep(vec2(0.86, 0.8) - e, vec2(0.86, 0.8) + e, cf));
+            vec2 w1 = step(vec2(0.14, 0.26) * vec2(${CW.toFixed(2)}, ${CH.toFixed(2)}), q) * step(q, vec2(0.86, 0.8) * vec2(${CW.toFixed(2)}, ${CH.toFixed(2)}));
+            float hueco = w0.x * w0.y * skSide * sharp, pane = w1.x * w1.y, mull = 1.0 - smoothstep(0.012, 0.012 + e.x, abs(cf.x - 0.5));
+            vec3 c2 = salaCaja(clamp(q, vec2(0.02), vec2(${(CW - 0.02).toFixed(2)}, ${(CH - 0.02).toFixed(2)})), ${CW.toFixed(2)}, ${CH.toFixed(2)}, rd, id);
+            float h3 = skH(id * 2.9 + 9.0); c2 = mix(c2, vec3(0.27, 0.25, 0.22) * (0.75 + 0.25 * step(0.5, fract(q.y * 5.0))), step(1.0 - (h3 > 0.6 ? (h3 - 0.6) * 1.5 : 0.0), (cf.y - 0.26) / 0.54));
+            float tk = skH(id * 1.9 + 3.0); vec3 tone = tk < 0.6 ? ${gv(SA.warm)} : tk < 0.92 ? ${gv(SA.cool)} : ${gv(SA.blue)};
+            float on = max(lit * (1.0 - dead), scan * 0.8);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 0.4, vec3(0.012, 0.014, 0.018) + c2 * 0.03, pane), hueco * (1.0 - 0.8 * mull));
+            roughnessFactor = mix(roughnessFactor, 0.16, hueco * pane);
+            skWinC = mix(skWinC, c2 * tone * on * pane * (1.0 - 0.85 * mull) * (0.6 + 0.7 * skH(id + 2.0)) * ${(SA.k ?? 1.5).toFixed(2)}, hueco) * mix(1.0, step(0.001, hueco), sharp); }` : ''} }` : ''}`)
       // las ventanas atraviesan la bruma: se suman después de la niebla, que solo se come la mitad de su brillo
       .replace('#include <fog_fragment>', `#include <fog_fragment>
         #ifdef USE_FOG
@@ -236,7 +250,7 @@ export function facadeShader(m, opts) {
         #endif`);
   };
   const base = m.customProgramCacheKey.bind(m);
-  m.customProgramCacheKey = () => base() + '|skyFacade' + (W ? 'w' + (W.color ?? 0) + (W.density ?? 0) + CW + CH + SP + (W.zones ? 'z' + (W.zones.k ?? 0.3) : '') : '') + (ST ? 's' + ST.join() : '');
+  m.customProgramCacheKey = () => base() + '|skyFacade' + (W ? 'w' + (W.color ?? 0) + (W.density ?? 0) + CW + CH + SP + (W.zones ? 'z' + (W.zones.k ?? 0.3) : '') + (SA ? 'salas' : '') : '') + (ST ? 's' + ST.join() : '');
 }
 
 function blinkShader(m) {

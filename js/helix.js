@@ -15,12 +15,12 @@ import { Track } from './track.js';
 import { DECK_SOLID } from './deckprofile.js';
 import { deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 import { LITE } from './quality.js';
+import { CIUDAD2 } from './salas.js';
 import { buildRaceRings } from './rings.js';
 import { jupiterMap } from './europa.js';
 
 // ?ciudad2 (Dear, 17 dic. 2026, en prueba): salas con profundidad tras el vidrio, ritmo de luces y torres cilíndricas. Solo calidad completa.
 // Idea tomada de Prithvi-Web/cinematic-city-blender (MIT); shader escrito de nuevo para el juego.
-const CIUDAD2 = !LITE && typeof location !== 'undefined' && new URLSearchParams(location.search).has('ciudad2');
 const R = 36000 / (2 * Math.PI), XA = new THREE.Vector3(1, 0, 0), SPIN = 0.033;
 const SUN_ST = new THREE.Vector3(-0.84, 0.49, 0.28).normalize();     // sol en coordenadas de estación (prototipo)
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };

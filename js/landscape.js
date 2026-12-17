@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { facadeRelief } from './skyline.js';
 import { cofferPatch, cofferKey } from './facades.js';
+import { CIUDAD2 } from './salas.js';
 import { lavaUniforms } from './atmosphere.js';
 
 const NOISE = /* glsl */`
@@ -115,11 +116,15 @@ export function facadeMaterial(base) {
   const m = base.clone();
   m.userData.painted = true;                 // color por edificio (aSeed), no por celda del mundo
   const co = { cell: 5.5, levels: 3, zone: 40, depth: 1.0, recess: 0.55 };
+  // ?ciudad2: vidrio de día. Cada hoja con su inclinación (el reflejo se rompe), estores, sombra bajo el forjado y montantes;
+  // en el casetón, vidrio oscuro al fondo. Sin luces: es una ciudad al sol.
+  const D = CIUDAD2;
+  if (D) Object.assign(co, { cell: 3.6, levels: 2, zone: 28.8, salas: { glass: [0.06, 0.085, 0.1], lit: 0.0, k: 0.0, dark: 1.0, warm: [1, 1, 1], cool: [1, 1, 1], blue: [1, 1, 1], env: 0.7 } });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSeed; varying float vSeed;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeed = aSeed;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSeed;')
-      .replace('void main() {', 'void main() {\n  float fcGlass = 0.0;')
+      .replace('void main() {', 'void main() {\n  float fcGlass = 0.0; vec2 fcTilt = vec2(0.0);')
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
       {
         float h = vSeed;
@@ -136,6 +141,7 @@ export function facadeMaterial(base) {
           float fy = vCfW.y / 3.6, wy = fwidth(fy), fl = fract(fy);
           float far = smoothstep(0.25, 0.6, wy);                         // a lo lejos, el promedio del dibujo
           vec3 glass = mix(vec3(0.07, 0.13, 0.18), vec3(0.12, 0.17, 0.16), fract(h * 13.7)) * (0.85 + 0.3 * fract(h * 29.1));
+          ${D ? 'glass = mix(vec3(0.1, 0.27, 0.37), vec3(0.17, 0.31, 0.3), fract(h * 13.7)) * (0.55 + 0.55 * fract(h * 29.1));' : ''}
           if (ty < 0.42) {
             // torre de vidrio: forjado claro de 0,7 m y montantes cada 1,6 m
             float slab = 1.0 - smoothstep(0.19 - wy, 0.19 + wy, fl);
@@ -144,12 +150,30 @@ export function facadeMaterial(base) {
             float g = mix((1.0 - slab) * (1.0 - 0.6 * mull), 0.72, far);
             diffuseColor.rgb = mix(pal * 0.92, glass, g);
             fcGlass = g; cf.xy = vec2(0.0);
+            ${D ? `{ cfPane = 0.0; float nr = 1.0 - smoothstep(0.12, 0.4, max(wy, wu)); vec2 pid = vec2(floor(u), floor(fy)) + floor(h * 91.0);
+              fcTilt = (vec2(cfh(pid), cfh(pid + 5.1)) - 0.5) * vec2(0.05, 0.035) * g * nr;
+              float est = step(0.62, cfh(pid * 1.3 + 2.0)) * step(1.0 - 0.75 * cfh(pid + 9.0), (fl - 0.19) / 0.81);                  // estores a media altura
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.48, 0.43), est * g * nr * 0.55); fcGlass *= 1.0 - 0.45 * est * nr;
+              diffuseColor.rgb *= 1.0 - 0.55 * smoothstep(0.86, 1.0, fl) * nr;                                                     // sombra bajo el forjado
+              diffuseColor.rgb *= 0.9 + 0.2 * cfh(vec2(floor(fy / 11.0), floor(h * 37.0)));                                        // plantas técnicas: cambio leve de tono
+              float tec = step(10.0, mod(floor(fy) + floor(h * 11.0), 11.0)); diffuseColor.rgb = mix(diffuseColor.rgb, pal * 0.5 * (0.75 + 0.25 * step(0.5, fract(u * 4.0)) * nr), tec * (1.0 - smoothstep(0.5, 1.4, wy))); fcGlass *= 1.0 - tec * (1.0 - smoothstep(0.5, 1.4, wy)); }` : ''}
           } else if (ty < 0.78) {
             // cal o color con ventana corrida por planta (1,5 m de alto)
             float win = smoothstep(0.38 - wy, 0.38 + wy, fl) * (1.0 - smoothstep(0.8 - wy, 0.8 + wy, fl));
             float g = mix(win, 0.42, far);
             diffuseColor.rgb = mix(pal, glass * 1.1, g);
-            fcGlass = g * 0.85; cf.xy *= 0.3;
+            fcGlass = g * 0.85; cf.xy *= ${D ? '0.0' : '0.3'};
+            ${D ? `{ cfPane = 0.0; float u = dot(vCfW, cfT) / 1.8, wu = fwidth(u), nr = 1.0 - smoothstep(0.12, 0.4, max(wy, wu)); vec2 pid = vec2(floor(u), floor(fy)) + floor(h * 91.0);
+              float pil = 1.0 - smoothstep(0.1 - wu, 0.1 + wu, abs(fract(u / 4.0) - 0.5) * 4.0 - 1.72 + 0.0), mon = smoothstep(0.43 - wu, 0.43 + wu, abs(fract(u) - 0.5));
+              pil = 1.0 - pil;                                                                                                       // machones macizos cada cuatro huecos
+              float est = step(0.5, cfh(pid * 1.3 + 2.0)) * step(0.8 - 0.4 * cfh(pid + 9.0), fl);
+              vec3 muro = pal * (0.94 + 0.12 * cfh(vec2(floor(fy), floor(h * 53.0))));
+              diffuseColor.rgb = mix(diffuseColor.rgb, muro, pil * win * nr); fcGlass *= 1.0 - pil * nr;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.2, 0.19), mon * win * (1.0 - pil) * nr * 0.7);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.47, 0.41), est * win * (1.0 - pil) * nr * 0.6); fcGlass *= 1.0 - 0.5 * est * nr;
+              diffuseColor.rgb *= 1.0 - 0.5 * win * smoothstep(0.66, 0.8, fl) * nr;                                                 // dintel en sombra
+              diffuseColor.rgb *= 1.0 + 0.14 * (smoothstep(0.3, 0.34, fl) - smoothstep(0.36, 0.39, fl)) * nr;                        // alféizar que coge el sol
+              fcTilt = (vec2(cfh(pid), cfh(pid + 5.1)) - 0.5) * vec2(0.05, 0.035) * win * (1.0 - pil) * nr; }` : ''}
           }
           // zócalo más oscuro y oclusión al pie de cada planta baja (una franja de 4 m sobre el terreno local no se conoce: se usa la cota absoluta baja)
           diffuseColor.rgb *= 1.0 - 0.18 * (1.0 - smoothstep(-40.0, -10.0, vCfW.y));
@@ -159,6 +183,13 @@ export function facadeMaterial(base) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.08, fcGlass);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.85, fcGlass);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= 0.0;');
+    if (D) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (dot(fcTilt, fcTilt) > 0.0) normal = normalize(normal + (viewMatrix * vec4(cfT * fcTilt.x + cfB * fcTilt.y, 0.0)).xyz);`);
+    // el vidrio devuelve un cielo más frío y contenido que la cal: así se separan torres de vidrio y bloques de piedra
+    if (D) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+      #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+        radiance *= mix(vec3(1.0), vec3(0.62, 0.85, 1.0) * (0.7 + 0.6 * smoothstep(-40.0, 260.0, vCfW.y)), fcGlass);
+      #endif`);
     cofferPatch(sh, co);
   };
   m.customProgramCacheKey = () => 'facadeArc3' + cofferKey(co);

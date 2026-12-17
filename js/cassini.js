@@ -11,6 +11,7 @@ import { Track } from './track.js';
 import { QUALITY } from './quality.js';
 import { buildBelial } from './belial.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
+import { CIUDAD2 } from './salas.js';
 
 const RAW = [[390, 385], [560, 282], [750, 172], [900, 84], [1000, 40], [1070, 25], [1122, 42], [1140, 100], [1145, 200], [1135, 300], [1110, 370], [1070, 430], [1010, 470], [950, 470], [915, 440], [905, 390], [930, 330], [965, 280], [960, 230], [920, 200], [860, 205], [800, 240], [760, 290], [730, 350], [715, 420], [700, 480], [670, 540], [620, 550], [570, 520], [545, 450], [535, 420], [510, 420], [495, 450], [495, 520], [495, 600], [485, 680], [440, 740], [370, 780], [270, 795], [170, 790], [100, 760], [70, 700], [90, 620], [150, 560], [250, 480], [330, 420]];
 const IDX = { c1: 7, c2: 18, c3: 27, hairpin: 30, c4: 37, last: 41 };
@@ -245,6 +246,13 @@ export function buildCassini(def, { world, own, srcMat }) {
   const trackPts = []; for (let s = 0; s < L; s += 14) { track.sample(s, F); trackPts.push([F.pos.x, F.pos.y, F.pos.z]); }
   const nearTrack = (x, z) => { let d = Infinity, yy = 0; for (const [px, py, pz] of trackPts) { const q = (px - x) ** 2 + (pz - z) ** 2; if (q < d) { d = q; yy = py; } } return [Math.sqrt(d), yy]; };
   const spin = [];      // fragmentos grandes que giran lentamente
+  // ?ciudad2: detalle según el tamaño con que cada roca llega a verse desde la pista (px de diámetro a 1440p en el punto más próximo)
+  const lowGeo = new Map();
+  const tiers = (geos, list, cast) => {
+    const g0 = geos.map((g) => lowGeo.get(g)?.[0]), g1 = geos.map((g) => lowGeo.get(g)?.[1]), out = [[], [], []];
+    list.forEach((it) => { const [d, ty] = nearTrack(it[0].x, it[0].z), dd = Math.max(20, Math.hypot(d, it[0].y - ty) - 120), px = 2 * it[1] * 1.15 / dd * 1250; out[px < 12 && g0[0] ? 0 : px < 44 && g1[0] ? 1 : 2].push(it); });
+    [g0, g1, geos].forEach((g, k) => out[k].length && instanced(g, out[k], cast));
+  };
   const instanced = (geos, list, cast) => {
     const per = geos.map(() => []);
     list.forEach((it, i) => per[i % geos.length].push(it));
@@ -294,9 +302,13 @@ export function buildCassini(def, { world, own, srcMat }) {
     if (d < 90 + r) continue;
     drifting.push([new THREE.Vector3(x, ty - 40 + rnd() * 110, z), r, rot3()]);
   }
-  instanced(geoMid, mids.filter((m) => m[1] > 9), false);
-  instanced(geoSmall, mids.filter((m) => m[1] <= 9), false);
-  instanced(geoSmall, smalls, false);
+  if (CIUDAD2) {
+    const a0 = rockGeo(0, 2.2), b0 = rockGeo(0, 5.5); lowGeo.set(geoMid[0], [a0, geoSmall[0]]).set(geoMid[1], [b0, geoSmall[1]]).set(geoSmall[0], [a0]).set(geoSmall[1], [b0]); own.push(a0, b0);
+  }
+  const rocks = CIUDAD2 ? tiers : instanced;
+  rocks(geoMid, mids.filter((m) => m[1] > 9), false);
+  rocks(geoSmall, mids.filter((m) => m[1] <= 9), false);
+  rocks(geoSmall, smalls, false);
   // los sueltos son mallas propias: giran despacio
   drifting.forEach(([p, r, rot], i) => {
     const m = new THREE.Mesh(geoMid[i % 2], rockMat.clone());

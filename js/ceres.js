@@ -17,6 +17,7 @@ import { QUALITY } from './quality.js';
 import { facadeShader, blinkByPos } from './skyline.js';
 import { trackUniforms } from './dressing.js';
 import { megaCluster } from './megatower.js';
+import { CIUDAD2 } from './salas.js';
 
 // ── Planta por tramos: ['S', recta] · ['A', radio, grados (+ antihorario)] · ['M', marca] ──
 // Cerrada numéricamente (rectas y ángulos de unión resueltos para que el lazo cierre sin quiebro).
@@ -822,7 +823,7 @@ export function buildCeres(def, { world, own, srcMat, renderer }) {
   }
 
   // ── El enjambre: rocas instanciadas que giran solas (5 formas), con un pasillo libre alrededor de la pista ──
-  const shapes = [], shapesLo = [];
+  const shapes = [], shapesLo = [], shapesFar = [];
   for (let k = 0; k < 5; k++) {
     const b = makeBody(new THREE.Vector3(), 1, 0.16 + k * 0.03, 20 + k * 7.3, { lobes: randLobes(3, -0.12, 0.3, 0.5, 1.0) });
     const sx = 0.75 + rnd() * 0.5, sz = 0.7 + rnd() * 0.5;
@@ -830,6 +831,7 @@ export function buildCeres(def, { world, own, srcMat, renderer }) {
     shapes.push(g); own.push(g);
     const gl = lite ? g : bodyGeometry(b, 3, (w) => { w.x *= sx; w.z *= sz; }); if (!lite) own.push(gl);   // versión de lejos (320 triángulos)
     shapesLo.push(gl);
+    if (CIUDAD2) { const gf = bodyGeometry(b, 1, (w) => { w.x *= sx; w.z *= sz; }); shapesFar.push(gf); own.push(gf); }   // ?ciudad2: las que nunca pasan de unos píxeles (80 triángulos)
   }
   let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity, by0 = Infinity, by1 = -Infinity;
   for (const q of smp) { bx0 = Math.min(bx0, q.p.x); bx1 = Math.max(bx1, q.p.x); bz0 = Math.min(bz0, q.p.z); bz1 = Math.max(bz1, q.p.z); by0 = Math.min(by0, q.p.y); by1 = Math.max(by1, q.p.y); }
@@ -863,6 +865,15 @@ export function buildCeres(def, { world, own, srcMat, renderer }) {
       list.forEach((it, i) => { m4.compose(it.p, it.q, sc.set(it.rad, it.rad, it.rad)); im.setMatrixAt(i, m4); });
       im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.castShadow = false; im.receiveShadow = !lite; world.add(im); return im;
     };
+    // ?ciudad2: diámetro máximo en píxeles (1440p) con que cada roca llega a verse desde la pista o la intro; por debajo de 150 px no necesita la versión cercana
+    if (CIUDAD2) {
+      const px = (it) => { let d = Infinity; for (const q of smp) d = Math.min(d, q.p.distanceToSquared(it.p)); for (const ip of introPath) d = Math.min(d, ip.distanceToSquared(it.p)); return 2 * it.rad * 1.2 / Math.max(15, Math.sqrt(d) - 80) * 1250; };
+      const cell = (g, list, CELL) => { const cells = new Map(); for (const it of list) { const key = `${Math.floor(it.p.x / CELL)},${Math.floor(it.p.y / CELL)},${Math.floor(it.p.z / CELL)}`; if (!cells.has(key)) cells.set(key, []); cells.get(key).push(it); }
+        for (const l of cells.values()) { const spin = new Float32Array(l.length * 4); l.forEach((it, i) => spin.set([it.axis.x, it.axis.y, it.axis.z, it.spin], i * 4)); make(g, l, spin); } };
+      const farAll = [];
+      shapes.forEach((_, k) => { const keep = [], mid = [], far = []; for (const it of instances[k]) { const s = px(it); (s < 40 ? far : s < 150 ? mid : keep).push(it); } instances[k] = keep; cell(shapesLo[k], mid, 9000); farAll.push(...far); });
+      [0, 1].forEach((j) => cell(shapesFar[j * 3], farAll.filter((_, i) => i % 2 === j), 1e9));   // pocas llamadas: las diminutas, en dos mallas
+    }
     shapes.forEach((g, k) => {
       const cells = new Map();
       for (const it of instances[k]) { const key = `${Math.floor(it.p.x / CELL)},${Math.floor(it.p.y / CELL)},${Math.floor(it.p.z / CELL)}`; let a = cells.get(key); if (!a) cells.set(key, a = []); a.push(it); }

@@ -512,7 +512,7 @@ export function buildPhobos(def, { world, own, srcMat, renderer }) {
   const cyan = new THREE.MeshStandardMaterial({ color: 0x0a2030, emissive: 0x7fdcff, emissiveIntensity: 3.2 }); own.push(cyan);
   // hábitat: chapa clara curtida por el polvo, ventanas por plantas con barrido de «señal» y chorreones de regolito
   const hab = new THREE.MeshStandardMaterial({ color: 0xb4afa6, roughness: 0.62, metalness: 0.3, emissive: 0x141210 }); own.push(hab);
-  facadeShader(hab, { windows: { color: 0xffb070, density: 0.22, k: 1.7, cell: [3.2, 3.6], scan: 60 }, streak: [0.58, 0.54, 0.48] });
+  facadeShader(hab, { windows: { color: 0xffb070, density: 0.22, k: 1.7, cell: [3.2, 3.6], scan: 60, salas: { warm: [1.0, 0.62, 0.3], cool: [1.0, 0.86, 0.64], blue: [0.55, 0.82, 1.0], k: 1.7 } }, streak: [0.58, 0.54, 0.48] });
   // paneles solares: vidrio azul negro que refleja las estrellas y el sol
   const panel = new THREE.MeshStandardMaterial({ color: 0x18202c, roughness: 0.22, metalness: 0.75, emissive: 0x05080c }); own.push(panel);
   // balizas: parpadeo por posición (fase fija por baliza, sin atributos)

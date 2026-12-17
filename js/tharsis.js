@@ -11,6 +11,7 @@ const MX = mx('tharsis');                      // trazado en espejo (reshape.js)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Track } from './track.js';
 import { cofferPatch, cofferKey } from './facades.js';
+import { CIUDAD2 } from './salas.js';
 import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGuideMaterial } from './dressing.js';
 
 // Trazado calcado del plano (px del recorte ×2), sentido de la lista; recta de meta abajo, hacia +x
@@ -52,9 +53,11 @@ export function tharsisSunDir(elev = 0.1) {
 // ── Materiales ──
 const GLSL_HASH = 'float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }';
 // Fachada con ventanas: rejilla en coordenadas de mundo, encendidas al azar y alguna planta entera
-function windowMaterial(color, { rough = 0.55, metal = 0.2, win = 1.6, cell = [3.4, 3.8], lit = 0.6, warm = [1.0, 0.6, 0.26], cool = [0.92, 0.86, 0.72], dim = 0.4 } = {}) {
+function windowMaterial(color, { rough = 0.55, metal = 0.2, win = 1.6, cell = [3.4, 3.8], lit = 0.6, warm = [1.0, 0.6, 0.26], cool = [0.92, 0.86, 0.72], dim = 0.4, salas = null, big = 3.6 } = {}) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
   const o = { cell: cell[0] * 2.2, levels: 3, zone: 44, depth: 1.0, recess: dim, windows: { lit, warm, cool, k: win } };
+  // ?ciudad2: casetones a escala de planta (3,6 m; 5,4 en las torres lejanas; zonas a la mitad), vidrio oscuro al fondo y salas
+  if (CIUDAD2 && salas) Object.assign(o, { cell: big, levels: 2, zone: big * 8, depth: 0.85, salas: { warm: [1.0, 0.6, 0.28], cool: [1.0, 0.82, 0.58], blue: [0.5, 0.78, 1.0], dark: 0.3, ...salas } });
   m.onBeforeCompile = (sh) => cofferPatch(sh, o);
   m.customProgramCacheKey = () => `win${color}|` + cofferKey(o);
   return m;
@@ -430,7 +433,7 @@ export function buildTharsis(def, { world, own, srcMat }) {
   // ── Tribunas cubiertas con público ──
   const uni = { uTime: { value: 0 } };
   const SM = {
-    stand: (() => { const m = windowMaterial(0xa8957f, { rough: 0.75, metal: 0.05, win: 1.0, lit: 0.12, cell: [3.2, 4.2], dim: 0.3 }); m.side = THREE.DoubleSide; return m; })(),
+    stand: (() => { const m = windowMaterial(0xa8957f, { rough: 0.75, metal: 0.05, win: 1.0, lit: 0.12, cell: [3.2, 4.2], dim: 0.3, salas: { glass: [0.05, 0.036, 0.028], lit: 0.16, k: 1.3, along: 20 } }); m.side = THREE.DoubleSide; return m; })(),
     standDark: new THREE.MeshStandardMaterial({ color: 0x2b2624, roughness: 0.6, metalness: 0.3 }),
     roof: roofMaterial(),
     glow: new THREE.MeshStandardMaterial({ color: 0x2a1405, emissive: 0xffa04a, emissiveIntensity: 2.4, side: THREE.DoubleSide }),
@@ -495,6 +498,7 @@ export function buildTharsis(def, { world, own, srcMat }) {
         const off = 16.4 * w;
         const sh = new THREE.Shape([[off + x0 - 2.6, -40], [off + xb + 2.4, -40], [off + xb + 2.4, rh1 + 1.8], [off + x0 - 2.6, rh0 + 1.4]].map(([x, h]) => new THREE.Vector2(sd * x, h)));
         const tg = new THREE.ExtrudeGeometry(sh, { depth: 7, bevelEnabled: false }); tg.translate(0, 0, -3.5);
+        if (CIUDAD2) { const P = tg.attributes.position, N = tg.attributes.normal, U = tg.attributes.uv; for (let i = 0; i < P.count; i++) U.setXY(i, 0, (Math.abs(N.getX(i)) > 0.7 ? P.getZ(i) + 3.6 : P.getX(i)) / 20); }   // u en metros para la trama
         tg.applyMatrix4(m); tg.translate(p.x, p.y, p.z); standParts.stand.push(tg);
         // rendijas de luz verticales en la cara exterior y remate oscuro
         for (const k of [0.25, 0.5, 0.75]) {
@@ -625,9 +629,9 @@ export function buildTharsis(def, { world, own, srcMat }) {
 
   // ── Ciudad: zigurats escalonados con franjas de luz, torres de ventanales, agujas y discos ──
   const CM = {
-    dark: windowMaterial(0x1d1b20, { rough: 0.5, metal: 0.35, win: 1.3, lit: 0.42 }),
-    stone: windowMaterial(0x8a7262, { rough: 0.8, metal: 0.02, win: 0.9, lit: 0.3, cell: [4.2, 4.6], dim: 0.6 }),
-    teal: windowMaterial(0x1f4448, { rough: 0.45, metal: 0.3, win: 1.5, lit: 0.55, warm: [1.0, 0.82, 0.5], cool: [1.0, 0.75, 0.4] }),
+    dark: windowMaterial(0x1d1b20, { rough: 0.5, metal: 0.35, win: 1.3, lit: 0.42, salas: { glass: [0.012, 0.011, 0.012], lit: 0.34, k: 1.7 }, big: 5.4 }),
+    stone: windowMaterial(0x8a7262, { rough: 0.8, metal: 0.02, win: 0.9, lit: 0.3, cell: [4.2, 4.6], dim: 0.6, salas: { glass: [0.04, 0.03, 0.024], lit: 0.22, k: 1.3 } }),
+    teal: windowMaterial(0x1f4448, { rough: 0.45, metal: 0.3, win: 1.5, lit: 0.55, warm: [1.0, 0.82, 0.5], cool: [1.0, 0.75, 0.4], salas: { glass: [0.012, 0.03, 0.032], lit: 0.36, k: 1.7 }, big: 5.4 }),
     roof: new THREE.MeshStandardMaterial({ color: 0x141215, roughness: 0.4, metalness: 0.6, side: THREE.DoubleSide }),
     glow: SM.glow,
     cyan: new THREE.MeshStandardMaterial({ color: 0x0a1d20, emissive: 0x9fe8ff, emissiveIntensity: 1.9 }),

@@ -18,6 +18,7 @@ import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGu
 import { buildRaceRings } from './rings.js';
 import { ringTexture, saturnTexture } from './cassini.js';
 import { QUALITY } from './quality.js';
+import { CIUDAD2, SALA_GLSL } from './salas.js';
 
 // Silueta de Japón en píxeles del plano de referencia (442×460), de Kyushu hacia el norte por la costa oeste,
 // Hokkaido y vuelta al sur por la costa del Pacífico.
@@ -254,7 +255,7 @@ function hullMaterial(uni, windows = true) {
   const m = new THREE.MeshStandardMaterial({ color: 0x0b0e11, roughness: 0.72, metalness: 0.5 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uT = uni.uT;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHL; varying float vHS;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHL; varying vec3 vHW; varying float vHS;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec4 w = vec4(transformed, 1.0);
           #ifdef USE_INSTANCING
@@ -262,10 +263,15 @@ function hullMaterial(uni, windows = true) {
           #else
             vHL = (modelMatrix * w).xyz; vHS = 0.5;
           #endif
+          #ifdef USE_INSTANCING
+            vHW = (modelMatrix * instanceMatrix * w).xyz;
+          #else
+            vHW = vHL;
+          #endif
         }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vHL; varying float vHS; uniform float uT;
-      float wH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }`)
+      varying vec3 vHL; varying vec3 vHW; varying float vHS; uniform float uT;
+      float wH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }${CIUDAD2 && windows ? SALA_GLSL : ''}`)
       .replace('void main() {', 'void main() {\n  vec3 hWin = vec3(0.0);')
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${windows ? `{
@@ -274,6 +280,21 @@ function hullMaterial(uni, windows = true) {
           float zr = wH(vec3(floor(g.x / 5.0), floor(g.y / 3.0), vHS * 31.0)), r = wH(g), lit = step(mix(0.975, 0.7, step(0.6, zr)), r) * step(0.2, f.x) * step(f.x, 0.8) * step(0.35, f.y) * step(f.y, 0.65);
           float aa = clamp(1.6 - length(fwidth(vHL)) * 0.35, 0.0, 1.0);
           hWin = mix(vec3(1.0, 0.6, 0.25), vec3(0.6, 0.85, 1.0), step(0.93, r)) * lit * aa * (0.8 + 0.2 * sin(uT * 0.7 + r * 30.0));
+          ${CIUDAD2 ? `{   // ?ciudad2: de cerca, dos huecos por módulo con su sala; el vacío sigue casi negro
+            vec3 N = normalize(cross(dFdx(vHL), dFdy(vHL))); if (dot(N, cameraPosition - vHW) < 0.0) N = -N;
+            if (abs(N.y) < 0.4) {
+              vec3 T = abs(N.x) > abs(N.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), rdw = normalize(vHW - cameraPosition), rd = vec3(dot(rdw, T), rdw.y, max(0.05, -dot(rdw, N)));
+              vec2 c = vec2((vHL.x + vHL.z) / 2.0, vHL.y / 3.0), ci = floor(c), cf = c - ci, e = fwidth(c) * 0.75;
+              float near = 1.0 - smoothstep(0.2, 0.5, max(e.x, e.y));
+              vec2 w0 = smoothstep(vec2(0.1, 0.28) - e, vec2(0.1, 0.28) + e, cf) * (1.0 - smoothstep(vec2(0.9, 0.82) - e, vec2(0.9, 0.82) + e, cf));
+              vec2 rid = vec2(floor(ci.x / 2.0), ci.y) + floor(vHS * 97.0) + floor(N.xz * 3.0);
+              vec3 c2 = salaCaja(vec2((ci.x - 2.0 * floor(ci.x / 2.0) + cf.x) * 2.0, cf.y * 3.0), 4.0, 3.0, rd, rid);
+              float on = step(mix(0.96, 0.66, step(0.6, zr)), saH(rid)), tk = saH(rid * 1.9 + 3.0), hueco = w0.x * w0.y;
+              vec3 tone = tk < 0.62 ? vec3(1.0, 0.6, 0.28) : tk < 0.9 ? vec3(1.0, 0.84, 0.6) : vec3(0.5, 0.82, 1.0);
+              hWin = mix(hWin, c2 * tone * on * hueco * 0.9, near);
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 2.4, (1.0 - hueco) * near * smoothstep(0.82, 0.9, cf.y));      // canto del forjado: una línea apenas más clara
+            }
+          }` : ''}
         }` : ''}`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += hWin * 2.2;');
   };
