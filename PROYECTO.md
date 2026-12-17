@@ -458,3 +458,10 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - `js/olimpo_caldera.js` (`buildBajada`, llamado desde `buildOlimpo`): sustituye la lámina lisa con que el faldón del domo caía al cráter. Once niveles de terrazas en bloques, contrafuertes con arista de luz, puentes, cornisas/rampas/ascensores en los costados y, en el fondo, zócalos, plataformas circulares, manzanas y calzadas. Una sola malla, ~64k triángulos, sin sombras, solo en calidad completa.
 - El shader del domo descarta el faldón (`vI.x > 0.8242`) dentro del círculo de la caldera. Por encima del borde el domo no cambia.
 - Regla: nada de la ciudad sube por encima del borde, para que desde la pista la silueta del domo quede limpia. Con la cámara baja (`pista` en el shader) la ciudad se vela con bruma y baja de luz.
+
+## TRITÓN y PLUTÓN · relieve menudo bajo tierra (17 dic. 2026)
+- Mismo grabado que CALORIS (`grabado.js`), solo en calidad completa. `conGrabado` admite ahora `brasa` (color de las luces menudas).
+- **TRITÓN:** la sima alterna paños forrados y hielo vivo (`obra()` en el shader de estratos); las galerías van casi enteras forradas. Las bandas de luz de la sima pasan a dos líneas finas con cortes. Bruma del fondo: `heightDensity` de 0,00006 a 0,000021. Pilares y fachadas con material propio (`muro`).
+- **PLUTÓN:** las minas siguen a oscuras; cada fila de lámparas baña el muro que tiene al lado (`sBano`) y descubre el relieve.
+- Los muros llevan un atributo `aG` (altura o ancho desde el tablero, nave grande o galería, y en PLUTÓN metros por labio).
+- **Llamas (todas las naves):** al quedar fuera del casco deslumbraban; brillos y largos recalibrados en `buildExhaust`/`updateEngine`. AKO lleva las llamas al 40 % para que se lea la vela.

@@ -485,17 +485,17 @@ export class Ship {
             float ribs = 0.55 + 0.45 * pow(abs(sin(vU * 6.2831853 * 6.0)), 2.0);   // nervios de la vela
             float wave = 0.75 + 0.25 * sin(vL * 6.0 - uTime * 9.0 + vU * 12.0);
             float fade = smoothstep(0.0, 0.08, L) * pow(max(1.0 - L, 0.0), 1.6);
-            c = uHot * fade * (0.35 + 0.65 * edge) * ribs * wave * 0.95;
+            c = uHot * fade * (0.35 + 0.65 * edge) * ribs * wave * 0.42;
           } else if (uOuter > 0.5) {
-            float body = pow(facing, 0.9) * pow(max(1.0 - L, 0.0), 1.3);
+            float body = pow(facing, 1.5) * pow(max(1.0 - L, 0.0), 2.6);
             float tongue = smoothstep(0.0, 0.15, L) * (0.6 + 0.4 * sin(vL * 9.0 - uTime * 24.0));
-            c = uHot * body * (0.55 + 0.45 * tongue) * 1.15;
+            c = uHot * body * (0.55 + 0.45 * tongue) * 0.3;
           } else {
-            float core = pow(facing, 1.8) * pow(max(1.0 - L, 0.0), 2.2);
+            float core = pow(facing, 1.8) * pow(max(1.0 - L, 0.0), 2.6);
             float diamonds = 0.65 + 0.35 * pow(abs(sin(L * 16.0 - uTime * 3.0)), 3.0);
-            c = mix(uHot, vec3(1.0, 0.97, 0.92), (1.0 - L) * 0.6) * core * diamonds * 2.4;
+            c = mix(uHot, vec3(1.0, 0.97, 0.92), (1.0 - L) * 0.6) * core * diamonds * 0.85;
           }
-          c = mix(c, c * 1.5 + uHot * 0.2, uBoost);
+          c = mix(c, c * 1.15, uBoost);   // brillos calibrados con la llama ya fuera del casco (dic. 2026): los de antes deslumbraban
           // cerca de la cámara la llama se apaga: el penacho largo de las toberas altas (AKO) llegaba hasta la cámara de
           // persecución y el plano cercano lo cortaba en «cilindros de luz» que parpadeaban con el vaivén de la cámara
           c *= smoothstep(1.5, 5.0, vD);
@@ -840,14 +840,15 @@ export class Ship {
     const p2 = this.plumeMat.uniforms;
     p2.uPower.value = power; p2.uTime.value = this.t; p2.uBoost.value = u.uBoost.value;
     if (this.sailMat) { const p3 = this.sailMat.uniforms; p3.uPower.value = power; p3.uTime.value = this.t; p3.uBoost.value = u.uBoost.value; }
+    if (this.sailMat) { u.uPower.value *= 0.4; p2.uPower.value *= 0.4; }   // cuatro toberas grandes: llamas más contenidas para que se lea la vela
     const len = (0.5 + power * 1.3 + u.uBoost.value) * (this.def.ventral ? 0.55 : 1);   // ventrales: llama corta, no atraviesa el tablero
     // vibración suave (antes aleatoria en cada fotograma: a 30 fps en el móvil se veía como un parpadeo)
     const flick = 0.97 + 0.03 * Math.sin(this.t * 13.0 + (this.seedFl ??= Math.random() * 6.28)) * Math.sin(this.t * 7.3);
     for (const e of this.exhausts) { const r = e.userData.r * (0.85 + power * 0.25); e.scale.set(r, r, len); }
-    for (const e of this.plumes) { const r = e.userData.r * (1.35 + power * 0.45 + u.uBoost.value * 0.3); e.scale.set(r, r, len * (1.9 + u.uBoost.value * 0.8) * flick); }
+    for (const e of this.plumes) { const r = e.userData.r * (1.35 + power * 0.45 + u.uBoost.value * 0.3); e.scale.set(r, r, len * (1.35 + u.uBoost.value * 0.45) * flick); }
     for (const e of this.sails || []) {                                   // vela: ancha en x local, fina en y, más larga que el penacho
       const r = e.userData.r, w = r * (2.6 + power * 2.2 + u.uBoost.value * 2.0);
-      e.scale.set(w, w * 0.16, len * (2.5 + u.uBoost.value * 1.1) * flick);
+      e.scale.set(w, w * 0.16, len * (1.8 + u.uBoost.value * 0.9) * flick);
     }
     for (const h of this.halos) { const r = h.userData.r * (1.7 + power * 1.5 + u.uBoost.value * 1.2) * flick; h.scale.set(r, r, 1); }
     this.haloMat.opacity = Math.min(0.7, 0.2 + power * 0.4);
