@@ -1,4 +1,4 @@
-// SELENE · base minera (dic. 2026, en prueba con ?ciudad2, calidad completa). Sustituye a la ciudad de torres por industria lunar,
+// SELENE · base minera (dic. 2026, calidad completa; interruptor CIUDAD2 en salas.js). Sustituye a la ciudad de torres por industria lunar,
 // a partir de las referencias de Dear: cantera en terrazas, silos con camisa acolchada, depósitos hacia la plataforma de lanzamiento,
 // línea de paneles solares con filo de luz, tubos presurizados, perforadoras, flotas de maquinaria y una nave-taller sobre la pista.
 // El trazado, la física y el túnel (posición y longitud) son los de siempre: aquí solo cambia lo que rodea a la pista.
@@ -401,11 +401,16 @@ export function buildLuna(world, track, own, pads, sunDir, tunnel) {
   const soilMat = lunarSun(regolith(), uni, sun, true); own.push(soilMat);
   const grid = (x0, z0, nx, nz, c, skip = null, drop = null, edge = 0) => {
     const pos = new Float32Array((nx + 1) * (nz + 1) * 3), idx = [], H = (i, j) => { const x = x0 + i * c, z = z0 + j * c; if (edge && (i === 0 || j === 0 || i === nx || j === nz)) { const onX = j === 0 || j === nz, t = (onX ? i : j) / edge, a = Math.floor(t), f = t - a; const at = (q) => onX ? ground(x0 + q * edge * c, z) : ground(x, z0 + q * edge * c); return mix(at(a), at(Math.min(a + 1, (onX ? nx : nz) / edge)), f); } return ground(x, z) - (drop ? drop(x, z) : 0); };
-    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) pos.set([x0 + i * c, H(i, j), z0 + j * c], (j * (nx + 1) + i) * 3);
+    const hueco = (i, j) => { if (!drop || !skip) return false; for (let a = -2; a <= 2; a += 2) for (let b = -2; b <= 2; b += 2) if (!skip(x0 + (i + a) * c, z0 + (j + b) * c)) return false; return true; };   // lejos del borde del hueco nadie usa esa altura
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) pos.set([x0 + i * c, hueco(i, j) ? 0 : H(i, j), z0 + j * c], (j * (nx + 1) + i) * 3);
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { if (skip && skip(x0 + (i + 0.5) * c, z0 + (j + 0.5) * c)) continue; const a = j * (nx + 1) + i, b = a + 1, d = a + nx + 1, e = d + 1; if ((i + j) % 2) idx.push(a, d, b, b, d, e); else idx.push(a, d, e, a, e, b); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
     // normales por diferencias del propio relieve (sin costura entre rejillas)
-    const N = new Float32Array(pos.length), e = Math.max(5, c * 0.6), v = V(0, 0, 0); for (let i = 0; i < pos.length; i += 3) { const x = pos[i], z = pos[i + 2]; v.set(ground(x - e, z) - ground(x + e, z), 2 * e, ground(x, z - e) - ground(x, z + e)).normalize(); N.set([v.x, v.y, v.z], i); }
+    // (dentro, con las alturas ya calculadas; en el borde, preguntando al relieve: cinco veces menos trabajo al cargar)
+    const N = new Float32Array(pos.length), v = V(0, 0, 0), W = nx + 1, at = (i, j) => (i < 0 || j < 0 || i > nx || j > nz ? ground(x0 + i * c, z0 + j * c) : pos[(j * W + i) * 3 + 1]);
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) { if (i === 0 || j === 0 || i === nx || j === nz || drop) { if (drop && skip && skip(x0 + i * c, z0 + j * c) && skip(x0 + (i + 1) * c, z0 + (j + 1) * c) && skip(x0 + (i - 1) * c, z0 + (j - 1) * c)) { N[(j * W + i) * 3 + 1] = 1; continue; } }
+      const D = drop ? (a, b2) => (a < 0 || b2 < 0 || a > nx || b2 > nz ? ground(x0 + a * c, z0 + b2 * c) : pos[(b2 * W + a) * 3 + 1] + drop(x0 + a * c, z0 + b2 * c)) : at;
+      v.set(D(i - 1, j) - D(i + 1, j), 2 * c, D(i, j - 1) - D(i, j + 1)).normalize(); N.set([v.x, v.y, v.z], (j * W + i) * 3); }
     g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.computeBoundingSphere(); own.push(g);
     const m = new THREE.Mesh(g, soilMat); m.receiveShadow = true; m.name = 'SELENE | regolito'; world.add(m); return m;
   };

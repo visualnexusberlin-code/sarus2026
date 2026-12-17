@@ -45,7 +45,7 @@ export const CIRCUITS = [
     },
     structures: { dark: 0x1b1d1e, pale: 0x8f8e88, lamp: 0xff7a1c, ivory: 0xf1ece0 },
     pad: 0x1b1d1e,
-    // ?ciudad2 (dic. 2026, en prueba): base minera (js/luna.js). Cielo azul tinta, regolito claro y frío, sombras marinas, luz blanca con acentos ámbar
+    // CIUDAD2 (dic. 2026): base minera (js/luna.js). Cielo azul tinta, regolito claro y frío, sombras marinas, luz blanca con acentos ámbar
     ...(CIUDAD2 ? {
       city: 'luna', skyline: null,
       blurb: L('Luna · base minera en el mar basáltico · trazado en espejo de ARCADIA · la Tierra sobre la salida', 'Moon · mining base on the basalt mare · ARCADIA mirrored · Earth above the start'),

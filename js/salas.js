@@ -1,9 +1,9 @@
-// Salas tras el vidrio (dic. 2026, en prueba con ?ciudad2; solo calidad completa): interior mapping compartido.
+// Salas tras el vidrio (dic. 2026; solo calidad completa): interior mapping compartido.
 // Cada hueco de ventana abre una caja simulada (fondo, paredes, techo con luz, mobiliario, persiana); no añade geometría.
 // Lo usan el muro cortina (landscape.js: curtainWall) y los casetones (facades.js: cofferPatch). HELIOPOLIS tiene su versión propia.
 // Idea tomada de Prithvi-Web/cinematic-city-blender (MIT); shader escrito de nuevo para el juego.
 import { LITE } from './quality.js';
-export const CIUDAD2 = !LITE && typeof location !== 'undefined' && new URLSearchParams(location.search).has('ciudad2');
+export const CIUDAD2 = !LITE && typeof location !== 'undefined' && !new URLSearchParams(location.search).has('ciudad1');   // activo por defecto en calidad completa desde el 17-12-2026; ?ciudad1 = aspecto anterior, para comparar
 
 // salaCaja: p = punto del vidrio en la sala (m: a lo ancho, altura); rw, ch = ancho y alto; rd = rayo (a lo ancho, arriba, hacia dentro)
 // id = sala; devuelve el color de lo que se ve dentro, sin encender (multiplicar por el tono de la luz)

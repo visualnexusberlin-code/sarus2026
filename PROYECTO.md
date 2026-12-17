@@ -424,3 +424,12 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - **Logo SENATOR** (`tools/senator_logo.mjs`, nodo `LOGO_SAILETOR`): lemniscata vertical en cursiva; el trazo grueso blanco dibuja la S y dos hilos grafito completan el ∞; sello circular grafito. Sustituye al de la vela y el corazón de Plutón.
 - **Atmósfera** (`circuits.js`): SELENE con una banda clara de polvo sobre el horizonte (lo lejano se funde en gris) y complejo minero lejano; ARCADIA con perspectiva aérea más densa y megaestructuras en la bruma; TIPHARES con bruma ácida en capas y agujas que salen del mar de nubes; NUEVA ITAKA con resplandor azul de la Tierra en la distancia y muelles orbitales flotantes.
 - **`skyline.js`:** nuevas opciones `drop` (la torre se hunde bajo el suelo), `lift` (altura variable), `free` (sin suelo), `rough`, `metal`; también funciona en los circuitos de archivo (SELENE, ARCADIA).
+
+## Edificios con salas y SELENE como base minera (17 dic. 2026)
+- **Interruptor:** `CIUDAD2` (`js/salas.js`). Activo por defecto en calidad completa; `?ciudad1` enseña el aspecto anterior para comparar. La versión ligera (móviles) no cambia.
+- **Salas tras el vidrio** (`js/salas.js`, interior mapping, sin geometría añadida): HELIOPOLIS (`helix.js`, con torres cilíndricas de trama fina), THARSIS, EUROPA y ARCADIA (`facades.js`, `landscape.js`), PHOBOS (`skyline.js`) y ENCELADUS (casco propio). Luces en ámbar, champán, blanco frío y algún azul, con zonas apagadas. En piezas de revolución la trama va por `uv.y` en metros.
+- **CERES y CASSINI:** nivel de detalle de cada roca según el tamaño máximo con que se ve desde la pista; unos 170–470 mil triángulos menos por fotograma.
+- **SELENE** (`js/luna.js`, sustituye a las agujas de `selene.js` en calidad completa): relieve procedural con circo de acantilados, cantera en terrazas, hilera de silos, avenida de depósitos hacia la plataforma del cohete, línea de paneles solares, tubos presurizados, perforadoras, maquinaria y una nave-taller abierta en el sitio exacto del túnel. El trazado, el túnel (1850 m, 300 m) y los pórticos (4025, 3425 y 5325 m) son los de antes. Sombra del sol, sombra del tablero y charcos de luz en una textura calculada al construir (`bakeLight`).
+- **Cohetes:** cada circuito usa sus propias plataformas (antes se quedaban las del primero que se cargaba).
+- **Sin medir:** rendimiento en tarjeta gráfica real. Pendiente: maquinaria más detallada y más presencia de la cantera desde la pista.
+- **Copia previa:** `estable/2026-12-17-antes-de-ciudad2`.
