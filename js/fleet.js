@@ -73,7 +73,7 @@ export const FLEET = [
     V: 4, A: 3, M: 4,
     style: { response: 7.2, grip: 7.0, gripAB: 9.0, ab: 1.0, mass: 1.12, lean: 0.2, bob: 0.02, bobHz: 1.4, drift: 0.1, pitch: 0.5, wallLoss: 0.5 } },
   // AKO_23 (AKO RESEARCH, Ío): modelo de Dear (Meshy) con cabina biplaza en tándem, librea blanca y azufre, 4 toberas (tools/addship.mjs)
-  { num: '23', node: 'AKO_23', hull: 5, flame: [1.0, 0.82, 0.3], name: 'AKO', tag: L('Investigación militar de largo alcance. Punta altísima y blindaje de primera; pesa, le cuesta girar y tarda en arrancar, pero su turbo dura más que ninguno.', 'Long-range military research. Very high top speed and first-rate armor; heavy, hard to turn and slow off the line, but its boost outlasts everyone else\'s.'),
+  { num: '23', node: 'AKO_23', hull: 5, flame: [1.0, 0.82, 0.3], sail: true, name: 'AKO', tag: L('Investigación militar de largo alcance. Punta altísima y blindaje de primera; pesa, le cuesta girar y tarda en arrancar, pero su turbo dura más que ninguno.', 'Long-range military research. Very high top speed and first-rate armor; heavy, hard to turn and slow off the line, but its boost outlasts everyone else\'s.'),
     V: 5, A: 3, M: 3,
     style: { response: 6.2, grip: 6.2, gripAB: 8.8, ab: 1.05, mass: 1.32, lean: 0.26, bob: 0.03, bobHz: 1.6, drift: 0.18, pitch: 0.6, wallLoss: 0.85, boostDrain: 0.75 } },
   // EOS_24 (EOS VESSELS, Fobos): transporte de carga rápido no tripulado; modelo de Dear (Meshy), aros de neón en los ventiladores, dos toberas de popa
