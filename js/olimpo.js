@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { atmosGLSL, registerAtmos } from './atmosphere.js';
 import { conGrabado } from './grabado.js';
+import { buildBajada } from './olimpo_caldera.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), TAU = Math.PI * 2;
 const h2 = (x, z) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -13,7 +14,7 @@ const vn = (x, z) => { const i = Math.floor(x), j = Math.floor(z); let u = x - i
 const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // ── Domo ──
-function domo(world, own, sun, eye, piso) {
+function domo(world, own, sun, eye, piso, cal) {
   const D = 9600, R = 6700, hz = Math.hypot(sun.x, sun.z), ux = sun.x / hz, uz = sun.z / hz, cx = eye.x + ux * D, cz = eye.z + uz * D;
   const top = eye.y + D * sun.y / hz + 18, y0 = Math.min(piso(cx, cz), piso(cx + R * 0.8, cz), piso(cx - R * 0.8, cz), piso(cx, cz + R * 0.8), piso(cx, cz - R * 0.8)) - 120, H = top - y0;
   const NA = 220, U = []; for (let i = 0; i <= 26; i++) U.push(i / 26 * 0.8); U.push(0.806, 0.812, 0.818, 0.824); for (let i = 1; i <= 18; i++) U.push(0.824 + i / 18 * 0.176);
@@ -28,14 +29,15 @@ function domo(world, own, sun, eye, piso) {
     pos.push(X, y, Z); inf.push(u, a * R); }
   for (let i = 0; i < U.length - 1; i++) for (let j = 0; j < NA; j++) { const a = i * (NA + 1) + j, b = a + 1, c = a + NA + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aI', new THREE.Float32BufferAttribute(inf, 2)); g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: false, uniforms: { uY: { value: new THREE.Vector2(y0, H) }, uT: { value: 0 } },
+  const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: false, uniforms: { uY: { value: new THREE.Vector2(y0, H) }, uT: { value: 0 }, uCal: { value: new THREE.Vector3(cal.x, cal.z, cal.r) } },
     vertexShader: `#include <common>\n#include <logdepthbuf_pars_vertex>\nattribute vec2 aI; varying vec3 vW, vN; varying vec2 vI; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normal; vI = aI; gl_Position = projectionMatrix * viewMatrix * w;\n#include <logdepthbuf_vertex>\n}` });
   registerAtmos(m, () => `#include <common>\n#include <logdepthbuf_pars_fragment>
-    varying vec3 vW, vN; varying vec2 vI; uniform vec2 uY; uniform float uT; ${atmosGLSL()}
+    varying vec3 vW, vN; varying vec2 vI; uniform vec2 uY; uniform float uT; uniform vec3 uCal; ${atmosGLSL()}
     float oh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float on(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(oh(i), oh(i+vec2(1,0)), f.x), mix(oh(i+vec2(0,1)), oh(i+vec2(1,1)), f.x), f.y); }
     void main(){
       #include <logdepthbuf_fragment>
+      if (vI.x > 0.8242 && distance(vW.xz, uCal.xy) < uCal.z - 30.0) discard;   // dentro del cráter no hay faldón: baja la ciudad escalonada (olimpo_caldera.js)
       vec3 ray = vW - cameraPosition; float d = length(ray); ray /= d; vec3 n = normalize(vN); if (dot(n, ray) > 0.0) n = -n;
       float y = clamp((vW.y - uY.x) / uY.y, 0.0, 1.0), ang = acos(clamp(dot(ray, SUN_DIR), -1.0, 1.0)), fw = length(fwidth(vec2(vI.y, vW.y)));
       float tex = on(vec2(vI.y * 0.004, vW.y * 0.02)) * 0.6 + on(vec2(vI.y * 0.017, vW.y * 0.07)) * 0.4;
@@ -62,8 +64,9 @@ function domo(world, own, sun, eye, piso) {
 }
 
 // ── Terreno habitado ──
-export function buildOlimpo({ world, own, track, ground, sun, eye, vale }) {
-  const T0 = performance.now(), dm = domo(world, own, sun, eye, ground), L = { metal: [], oscuro: [], hormigon: [], luz: [], fria: [], roja: [] }, lc = {}, _p = V(0, 0, 0);
+export function buildOlimpo({ world, own, track, ground, sun, eye, vale, cal }) {
+  const T0 = performance.now(), dm = domo(world, own, sun, eye, ground, cal), L = { metal: [], oscuro: [], hormigon: [], luz: [], fria: [], roja: [] }, lc = {}, _p = V(0, 0, 0);
+  buildBajada({ world, own, dm, cal, piso: ground, uT: dm.mat.uniforms.uT });
   let a0 = 3301; const r = () => { a0 = (a0 * 16807) % 2147483647; return a0 / 2147483647; }, R = (a, b) => a + (b - a) * r();
   const put = (k, g) => { for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n); if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]); L[k].push(g); return g; };
   const q0 = new THREE.Quaternion(), up = V(0, 1, 0), bar = (k, a, b, w, h = w) => { const d = b.clone().sub(a), l = d.length(); if (l < 0.05) return; const g = new THREE.BoxGeometry(w, l, h); g.applyQuaternion(q0.setFromUnitVectors(up, d.normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); put(k, g); };

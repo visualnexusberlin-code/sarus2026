@@ -412,7 +412,7 @@ export function buildMars(def, { world, own, srcMat }) {
   // ── El Monte Olimpo a contraluz, el terreno habitado (olimpo.js) y una mole con rampa al este, con el sol de cara (mole.js) ──
   let olimpo = null;
   if (CIUDAD2) {
-    const sun = marsSunDir(); olimpo = buildOlimpo({ world, own, track, ground, sun, eye: new THREE.Vector3(0, 70, -610), vale: (x, z, rad) => Math.hypot(x - C.x, z - C.z) - R_CALDERA > rad + 60 && bumpAt(x, z) < 8 && !portals.some((q) => Math.hypot(q.x - x, q.z - z) < 190 + rad) });
+    const sun = marsSunDir(); olimpo = buildOlimpo({ world, own, track, ground, sun, cal: { x: C.x, z: C.z, r: R_CALDERA }, eye: new THREE.Vector3(0, 70, -610), vale: (x, z, rad) => Math.hypot(x - C.x, z - C.z) - R_CALDERA > rad + 60 && bumpAt(x, z) < 8 && !portals.some((q) => Math.hypot(q.x - x, q.z - z) < 190 + rad) });
     SURCOS.value.forEach((v, i) => { if (olimpo.surcos[i]) v.copy(olimpo.surcos[i]); else v.set(0, 0, 1, 0); });
     const mx = 2620, mz = 1010; let lo = 1e9; for (const [dx, dz] of [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300], [0, 700], [0, -700]]) lo = Math.min(lo, ground(mx + dx, mz + dz)); buildMole(world, own, { x: mx, z: mz, y: lo + 165, ry: Math.atan2(-0.97, -0.24), s: 1, seed: 7 });
   }

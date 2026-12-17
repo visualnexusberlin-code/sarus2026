@@ -449,3 +449,8 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - **`js/olimpo.js`:** domo de 13 km de ancho al oeste, con escarpe en los hombros, caserío, luces e hileras, y el sol rompiendo por la cresta en la recta larga. Su faldón se apoya en el terreno y cae como pared hacia la caldera. Color rojo cerca del sol y casi negro abajo.
 - **Cielo:** `sky.core` (atmosphere.js) pinta el núcleo azul del sol marciano. Sol a 0,215 (antes 0,15); `skyline.claro` despeja de torres la calle hacia el sol.
 - **Terreno:** plataformas circulares con anillos rotos y máquina central, costillares en ruinas, grupos de torres con pasarelas, peñascos y luces sueltas; el suelo lleva surcos concéntricos, rodadas, costras y rizos de viento. La mole con rampa queda solo al este.
+
+## OLYMPUS · la bajada a la caldera (17 dic. 2026)
+- `js/olimpo_caldera.js` (`buildBajada`, llamado desde `buildOlimpo`): sustituye la lámina lisa con que el faldón del domo caía al cráter. Once niveles de terrazas en bloques, contrafuertes con arista de luz, puentes, cornisas/rampas/ascensores en los costados y, en el fondo, zócalos, plataformas circulares, manzanas y calzadas. Una sola malla, ~64k triángulos, sin sombras, solo en calidad completa.
+- El shader del domo descarta el faldón (`vI.x > 0.8242`) dentro del círculo de la caldera. Por encima del borde el domo no cambia.
+- Regla: nada de la ciudad sube por encima del borde, para que desde la pista la silueta del domo quede limpia. Con la cámara baja (`pista` en el shader) la ciudad se vela con bruma y baja de luz.
