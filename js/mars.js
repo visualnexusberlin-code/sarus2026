@@ -22,6 +22,8 @@ const MARS_R = 3389500;
 
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
+import { CIUDAD2 } from './salas.js';
+import { buildMole } from './mole.js';
 function h2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
 function vn(x, z) { const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz; const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz); return lerp(lerp(h2(ix, iz), h2(ix + 1, iz), ux), lerp(h2(ix, iz + 1), h2(ix + 1, iz + 1), ux), uz); }
 function fbm(x, z, o = 4) { let a = 0, w = 0.5, t = 0; for (let i = 0; i < o; i++) { a += vn(x, z) * w; t += w; x = x * 2.03 + 3.1; z = z * 2.03 + 1.7; w *= 0.5; } return a / t; }
@@ -404,6 +406,9 @@ export function buildMars(def, { world, own, srcMat }) {
     for (const k of Object.keys(G1)) { if (!G1[k].length) continue; const list = G1[k].map((g) => { for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a); return g; });
       const mg = mergeGeometries(list, false); list.forEach((g) => g.dispose()); const m = new THREE.Mesh(mg, mats[k]); m.receiveShadow = k !== 'lamp'; m.castShadow = false; m.name = 'base_' + k; world.add(m); own.push(mg, mats[k]); }
   }
+
+  // ── Moles del horizonte (mole.js): una al este, con el sol de cara, sobre la recta de salida; otra al oeste, a contraluz ──
+  if (CIUDAD2) for (const [mx, mz, f, sc, sd] of [[2620, 1010, [-0.97, -0.24], 1, 7], [-2050, -1330, [0.95, 0.3], 0.9, 23]]) { let lo = 1e9; for (const [dx, dz] of [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300], [0, 700], [0, -700]]) lo = Math.min(lo, ground(mx + dx, mz + dz)); buildMole(world, own, { x: mx, z: mz, y: lo + 165 * sc, ry: Math.atan2(f[0], f[1]), s: sc, seed: sd }); }
 
   // ── Viento: velos de polvo y remolinos ──
   const dust = new MarsDust(world, track, ground, nOut);
