@@ -18,6 +18,8 @@ import { deformGeometry, deckMaterial, guardMaterial, reflectorMaterial, amberGu
 import { buildRaceRings } from './rings.js';
 import { tubeMaterial } from './enceladus.js';
 import { QUALITY } from './quality.js';
+import { CIUDAD2 } from './salas.js';
+import { grabadoTexture, GRAB_GLSL, conGrabado } from './grabado.js';
 
 // Silueta de la referencia en píxeles (234×128), recorrida en el sentido de carrera.
 // La horquilla izquierda se completa a mano (el contorno digitalizado la cerraba antes de la punta).
@@ -162,13 +164,13 @@ function concreteMaterial(uni, opts = {}) {
   const NH = 2;
   m.userData.holes = opts.holes || [];
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uT = uni.uT;
+    sh.uniforms.uT = uni.uT; if (CIUDAD2) { sh.uniforms.uGrab = { value: grabadoTexture() }; sh.uniforms.uNave = uni.uNave; }
     sh.uniforms.uHoles = { value: [...m.userData.holes, ...Array(NH * 3).fill(0).map(() => new THREE.Vector4(0, 0, 0, -1))].slice(0, NH * 3) };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCu; varying vec3 vCW; attribute float aLow; varying float vLow; attribute float aDk; varying float vDk;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vCu = uv; vCW = (modelMatrix * vec4(transformed, 1.0)).xyz; vLow = aLow; vDk = aDk;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vCu; varying vec3 vCW; varying float vLow; varying float vDk; uniform float uT; uniform vec4 uHoles[${NH * 3}];
-      ${NOISE}`)
+      ${NOISE}${CIUDAD2 ? GRAB_GLSL + '\n uniform vec2 uNave;' : ''}`)
       .replace('void main() {', 'void main() {\n  vec3 cGlow = vec3(0.0); float cSeam = 0.0;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         // huecos rectangulares (bocas de las galerías en el pozo): centro+semiancho, derecha, tangente hacia fuera+cota baja, cota alta
@@ -251,13 +253,22 @@ function concreteMaterial(uni, opts = {}) {
           float rw = max(0.35, fw * 0.9);
           float rd = (1.0 - smoothstep(rw * 0.6, rw, abs(rr - 20.0))) * 0.35 / rw;
           cGlow += vec3(0.9, 0.95, 1.0) * rd * mix(1.0 - smoothstep(0.45, 0.6, abs(fract(u / 3.0) - 0.5) * 3.0), 0.4, smoothstep(0.25, 0.9, fw)) * 2.4;` : ''}
+          ${CIUDAD2 ? `{   // relieve menudo (grabado.js): bandas, bloques y ranuras; brasas en los nichos y luz de fuga
+            vec3 gnW = normalize(cross(dFdx(vCW), dFdy(vCW))); grabado(vec2(s, u${opts.ceil ? ' * 1.0 + 17.0' : ''}), vCW, gnW, ${opts.floor ? '2.6' : '1.5'});
+            col *= mix(0.14, 2.7, grTone * grTone * 0.9 + grTone * 0.25);
+            vec3 fuga = mix(vec3(0.34, 0.72, 0.64), vec3(0.95, 0.5, 0.2), fz * 0.8);
+            // solo dentro de la misma galería: si por la pista queda mucho más lejos que en línea recta, es un muro visto por un hueco
+            float dsN = mod(s - uNave.x + uNave.y * 1.5, uNave.y) - uNave.y * 0.5, misma = smoothstep(1.9, 1.35, abs(dsN) / max(60.0, grDist));
+            cGlow += misma * grabFuga(fuga, ${opts.floor ? '0.5' : opts.rings ? '0.35' : '1.0'}) + vec3(1.0, 0.42, 0.12) * grEmb * (0.5 + 1.3 * mH(floor(vec2(s, u) / 14.0))) * 1.5;
+          }` : ''}
           diffuseColor.rgb = col;
         }`)
+      .replace('#include <normal_fragment_maps>', CIUDAD2 ? '#include <normal_fragment_maps>\n normal = grabNormal(normal);' : '#include <normal_fragment_maps>')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 1.0, cSeam);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += cGlow + diffuseColor.rgb * vec3(0.11, 0.11, 0.115);`);
   };
-  m.customProgramCacheKey = () => 'merCon' + (opts.ceil ? 'c' : '') + (opts.floor ? 'f' : '') + (opts.rings ? 'r' : '') + (opts.holes ? 'h' : '');
+  m.customProgramCacheKey = () => 'merCon' + (opts.ceil ? 'c' : '') + (opts.floor ? 'f' : '') + (opts.rings ? 'r' : '') + (opts.holes ? 'h' : '') + (CIUDAD2 ? 'G' : '');
   return m;
 }
 
@@ -436,7 +447,7 @@ export function buildMercury(def, { world, own, srcMat }) {
   const F = track.frame(), L = track.length;
   const P3 = (q, x = 0, h = 0) => { track.sample(q, F); return F.pos.clone().addScaledVector(F.right, x).addScaledVector(F.up, h); };
   const sOfF = (fr) => fr * L;
-  const uni = { uT: { value: 0 } };
+  const uni = { uNave: { value: new THREE.Vector2(0, 1e4) }, uT: { value: 0 } };
 
   // ── Muestras de la pista (cada 4 m) e índice espacial ──
   const smp = [];
@@ -753,6 +764,11 @@ export function buildMercury(def, { world, own, srcMat }) {
     sweepHall(a, b, (g) => [[-g.W + 6, g.H], [-g.W * 0.35, g.H + 4], [g.W * 0.35, g.H + 4], [g.W - 6, g.H]], CC, true);
     sweepHall(a, b, (g) => [[-g.W, -g.D], [g.W, -g.D]], CF, false);
   }
+  // rieles corridos: cornisas que fugan por los dos muros (solo donde la nave es ancha; en los túneles se recogen contra el muro)
+  if (CIUDAD2) for (const [a, b] of runs) for (const [hr, sal, al] of [[-30, 3.4, 2.2], [-11, 2.6, 1.3], [17, 3.2, 1.8], [31, 2.4, 1.0], [47, 3.8, 2.4], [66, 3, 1.6]]) for (const sd of [1, -1]) {
+    const prof = (g) => { const ok = sstep(33, 42, g.W) * (hr + al < g.H - 9 && hr > -g.D + 4 ? 1 : 0), x = g.W + 0.3, o = g.W - 0.2 - sal * ok, h = Math.max(-g.D, Math.min(g.H - 8, hr)), l = [[x, h], [o, h + 0.5], [o, h + al], [x, h + al + 0.2]]; return sd > 0 ? l : l.map(([q, w]) => [-q, w]).reverse(); };
+    sweepHall(a, b, prof, CW, false);
+  }
   // ── Relieve de las placas en los muros de todas las naves y galerías (hall/tunnel) ──
   // Cada placa de 12 × 9 m del hormigón (la misma rejilla que dibuja el shader: juntas cada 12 m de recorrido y 9 m de
   // altura desde el fondo) sale del muro hacia la pista una profundidad irregular. Solo se crean las caras frontales
@@ -911,6 +927,7 @@ export function buildMercury(def, { world, own, srcMat }) {
   const dodec = []; for (let k = 0; k <= N12; k++) { const a = -Math.PI / 2 + Math.PI / N12 + k * 2 * Math.PI / N12; dodec.push([Math.cos(a) * RV, TC + Math.sin(a) * RV]); }
   const FACE = 2 * TR * Math.tan(Math.PI / N12), PER = FACE * N12;
   const tubeM = tubeMaterial(uni, PER, FACE, { lampK: 1.0, lamp: [1.0, 0.72, 0.42], base: [0.3, 0.3, 0.29], low: [0.12, 0.12, 0.12], bounce: [0.16, 0.15, 0.14] }); own.push(tubeM);
+  if (CIUDAD2) conGrabado(tubeM, { p: 'vec2(vTu.y, vTu.x * 1.0 + 9.0)', prof: 0.9, tono: [0.3, 2.3], fuga: 'vec3(1.0, 0.6, 0.3)', k: 0.8, si: 'tIn * (1.0 - min(1.0, tLamp))' });
   const collar = (q, list, sc, depth, band = null) => {
     const pos = [], idx = [];
     const inner = dodec.map(([x, h]) => [x * sc, (h - TC) * sc + TC]), outer = dodec.map(([x, h]) => [x * (sc + 0.09), (h - TC) * (sc + 0.09) + TC]);
@@ -1089,7 +1106,7 @@ export function buildMercury(def, { world, own, srcMat }) {
   const prevS = new Map(), cd = new Map(), _hp = new THREE.Vector3();
   const fx = {
     t: 0, gates: rr.gates, zones,
-    update(dt) { this.t += dt; uni.uT.value = this.t; rr.update(dt); for (const [k, v] of cd) { if (v - dt <= 0) cd.delete(k); else cd.set(k, v - dt); } },
+    update(dt, cam, G) { this.t += dt; uni.uT.value = this.t; if (G?.ship) uni.uNave.value.set(G.ship.s, L); rr.update(dt); for (const [k, v] of cd) { if (v - dt <= 0) cd.delete(k); else cd.set(k, v - dt); } },
     passRings(ships, onPass) {
       for (const sh of ships) {
         if (sh.out || sh.dead > 0) { prevS.delete(sh); continue; }

@@ -616,7 +616,7 @@ CIRCUITS.push({
   atmosphere: {
     sunDir: new THREE.Vector3(0.42, 0.78, -0.46).normalize(),
     baseDensity: 0.00002, heightDensity: 0.00012, heightFalloff: 0.007, fogMax: 0.9,
-    exposure: 0.95, saturation: 0.6, redKeep: 0.8,
+    exposure: 0.95, saturation: CIUDAD2 ? 0.86 : 0.6, redKeep: 0.8,
     bloom: { strength: 0.6, radius: 0.62, threshold: 0.8 },
     sky: {
       horizon: [0.05, 0.048, 0.045], zenith: [0.0012, 0.0012, 0.0014], below: [0.04, 0.038, 0.036], zLow: -0.04, zHigh: 0.07,
