@@ -365,7 +365,7 @@ CIRCUITS.push({
   atmosphere: {
     sunDir: new THREE.Vector3(0.45, 0.2, -0.87).normalize(),
     baseDensity: 0.000016, heightDensity: 0.00011, heightFalloff: 0.0035, fogMax: 0.72,
-    exposure: 0.9, saturation: 0.72, redKeep: 0.4,
+    exposure: CIUDAD2 ? 1.0 : 0.9, saturation: CIUDAD2 ? 0.9 : 0.72, redKeep: 0.4,
     bloom: { strength: 0.4, radius: 0.55, threshold: 0.86 },
     sky: {
       horizon: [0.1, 0.095, 0.09], zenith: [0.004, 0.004, 0.007], below: [0.06, 0.058, 0.055], zLow: -0.05, zHigh: 0.35,
@@ -374,10 +374,11 @@ CIRCUITS.push({
     },
     clouds: null,
   },
-  light: { sun: 0xfff2e2, sunI: 3.0, hemiSky: 0x8a8578, hemiGround: 0x2a2724, hemiI: 0.35, env: 0.4 },
-  grade: { tint: [1.02, 1.0, 0.97], vignette: 0.45, grain: 0.035, contrast: 0.3 },
+  light: { sun: CIUDAD2 ? 0xfdf8f0 : 0xfff2e2, sunI: 3.0, hemiSky: CIUDAD2 ? 0x7d8590 : 0x8a8578, hemiGround: 0x2a2724, hemiI: 0.35, env: 0.4 },
+  grade: { tint: CIUDAD2 ? [0.99, 1.0, 1.02] : [1.02, 1.0, 0.97], vignette: 0.45, grain: 0.035, contrast: 0.3 },
   // agujas de la colonia de los anillos: ancladas a fragmentos, flotando sobre y bajo la lámina; ventanas, balizas, haces
-  skyline: { n: 20, near: 2600, far: 10000, sunBias: 0.35, h: [200, 650], drop: 1600, lift: 2600, free: true, color: 0x4c4842, rough: 0.6, metal: 0.55, lamp: 0xffa040, seed: 37,
+  skyline: CIUDAD2 ? null : { n: 20,   // con ?ciudad2 las agujas genéricas dejan sitio al astillero (cassini_astillero.js)
+   near: 2600, far: 10000, sunBias: 0.35, h: [200, 650], drop: 1600, lift: 2600, free: true, color: 0x4c4842, rough: 0.6, metal: 0.55, lamp: 0xffa040, seed: 37,
     windows: { color: 0xffc078, density: 0.18, k: 2.2 }, streak: [0.62, 0.6, 0.56], blink: true },   // el haz es solo de BELIAL
   paint: {
     edge: [1.0, 0.86, 0.6], chev: [0.95, 0.55, 0.2], lane: [0.88, 0.86, 0.82],

@@ -139,8 +139,14 @@ export class Pickups {
       const wq = Math.min(1, track.wAt ? track.wAt(ms) : 1);
       for (const x of C.lanes) this.items.push({ s: ms, x: x * wq, type: 'D', big: 1.6, active: true, t: 0, pop: 1, seed: Math.random() * 10, row: true });
     }
+    // filas con cohetes de doble impacto (CASSINI): púrpura a los lados y verde en el centro; vuelven a los 20 s
+    for (const ms of track.heavyRows || []) {
+      this.items = this.items.filter((i) => Math.abs(track.delta(i.s, ms)) > 26);
+      const wq = Math.min(1, track.wAt ? track.wAt(ms) : 1);
+      C.lanes.forEach((x, i) => this.items.push({ s: ms, x: x * wq, type: i === 1 ? 'G' : 'P', big: i === 1 ? 1 : 1.2, active: true, t: 0, pop: 1, seed: Math.random() * 10, row: i !== 1 }));
+    }
     this.megaRespawn = track.megaRespawn;
-    this.types = ['G', 'R', ...(this.mega || track.megaRows?.length ? ['B'] : []), ...(this.heavyItem ? ['P'] : []), ...(track.doubleRows?.length ? ['D'] : [])];
+    this.types = ['G', 'R', ...(this.mega || track.megaRows?.length ? ['B'] : []), ...(this.heavyItem || track.heavyRows?.length ? ['P'] : []), ...(track.doubleRows?.length ? ['D'] : [])];
     this.meshes = {};
     const geo = new THREE.IcosahedronGeometry(1.25, 3);
     const quad = new THREE.PlaneGeometry(1, 1);
@@ -202,7 +208,7 @@ export class Pickups {
         const d = tr.delta(sh.s, it.s);
         const big = it.big || 1;
         if (Math.abs(d) < sh.length * 0.5 + 1.2 * big && Math.abs(sh.x - it.x) < sh.halfWidthGeo + 1.3 * big) {
-          it.active = false; it.t = it.type === 'D' ? (this.track.doubleRespawn ?? 0.9) : it.type === 'B' ? megaRespawn : it.type === 'P' ? (CONFIG.heavy?.respawn ?? 45) : respawn;
+          it.active = false; it.t = it.type === 'D' ? (this.track.doubleRespawn ?? 0.9) : it.type === 'B' ? megaRespawn : it.type === 'P' ? (it.row ? 20 : CONFIG.heavy?.respawn ?? 45) : respawn;
           onPick?.(sh, it);
           break;
         }

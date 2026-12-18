@@ -3,6 +3,8 @@
 // el enjambre de fragmentos; hasta el horizonte, la lámina de anillos con sus bandas; al fondo, Saturno
 // (colores naturales: beige dorado apagado, bandas suaves; anillos crema, tostado y gris azulado).
 import { DECK_THIN } from './deckprofile.js';
+import { buildRaceRings } from './rings.js';
+import { buildAstillero } from './cassini_astillero.js';
 import * as THREE from 'three';
 import { reshapeLoop, mx } from './reshape.js';
 const MX = mx('cassini');                      // trazado en espejo (reshape.js)
@@ -237,12 +239,27 @@ export function buildCassini(def, { world, own, srcMat }) {
   }
 
   // ── Fragmentos del anillo: hielo sucio y roca (instancias) ──
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.02, flatShading: false });
+  const uniT = { value: 0 };
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: CIUDAD2 ? 0.55 : 0.82, metalness: 0.02, flatShading: false });
+  if (CIUDAD2) {   // hielo de anillo: borde azulado contra el cielo, cara al sol casi blanca con destellos, polvo oscuro en manchas
+    rockMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRP = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRP;\nfloat rh(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          { vec3 q = vRP * 3.0; float polvo = smoothstep(0.55, 0.8, rh(floor(q * 0.7)) * 0.5 + 0.5 * sin(vRP.x * 2.3 + sin(vRP.y * 3.1) * 2.0) * sin(vRP.z * 1.7));
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.4, 0.38), polvo * 0.75); }`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          { vec3 nv = normalize(vNormal); float fr = pow(1.0 - abs(dot(nv, normalize(vViewPosition))), 3.0);
+            totalEmissiveRadiance += vec3(0.16, 0.26, 0.4) * fr * 0.55;
+            float gl = step(0.985, rh(floor(vRP * 18.0))); totalEmissiveRadiance += vec3(1.0, 0.98, 0.95) * gl * 0.9 * max(0.0, dot(nv, vec3(0.0, 1.0, 0.0))); }`);
+    };
+    rockMat.customProgramCacheKey = () => 'casIce1';
+  }
   own.push(rockMat);
   const lo = QUALITY.lite ? 1 : 0;   // móvil: un nivel menos de subdivisión en cada roca (¼ de triángulos)
   const geoBig = [rockGeo(3 - lo, 1.3), rockGeo(3 - lo, 4.1), rockGeo(3 - lo, 7.7)], geoMid = [rockGeo(2 - lo, 2.2), rockGeo(2 - lo, 5.5)], geoSmall = [rockGeo(1 - lo, 3.3), rockGeo(1 - lo, 8.8)];
   [...geoBig, ...geoMid, ...geoSmall].forEach((gg) => own.push(gg));
-  const ICE = [[0.86, 0.83, 0.77], [0.78, 0.74, 0.66], [0.66, 0.63, 0.58], [0.9, 0.88, 0.84], [0.55, 0.52, 0.48], [0.74, 0.7, 0.62]];
+  const ICE = CIUDAD2 ? [[0.93, 0.94, 0.95], [0.84, 0.86, 0.88], [0.72, 0.72, 0.71], [0.97, 0.97, 0.96], [0.6, 0.57, 0.53], [0.88, 0.85, 0.8]] : [[0.86, 0.83, 0.77], [0.78, 0.74, 0.66], [0.66, 0.63, 0.58], [0.9, 0.88, 0.84], [0.55, 0.52, 0.48], [0.74, 0.7, 0.62]];
   const trackPts = []; for (let s = 0; s < L; s += 14) { track.sample(s, F); trackPts.push([F.pos.x, F.pos.y, F.pos.z]); }
   const nearTrack = (x, z) => { let d = Infinity, yy = 0; for (const [px, py, pz] of trackPts) { const q = (px - x) ** 2 + (pz - z) ** 2; if (q < d) { d = q; yy = py; } } return [Math.sqrt(d), yy]; };
   const spin = [];      // fragmentos grandes que giran lentamente
@@ -273,6 +290,7 @@ export function buildCassini(def, { world, own, srcMat }) {
     });
   };
   const rot3 = () => [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
+  if (CIUDAD2) buildAstillero({ world, own, centro: centroid, rMax, satDir: SAT_DIR, ringY: RING_Y, lejos: (x, z) => nearTrack(x, z)[0], uT: uniT, rocas: anchors });
   // anclajes
   instanced(geoBig, anchors.map(([c, R]) => [c, R, rot3()]), true);
   // enjambre cercano bajo la pista y alrededor (capa fina)
@@ -403,11 +421,19 @@ export function buildCassini(def, { world, own, srcMat }) {
     const st = new THREE.Points(gg, sm); st.frustumCulled = false; st.renderOrder = -2; world.add(st); own.push(gg, sm);
   }
 
+  // ── Salsa de carrera (dic. 2026, Dear): dos anillos de restauración, dos filas de tres turbos azules y dos filas con
+  // cohetes de doble impacto. Todo en rectas o curvas abiertas, lejos de la parrilla y de la esfera azul de la recta larga ──
+  const rr = buildRaceRings(world, track, [1010, 3990].map((q) => track.wrap(q * L / 5724)), own, { R: 30, lift: 8, color: [1.0, 0.82, 0.55] });
+  track.megaRows = [1500, 4520].map((q) => track.wrap(q * L / 5724));
+  track.heavyRows = [690, 3270].map((q) => track.wrap(q * L / 5724));
+
   // ── Animación: fragmentos sueltos que rotan y flotan ──
   const fx = {
-    t: 0,
+    t: 0, gates: rr.gates,
+    passRings: (ships, onPass) => rr.passRings(ships, onPass),
+    reset() { rr.reset(); },
     update(dt) {
-      this.t += dt;
+      this.t += dt; rr.update(dt); uniT.value = this.t;
       for (const s of spin) { s.m.rotation.x += s.w.x * dt; s.m.rotation.y += s.w.y * dt; s.m.rotation.z += s.w.z * dt; s.m.position.y = s.y0 + Math.sin(this.t * 0.12 + s.ph) * 3; }
       saturn.rotation.y += dt * 0.002;
     },

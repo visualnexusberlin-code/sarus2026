@@ -470,3 +470,8 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - `js/miranda_base.js` (`buildCorona`, desde `buildMiranda`, solo calidad completa): un único hábitat asomado al borde de Verona Rupes, ~2,3 km al este de la recta. Inspirado en el domo de OLYMPUS pero de otra familia: 24 nervios-hoja alrededor de una cúpula baja de paneles de hielo, óculo y aguja; casco en peonza bajo la mitad que vuela; ciudad colgada en la pared con espina central y dos ascensores hasta el fondo (−4200); zócalo de anillos y calzada de luz hasta la pista.
 - `miranda.js` expone `cara(x, z, y)`: punto de la pared del acantilado a una cota (misma deformación que la malla).
 - Una malla, +17k triángulos dibujados; trazado y hash sin cambios; versión ligera intacta.
+
+## CASSINI · astillero, hielo y salsa de carrera (18 dic. 2026)
+- **Juego (todas las calidades):** dos anillos de restauración (m 1010 y 3990), dos filas de tres turbos azules (`track.megaRows`, m 1500 y 4520) y dos filas de cohetes de doble impacto (`track.heavyRows`, m 690 y 3270: púrpura a los lados, verde en medio; reaparecen a los 20 s). `pickups.js` admite ahora `track.heavyRows`.
+- **Vista (solo calidad completa):** `js/cassini_astillero.js` sustituye a las agujas genéricas del horizonte (skyline nulo con ?ciudad2): un dique anular de 1,4 km con un casco a medio forrar, grúas y chispas de soldadura, y dos estaciones-huso con discos y naves amarradas. Rocas de hielo (borde azulado, destellos, polvo); grado de color menos sepia.
+- Trazado y hash sin cambios; nada invade la pista; +4 % de triángulos en las vistas con astillero.
