@@ -16,6 +16,8 @@ import { buildRaceRings } from './rings.js';
 import { TILE, BAKE, gpuBake } from './miranda.js';
 import { QUALITY } from './quality.js';
 import { facadeShader } from './skyline.js';
+import { CIUDAD2 } from './salas.js';
+import { conGrabado } from './grabado.js';
 
 // Trazado (px del plano). Salida hacia el noreste: primera curva, subida, curva del fondo del cráter,
 // boca A, caverna (entrada, horquilla, salida), túnel largo, boca B, chicane, curva del puerto, última curva
@@ -66,8 +68,9 @@ function rockMaterial(tex, center, cave = false) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uRock = { value: tex }; sh.uniforms.uC = { value: center }; sh.uniforms.uCaps = { value: m.userData.caps || [0, 0, 0, 0].map(() => new THREE.Vector4(0, -1e6, 0, 0)) };
     sh.uniforms.uLamps = { value: cave.lamps || [new THREE.Vector4(0, -1e6, 0, 1)] };
-    const NL = (cave.lamps || [0]).length;
-    const hdr = `varying vec3 vRW; varying vec3 vRN; uniform sampler2D uRock; uniform vec3 uC; uniform vec4 uLamps[${NL}]; uniform vec4 uCaps[4];
+    const NL = (cave.lamps || [0]).length, LZ = m.userData.luces || [];
+    if (LZ.length) sh.uniforms.uLuz = { value: LZ };
+    const hdr = `varying vec3 vRW; varying vec3 vRN; ${LZ.length ? `uniform vec4 uLuz[${LZ.length}];` : ''} uniform sampler2D uRock; uniform vec3 uC; uniform vec4 uLamps[${NL}]; uniform vec4 uCaps[4];
       float rh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float rn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(rh(i), rh(i+vec2(1,0)), f.x), mix(rh(i+vec2(0,1)), rh(i+vec2(1,1)), f.x), f.y); }`;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRW; varying vec3 vRN;')
@@ -140,9 +143,12 @@ function rockMaterial(tex, center, cave = false) {
           for (int i = 0; i < ${NL}; i++) { vec3 d = uLamps[i].xyz - vRW; float l2 = dot(d, d); float r = uLamps[i].w;
             float lam = max(dot(rNw, normalize(d)), 0.0) * 0.8 + 0.2;
             acc += lam * r * r / (l2 + r * r * 0.3) * (i % 2 == 0 ? vec3(1.0, 0.72, 0.42) : vec3(0.55, 0.8, 1.0)); }
-          totalEmissiveRadiance += diffuseColor.rgb * acc * 0.16; }` : ''}`);
+          totalEmissiveRadiance += diffuseColor.rgb * acc * 0.16; }` : ''}
+        ${LZ.length ? `{ vec3 acc = vec3(0.0);   // focos de los mástiles de la explotación: charcos de luz cálida en el regolito
+          for (int i = 0; i < ${LZ.length}; i++) { vec3 d = uLuz[i].xyz - vRW; float l2 = dot(d, d), r = uLuz[i].w; acc += (max(dot(rNw, normalize(d)), 0.0) * 0.85 + 0.15) * r * r / (l2 + r * r * 0.25) * exp(-l2 / (r * r * 9.0)); }
+          totalEmissiveRadiance += diffuseColor.rgb * acc * vec3(1.0, 0.7, 0.42) * 1.9; }` : ''}`);
   };
-  m.customProgramCacheKey = () => (cave ? 'phCave' + (cave.lamps || []).length : 'phRock') + '6';
+  m.customProgramCacheKey = () => (cave ? 'phCave' + (cave.lamps || []).length : 'phRock') + '6' + (m.userData.luces?.length || 0);
   return m;
 }
 
@@ -175,10 +181,13 @@ function tunnelMaterial(uni, tint) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.9, tSeam);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += ${'vec3(' + tint.map((v) => v.toFixed(3)).join(',') + ')'} * tStrip * (1.6 + 5.0 * tPulse);
-        totalEmissiveRadiance += vec3(0.02, 0.022, 0.026) * (1.0 - tSeam);`);
+        totalEmissiveRadiance += vec3(0.02, 0.022, 0.026) * (1.0 - tSeam);
+        ${CIUDAD2 ? `{ float dm = 1e5; ${[0, 1, 2, 3].map((i) => `dm = min(dm, abs(vTu.x - uStrip${i}));`).join(' ')}   // las tiras bañan la chapa que tienen al lado y descubren el relieve
+          totalEmissiveRadiance += diffuseColor.rgb * ${'vec3(' + tint.map((v) => v.toFixed(3)).join(',') + ')'} * (exp(-dm / 2.2) * 2.2 + exp(-dm / 9.0) * 0.5) * (1.0 - tStrip) * (0.85 + 0.6 * tPulse); }` : ''}`);
     sh.fragmentShader = sh.fragmentShader.replace('varying vec2 vTu; uniform float uT;', `varying vec2 vTu; uniform float uT;\n      ${uni.strips.map((v, i) => `const float uStrip${i} = ${v.toFixed(3)};`).join(' ')}`);
   };
-  m.customProgramCacheKey = () => 'phTun' + tint.join(',') + uni.strips.join(',');
+  m.customProgramCacheKey = () => 'phTun' + tint.join(',') + uni.strips.join(',') + (CIUDAD2 ? 'c2' : '');
+  if (CIUDAD2) conGrabado(m, { p: 'vec2(vTu.y, vTu.x + 7.0) * 0.9', prof: 1.4, tono: [0.15, 2.2], fuga: 'vec3(' + tint.map((v) => (v * 0.6).toFixed(3)).join(',') + ')', k: 0.12, emb: 0.8, si: '(1.0 - tStrip)', brasa: 'vec3(' + tint.map((v) => v.toFixed(3)).join(',') + ')' });
   return m;
 }
 
@@ -601,6 +610,21 @@ export function buildPhobos(def, { world, own, srcMat, renderer }) {
     for (const side of [-1, 1]) { const p = F.pos.clone().addScaledVector(rt, side * 30).addScaledVector(fw, -3); p.y += TH + 8; lamps.push(p.clone()); const lg = new THREE.BoxGeometry(2.4, 1.2, 2.4); lg.translate(p.x, p.y, p.z); arch.warm.push(lg); }
   }
 
+  // ── Mástiles de focos a lo largo de la pista al aire (?ciudad2): sin ellos, la cara de noche quedaba negra ──
+  if (CIUDAD2) {
+    const luces = [];
+    for (let s = 60, k = 0; s < L - 60 && luces.length < 22; s += 300, k++) {
+      if (zone(s) !== 0 || zone(s - 80) !== 0 || zone(s + 80) !== 0) continue;
+      track.sample(s, F); const sd = k % 2 ? 1 : -1, base = F.pos.clone().addScaledVector(F.right, sd * (17.6 * track.wAt(s) + 24)); base.y = terrain(base.x, base.z);
+      const up = base.clone().sub(MC0).normalize(), top = base.clone().addScaledVector(up, 34), head = top.clone().addScaledVector(F.right, -sd * 7);
+      const pole = new THREE.CylinderGeometry(0.5, 0.9, 36, 8); pole.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up)); pole.translate(...base.clone().addScaledVector(up, 16).toArray()); arch.metal.push(pole);
+      const arm = new THREE.BoxGeometry(0.6, 0.6, 8); arm.lookAt(F.right); arm.translate(...top.clone().addScaledVector(F.right, -sd * 3.5).toArray()); arch.metal.push(arm);
+      const lg = new THREE.BoxGeometry(3.2, 0.8, 2.2); lg.translate(head.x, head.y, head.z); arch.warm.push(lg);
+      const bk = new THREE.BoxGeometry(0.8, 0.8, 0.8); bk.translate(...top.clone().addScaledVector(up, 2).toArray()); arch.blink.push(bk);
+      luces.push(new THREE.Vector4(head.x, head.y - 4, head.z, 62));
+    }
+    rock.userData.luces = luces;
+  }
   // ── Caverna: bóveda elíptica excavada (rocosa, con agujeros donde entran los túneles), suelo, módulos, focos ──
   const holes = [];
   for (const s of [hIn, hOut]) { track.sample(s, F); holes.push(new THREE.Vector4(F.pos.x, F.pos.y + TH / 2, F.pos.z, 30)); }
