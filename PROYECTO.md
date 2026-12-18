@@ -491,3 +491,8 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 ## PARRILLA según la carrera anterior (18 dic. 2026)
 - Dear: «siempre están en la pole las mismas naves». Los rivales salen en el orden en que acabaron la carrera anterior (sin carrera previa, sorteo). El jugador mantiene su casilla (8º).
 - La pericia de las IA ya no depende de la casilla: el mismo abanico de valores (misma dificultad) se reparte al azar cada carrera, para que la pole no garantice repetir victoria. Gancho de prueba `__srs.resetRace()`.
+
+## ARCADIA · Tierra futura, primer paso (18 dic. 2026)
+- Solo ?ciudad2. `js/arcadia_verde.js`: el lomo de los cinco monolitos (losas lisas con rótulo y sus piezas) se sustituye por torres jardín de tres hojas escalonadas sobre la misma huella: muro cortina claro (curtainWall), jardines en altura cada ~140 m con losa volada, canto de luz, árboles y verde colgante, cubiertas plantadas, mástil en la hoja central y podio verde. La rampa curva de lanzamiento se queda (los cohetes salen igual).
+- Fachadas de la ciudad (facadeMaterial, ciudad2): cubiertas con jardín (56 %), placas solares (30 %) o terraza clara.
+- Trazado idéntico, sin invasión, ligera sin cambios, +9 % triángulos.

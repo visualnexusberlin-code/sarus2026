@@ -177,7 +177,12 @@ export function facadeMaterial(base) {
           }
           // zócalo más oscuro y oclusión al pie de cada planta baja (una franja de 4 m sobre el terreno local no se conoce: se usa la cota absoluta baja)
           diffuseColor.rgb *= 1.0 - 0.18 * (1.0 - smoothstep(-40.0, -10.0, vCfW.y));
-        }
+        }${D ? ` else if (Nw.y > 0.6) {
+          // cubiertas de la Tierra futura: jardín (algo más de la mitad), placas solares o terraza clara
+          float rs = fract(h * 17.3), wr = fwidth(vCfW.x), lejos = smoothstep(0.6, 2.5, wr);
+          if (rs < 0.56) { float n = mix(cfh(floor(vCfW.xz / 2.5) + floor(h * 71.0)), 0.5, lejos); diffuseColor.rgb = mix(vec3(0.16, 0.27, 0.1), vec3(0.3, 0.4, 0.16), n); }
+          else if (rs < 0.86) { vec2 g = fract(vCfW.xz / vec2(2.2, 1.2)); float lw = (1.0 - smoothstep(0.0, 0.08 + wr, min(g.x, g.y))) * (1.0 - lejos); diffuseColor.rgb = mix(vec3(0.05, 0.08, 0.13), vec3(0.45, 0.45, 0.43), lw * 0.7 + 0.12 * lejos); fcGlass = 0.35; }
+        }` : ''}
       }
       ${WEATHER}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.08, fcGlass);')
