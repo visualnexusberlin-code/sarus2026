@@ -5,8 +5,7 @@
 //  de rejilla hexagonal sobre toda la isla. Fondo: espacio, con la Tierra y la Luna.
 // ─────────────────────────────────────────────────────────────
 import { DECK_SOLID } from './deckprofile.js';
-import { buildPuerto } from './itaka_puerto.js';
-import { conGrabado } from './grabado.js';
+import { buildPuerto, buildSede } from './itaka_puerto.js';
 import { CIUDAD2 } from './salas.js';
 import * as THREE from 'three';
 import { reshapeLoop, mx } from './reshape.js';
@@ -360,6 +359,11 @@ export function buildItaka(def, { world, own, srcMat }) {
     }
     console.info(`[SRS] NUEVA ITAKA: sede con ${n} pabellones${placed.length > n ? ' y torre de control' : ''}`);
   }
+
+  // faro de la sede y paseo del borde con miradores (solo ?ciudad2; antes del bosque, que respeta sus sitios)
+  if (CIUDAD2) { const lc = {}, P = new THREE.Vector3();
+    buildSede({ world, own, c: centroid, R: R_I, ground, track, uT: space_uT, spots: hqSpots,
+      libre: (x, z, r) => { track.locate(P.set(x, ground(x, z), z), lc); if (!lc.far && lc.dist < r + 45) return false; return !hqSpots.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + r + 12); } }); }
 
   // bosques: pinos y frondosos
   {
