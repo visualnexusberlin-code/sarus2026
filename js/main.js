@@ -53,6 +53,7 @@ import { buildHelix, helixSunDir } from './helix.js';
 import { buildLuna } from './luna.js';
 import { CIUDAD2 } from './salas.js';
 import { buildTorresJardin } from './arcadia_verde.js';
+import { pylonMaterial } from './landscape.js';
 import { buildSelene } from './selene.js';
 import { buildDeckDetail } from './deckdetail.js';
 import { chunkWorld, thinInstances } from './chunks.js';
@@ -714,7 +715,7 @@ function buildCircuit(def) {
   pads.sort((a, b) => a.id - b.id);
   // ARCADIA ?ciudad2: cajas de cada monolito (todas sus piezas) para levantar en su sitio una torre jardín
   const monos = new Map();
-  if (arcadia && CIUDAD2) circuit.traverse((o) => { const m = o.isMesh && normName(o).match(/^MONOLITH (\d+) \| (.*)/); if (!m) return; const b = monos.get(+m[1]) || { id: +m[1], box: new THREE.Box3(), parts: [] }; b.box.union(new THREE.Box3().setFromObject(o)); b.parts.push(m[2]); monos.set(+m[1], b); });
+  if (arcadia && CIUDAD2) circuit.traverse((o) => { const m = o.isMesh && normName(o).match(/^MONOLITH (\d+) \| (.*)/); if (!m || !/dark backbone/.test(m[2])) return; const b = new THREE.Box3().setFromObject(o); b.min.z -= 170; monos.set(+m[1], { id: +m[1], box: b }); });   // la torre crece detrás del lomo: la rampa curva sigue saliendo por delante
   if (monos.size) buildTorresJardin({ world, own, monos: [...monos.values()] });
 
   // Arbolado (antes de fusionar: necesita el terreno con sus matrices)
@@ -754,7 +755,8 @@ function buildCircuit(def) {
         const k = r + '|' + src.uuid;
         if (!ruleCache.has(k)) {
           let c;
-          if (typeof col === 'object') c = paintedMaterial(baseMat(src), col.paint, col.cell);
+          if (col?.pilon) c = pylonMaterial(baseMat(src));
+          else if (typeof col === 'object') c = paintedMaterial(baseMat(src), col.paint, col.cell);
           else { c = baseMat(src).clone(); c.color.setHex(col); c.map = null; c.metalnessMap = null; c.metalness = Math.min(c.metalness, 0.12); c.roughness = Math.max(c.roughness, 0.6); }
           own.push(c); ruleCache.set(k, c);
         }
@@ -794,7 +796,7 @@ function buildCircuit(def) {
     if (!o.isMesh || keep.has(o)) return;
     const n = normName(o);
     if (def.city === 'luna' && (land.includes(o) || /^(LAND|COAST|CITY|MONOLITH)/.test(n))) { toRemove.push(o); return; }   // base minera: terreno y piezas propios (luna.js); la pista ya se ha calculado con los de siempre
-    if (arcadia && CIUDAD2 && /^MONOLITH/.test(n) && !/curved launch ribbon|ground plant/.test(n)) { toRemove.push(o); return; }   // ?ciudad2: el lomo y sus piezas dejan sitio a la torre jardín (arcadia_verde.js)
+    if (arcadia && CIUDAD2 && /^MONOLITH/.test(n) && !/curved launch ribbon|ground plant|designation/.test(n)) { toRemove.push(o); return; }   // ?ciudad2: el lomo y sus piezas dejan sitio a la torre jardín (arcadia_verde.js)
     if (/^TECH \| guiding edge light/.test(n)) { toRemove.push(o); return; }   // duplicaba la línea luminosa (parpadeo)
     const g = o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);

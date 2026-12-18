@@ -19,9 +19,9 @@ export function buildTorresJardin({ world, own, monos }) {
     const P = (u, v) => (largo ? [cx + v, cz + u] : [cx + u, cz + v]);   // u a lo largo de la losa, v a lo ancho
     // podio plantado: el pie de la torre sale de un jardín, no del asfalto
     { const [x, z] = P(0, 0); caja(S, A * 1.5, 10, L * 1.08, x, y0, z, rot); const g = new THREE.BoxGeometry(A * 1.42, 1.4, L * 1.02); g.rotateY(rot); g.translate(x, y0 + 10.7, z); verde(g); }
-    const hojas = [[-1, 0.8, 0.1], [0, 1.0, -0.12], [1, 0.9, 0.14]];
+    const hojas = [[-1, 0.78, 0.12], [0, 0.9, -0.1], [1, 1.0, 0]];   // la hoja delantera, alineada con el lomo, sube hasta el arranque de la rampa
     for (const [k, fh, dv] of hojas) {
-      const lu = L / 3 * 1.06, au = A * (k === 0 ? 0.95 : 0.78), hu = (H - y0) * fh, [x, z] = P(k * L / 3, dv * A), top = y0 + hu;
+      const lu = L / 3 * 1.06, au = A * (k === 1 ? 1.0 : 0.8), hu = (H - y0) * fh, [x, z] = P(k * L / 3, dv * A), top = y0 + hu;
       let y = y0 + 10, piso = 0;
       while (y < top - 30) {
         const tramo = Math.min(140 - piso * 6, top - y), cuerpo = tramo - 24;
@@ -43,14 +43,14 @@ export function buildTorresJardin({ world, own, monos }) {
       caja(S, au * 1.04, 3, lu * 1.02, x, y, z, rot);
       { const g = new THREE.BoxGeometry(au * 0.96, 1.2, lu * 0.94); g.rotateY(rot); g.translate(x, y + 3.4, z); verde(g); }
       caja(Lz, au * 1.05, 0.5, lu * 1.03, x, y + 2.4, z, rot);
-      if (k === 0) { caja(S, 4, 140, 4, x, y + 3, z); caja(Lz, 7, 3, 7, x, y + 143, z); }   // mástil con baliza
+      if (k === 1) { caja(S, 4, 140, 4, x, y + 3, z); caja(Lz, 7, 3, 7, x, y + 143, z); }   // mástil con baliza
     }
     n++;
   }
   if (!n) return null;
   const mk = (arr) => { arr = arr.map((q) => { if (!q.index) return q; const h = q.toNonIndexed(); q.dispose(); return h; }); const g = mergeGeometries(arr, false); arr.forEach((q) => q.dispose()); g.computeBoundingSphere(); own.push(g); return g; };
   // muro cortina de día: paneles marfil, vidrio azul verdoso, ventanas apenas encendidas
-  const wm = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, roughness: 0.6, metalness: 0.15, envMapIntensity: 0.9 });
+  const wm = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, roughness: 0.6, metalness: 0.05, envMapIntensity: 0.6 });
   curtainWall(wm, { panel: [0.62, 0.6, 0.55], pier: [0.78, 0.76, 0.7], glass: [0.05, 0.11, 0.13], dust: [0.5, 0.5, 0.45], dustK: 0.1, roof: [0.5, 0.5, 0.47],
     warm: [0.5, 0.42, 0.3], cool: [0.4, 0.5, 0.55], coolK: 0.4, floor: 4.2, plinth: 9, attr: true, groundY: null, key: 'arcadiaVerde' });
   const sm = new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.55, metalness: 0.1 });

@@ -79,11 +79,11 @@ export const CIRCUITS = [
     // con el sol más bajo y cálido, bruma de miel hacia el sol que recorta torres y megaestructuras, verdes apagados.
     atmosphere: {
       sunDir: new THREE.Vector3(0.42, 0.3, -0.86).normalize(),
-      baseDensity: 0.000085, heightDensity: 0.00019, heightFalloff: 0.003, fogMax: 0.82,
+      baseDensity: CIUDAD2 ? 0.00007 : 0.000085, heightDensity: 0.00019, heightFalloff: 0.003, fogMax: CIUDAD2 ? 0.78 : 0.82,   // ?ciudad2: aire algo más limpio,
       exposure: 0.82, saturation: 1.12,
       bloom: { strength: 0.3, radius: 0.55, threshold: 0.92 },
       sky: {
-        horizon: [0.92, 0.76, 0.54], zenith: [0.13, 0.3, 0.56], below: [0.18, 0.3, 0.36], zLow: -0.02, zHigh: 0.55,
+        horizon: CIUDAD2 ? [0.88, 0.78, 0.62] : [0.92, 0.76, 0.54], zenith: [0.13, 0.3, 0.56], below: [0.18, 0.3, 0.36], zLow: -0.02, zHigh: 0.55,
         glowMix: { color: [1.0, 0.76, 0.46], exp: 4, k: 0.5 },
         glow: [1.0, 0.72, 0.4], glowK: 0.22, glowExp: 6,
         haloCol: [1.0, 0.9, 0.72], halo: 0.3, haloExp: 60,
@@ -91,7 +91,8 @@ export const CIRCUITS = [
       },
       clouds: { scale: 1.2, cover: 0.56, opacity: 0.62, light: [1.03, 0.95, 0.85], shadow: [0.5, 0.55, 0.64] },
     },
-    skyline: { n: 46, near: 1300, far: 8500, sunBias: 0.55, h: [260, 980], color: 0x59606a, rough: 0.85, lamp: 0xff4a22, blink: true, seed: 3,
+    // ?ciudad2 (Tierra futura): las megaestructuras lejanas, más claras y con balizas blancas fijas en lugar de rojas que parpadean
+    skyline: { n: 46, near: 1300, far: 8500, sunBias: 0.55, h: [260, 980], color: CIUDAD2 ? 0x8a9796 : 0x59606a, rough: 0.85, lamp: CIUDAD2 ? 0xfff2dc : 0xff4a22, blink: !CIUDAD2, seed: 3,
       windows: { color: 0xffcf96, density: 0.12, k: 1.3 }, streak: [0.66, 0.66, 0.64] },   // megaestructuras de la costa en la bruma
     light: { sun: 0xffd29c, sunI: 3.3, hemiSky: 0xa4bcd6, hemiGround: 0x4b5430, hemiI: 0.6, env: 0.8 },
     grade: { tint: [1.04, 1.0, 0.93], vignette: 0.34, grain: 0.028, contrast: 0.32 },
@@ -104,11 +105,12 @@ export const CIRCUITS = [
     pad: 0xc9c3b7,
     // Recoloreado de piezas del GLB: [regex del objeto, regex del material, color | {paint:[…], cell}]
     recolor: [
-      [/^LAND \| utility/, /Charcoal/, { paint: [0xbdb6aa, 0xa89c88, 0x9a7b68, 0x8798a0, 0xb6a785], cell: 36 }],
-      [/^Pylon/, /Charcoal/, 0x8f6a58],
-      [/^Pylon/, /Ash concrete/, 0xaaa290],
+      [/^LAND \| utility/, /Charcoal/, { paint: CIUDAD2 ? [0xd9d5cc, 0xc3c8c6, 0x9fb2b6, 0xb7c2ad, 0xe4dfd4] : [0xbdb6aa, 0xa89c88, 0x9a7b68, 0x8798a0, 0xb6a785], cell: 36 }],   // ?ciudad2: sin el marrón de caja de madera
+      [/^Pylon/, /Charcoal/, CIUDAD2 ? { pilon: true } : 0x8f6a58],   // ?ciudad2: fuste marfil con anillos de luz (antes, poste herrumbre de andamio)
+      [/^Pylon/, /Ash concrete/, CIUDAD2 ? 0xc9ccca : 0xaaa290],
       [/^Cantilever rib/, /Ash concrete/, 0x2b93a8],
       [/^Deck expansion joint/, /Charcoal/, 0xeae4d6],
+      ...(CIUDAD2 ? [[/^MONOLITH \d+ \| curved launch ribbon/, /./, { pilon: true }]] : []),   // ?ciudad2: rampas de lanzamiento marfil con anillos de luz, delante de las torres jardín
       [/^MONOLITH/, /Charcoal/, { paint: [0xb1a99b, 0xa08f77, 0x8796a0, 0x9c7c69, 0xaea081], cell: 240 }],
       [/^MONOLITH/, /Ash concrete/, 0xa59b88],
       [/^MONOLITH/, /Pale mineral/, 0xc6bfb1],
@@ -116,7 +118,7 @@ export const CIRCUITS = [
       [/^PITS/, /Charcoal/, 0xe8e2d6],
       [/^PITS/, /Ash concrete/, 0xf2b33d],
       [/^Sector/, /Charcoal/, 0xf4f1ea],
-      [/^Sector/, /Ash concrete/, 0x8a7e72],
+      [/^Sector/, /Ash concrete/, CIUDAD2 ? 0xcfd6d4 : 0x8a7e72],   // ?ciudad2: módulos de servicio claros (antes, cajas de madera)
       [/^(OVERPASS|TECH|TRACK)/, /Charcoal/, 0xb4b8bc],
       [/^OVERPASS/, /Ash concrete/, 0xd9c7a4],
       [/^GUARD/, /./, 0xd9d6cf],

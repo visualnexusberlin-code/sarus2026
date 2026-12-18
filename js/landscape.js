@@ -391,3 +391,28 @@ export function plantTrees(parent, landMeshes, track, count = 2600) {
   parent.add(group);
   return { group, count: spots.length };
 }
+
+// ── ARCADIA ?ciudad2: pilones de la pista. Fuste marfil satinado, junta oscura al pie y anillos de luz cian cada 32 m
+// (antes, postes color herrumbre que se leían como andamio). Los anillos solo en caras verticales; se apagan de lejos. ──
+export function pylonMaterial(base) {
+  const m = base.clone();
+  m.map = null; m.metalnessMap = null; m.roughnessMap = null; m.normalMap = null;
+  m.color.setRGB(0.86, 0.85, 0.81); m.metalness = 0.2; m.roughness = 0.42; m.emissive.setRGB(0, 0, 0);
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPyW; varying vec3 vPyN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPyW = (modelMatrix * vec4(transformed, 1.0)).xyz; vPyN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPyW; varying vec3 vPyN;')
+      .replace('void main() {', 'void main() {\n float pyRing = 0.0;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { float wall = 1.0 - smoothstep(0.4, 0.7, abs(normalize(vPyN).y));
+        float fy = vPyW.y / 32.0, wy = fwidth(fy), f = abs(fract(fy) - 0.5) * 2.0;
+        pyRing = wall * (smoothstep(0.955 - wy, 0.955 + wy, f)) * (1.0 - smoothstep(0.08, 0.25, wy));
+        float seam = wall * smoothstep(0.88 - wy, 0.88 + wy, f) * (1.0 - pyRing);
+        diffuseColor.rgb *= 1.0 - 0.35 * seam;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.21, 0.22), 1.0 - smoothstep(-44.0, -36.0, vPyW.y));   // junta oscura al pie
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.08, 0.09), pyRing); }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.25, 1.6, 1.5) * pyRing;');
+  };
+  m.customProgramCacheKey = () => 'pylonArc1';
+  return m;
+}
