@@ -482,3 +482,7 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 
 ## ENCÉLADO · tubos con relieve de nave limpia (18 dic. 2026)
 - Solo calidad completa. `tubeMaterial` lleva el grabado por dentro (claro y fino: tono 0,66–1,22), fuera de las tiras de luz y de las bandas de peligro.
+
+## NUEVA ITAKA · la isla habitada por debajo (18 dic. 2026)
+- Solo calidad completa. `js/itaka_puerto.js`: terrazas anulares abrazadas al cono de roca, aguja invertida con discos y baliza, tres muelles con naves, cascadas que caen del borde y se deshacen en niebla, collar de luces en el canto. Sustituye a las agujas genéricas (skyline nulo con ?ciudad2).
+- Cúpula: el hexágono se queda (Dear); en el cénit y en la franja junto al borde, celosía rectilínea fina, con un aro de costura entre tramas. Tubo y túneles enterrados sin cambios.

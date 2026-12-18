@@ -5,6 +5,9 @@
 //  de rejilla hexagonal sobre toda la isla. Fondo: espacio, con la Tierra y la Luna.
 // ─────────────────────────────────────────────────────────────
 import { DECK_SOLID } from './deckprofile.js';
+import { buildPuerto } from './itaka_puerto.js';
+import { conGrabado } from './grabado.js';
+import { CIUDAD2 } from './salas.js';
 import * as THREE from 'three';
 import { reshapeLoop, mx } from './reshape.js';
 const MX = mx('itaka');                      // trazado en espejo (reshape.js)
@@ -55,6 +58,7 @@ function hexTexture(line = 0.075) {
 
 export function buildItaka(def, { world, own, srcMat }) {
   const T0 = performance.now();
+  const space_uT = { value: 0 };
   const { S, cum, total, corner, P } = layout();
   const N = S.length;
   const centroid = S.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / N);
@@ -201,7 +205,7 @@ export function buildItaka(def, { world, own, srcMat }) {
   const mode = (s) => {
     if (isBuried(s) || isBuried(s - 40) || isBuried(s + 40)) return 'panel';
     track.sample(s, F);
-    if (F.pos.y > 95 || (Math.floor(s / 650) % 3 === 1)) return 'hex';        // subidas a las colinas y algún tramo más
+    if (F.pos.y > 95 || (Math.floor(s / 650) % 3 === 1)) return 'hex';        // subidas a las colinas y algún tramo más        // subidas a las colinas y algún tramo más
     return 'glass';
   };
   const TS = 30;
@@ -440,18 +444,30 @@ export function buildItaka(def, { world, own, srcMat }) {
       float th = acos(clamp(vDome.y, -1.0, 1.0)), ph = atan(vDome.z, vDome.x);
       vec2 uvD = vec2(cos(ph), sin(ph)) * th * ${CELLS.toFixed(2)};
       float e = 0.5 - hexD(hexLocal(uvD)), aa = fwidth(e) * 1.2;
-      float mDome = (1.0 - smoothstep(0.024, 0.024 + aa, e)) * (1.0 - 0.8 * smoothstep(0.04, 0.16, aa));   // más fina; donde las celdas se apelotonan (hacia el horizonte) se funde`)
+      float mDome = (1.0 - smoothstep(0.024, 0.024 + aa, e)) * (1.0 - 0.8 * smoothstep(0.04, 0.16, aa));   // más fina; donde las celdas se apelotonan (hacia el horizonte) se funde
+      ${CIUDAD2 ? `{   // ?ciudad2 (Dear: el hexágono se queda): en el cénit y en la franja junto al borde, celosía rectilínea fina
+        vec2 g = vec2(ph * 72.0 / 6.2832, th * 46.0); vec2 fwg = fwidth(g) + 1e-4; vec2 dd = abs(fract(g + 0.5) - 0.5);
+        float lx = 1.0 - smoothstep(0.03, 0.03 + fwg.x * 1.2, dd.x), ly = 1.0 - smoothstep(0.03, 0.03 + fwg.y * 1.2, dd.y);
+        float mRect = max(lx, ly) * (1.0 - smoothstep(0.06, 0.2, max(fwg.x, fwg.y)));
+        float t = th / 1.5708, zona = 1.0 - smoothstep(0.17, 0.24, t) + smoothstep(0.8, 0.87, t);
+        float costura = (1.0 - smoothstep(0.004, 0.004 + fwidth(t) * 1.5, abs(t - 0.205))) + (1.0 - smoothstep(0.004, 0.004 + fwidth(t) * 1.5, abs(t - 0.835)));   // aro que separa las dos tramas
+        mDome = max(mix(mDome, mRect, clamp(zona, 0.0, 1.0)), costura);
+      }` : ''}`)
       .replace('#include <alphamap_fragment>', 'diffuseColor.a *= 0.015 + 0.42 * mDome;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= mDome;');
   };
   own.push(domeM);
   const dome = new THREE.Mesh(new THREE.SphereGeometry(RD, 160, 48, 0, Math.PI * 2, 0, Math.PI / 2), domeM);
+  if (CIUDAD2) domeM.customProgramCacheKey = () => 'itkDomeMix';
   dome.position.set(centroid.x, -60, centroid.z); dome.scale.y = 0.42; dome.renderOrder = 4; dome.frustumCulled = false;
   world.add(dome);
   { const ring = new THREE.Mesh(new THREE.TorusGeometry(RD, 14, 8, 200), M.frame); ring.rotation.x = Math.PI / 2; ring.position.set(centroid.x, -60, centroid.z); world.add(ring); }
 
   // ── Espacio: estrellas, la Tierra y la Luna ──
   const space = new Space(world, centroid, def.atmosphere.sunDir);
+  space.uTx = space_uT;
+  if (CIUDAD2) buildPuerto({ world, own, c: centroid.clone().setY(20), R: R_I, ground, uT: space_uT, earthDir: space.earthDir.clone().negate(),
+    cono: (dy, a = 0) => { const t = Math.min(0.97, Math.max(0, (dy - 90) / 2600)), yv = 20 - 90 - 2600 * t; return (R_I + 30) * Math.pow(1 - t, 0.55) * (1 - 0.12 * Math.sin(t * 9)) * (1 + 0.22 * (fbm(a * 5 + 3, yv * 0.004, 4) - 0.5) + 0.08 * (vn(a * 40, yv * 0.03) - 0.5)); } });
 
   // Intro: desde el espacio, con la Tierra detrás, hacia la cúpula y la salida
   const toEarth = space.earthDir.clone().setY(0).normalize();
@@ -668,7 +684,7 @@ class Space {
     this.moon.frustumCulled = false; this.moon.renderOrder = -800; this.group.add(this.moon);
     this.earthM = earthM;
   }
-  update(dt) { this.t += dt; this.earthM.uniforms.uTime.value = this.t; this.earth.rotation.y += dt * 0.004; }
+  update(dt) { this.t += dt; if (this.uTx) this.uTx.value = this.t; this.earthM.uniforms.uTime.value = this.t; this.earth.rotation.y += dt * 0.004; }
 }
 
 // Atlas de cuatro árboles pintados por especie: masa con luz de arriba y del lado del sol, sombra interior,

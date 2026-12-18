@@ -208,7 +208,8 @@ CIRCUITS.push({
     },
     clouds: null,
   },
-  skyline: { n: 9, near: 760, far: 1500, h: [140, 560], drop: 900, free: true, cluster: { az: 1.2, spread: 0.55, clear: 300, link: [640, -40] }, color: 0x2a3038, rough: 0.45, metal: 0.7, lamp: 0x4fdcff, blink: true, seed: 23,
+  skyline: CIUDAD2 ? null : { n: 9, near: 760, far: 1500,   // ?ciudad2: en su lugar, la ciudad bajo la isla (itaka_puerto.js)
+   h: [140, 560], drop: 900, free: true, cluster: { az: 1.2, spread: 0.55, clear: 300, link: [640, -40] }, color: 0x2a3038, rough: 0.45, metal: 0.7, lamp: 0x4fdcff, blink: true, seed: 23,
     windows: { color: 0xffd2a0, density: 0.5, k: 1.6, cell: [4.5, 4.2], zones: { k: 0.22 } } },   // muelles y agujas orbitales: grafito oscuro con zonas habitadas sueltas; de lejos a oscuras (Dear: la rejilla delataba el truco)
   light: { sun: 0xfff6ea, sunI: 3.2, hemiSky: 0xa9c4e4, hemiGround: 0x2c4a2a, hemiI: 0.78, env: 0.7 },   // más relleno: el prado y las copas ya no se empastan en verde oscuro
   grade: { tint: [0.98, 1.0, 1.04], vignette: 0.4, grain: 0.03, contrast: 0.24 },
