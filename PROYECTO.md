@@ -479,3 +479,6 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 ## PHOBOS · túneles con relieve y focos en la cara de noche (18 dic. 2026)
 - Solo calidad completa. Túneles octogonales con el grabado (`conGrabado`, fuera de las tiras) y las tiras de luz bañan la chapa de al lado y descubren el relieve.
 - Mástiles de focos cada ~300 m en la pista al aire (hasta 22), con charcos de luz cálida en el regolito (`rock.userData.luces` → `uLuz` en `rockMaterial`).
+
+## ENCÉLADO · tubos con relieve de nave limpia (18 dic. 2026)
+- Solo calidad completa. `tubeMaterial` lleva el grabado por dentro (claro y fino: tono 0,66–1,22), fuera de las tiras de luz y de las bandas de peligro.

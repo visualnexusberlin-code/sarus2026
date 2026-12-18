@@ -19,6 +19,7 @@ import { buildRaceRings } from './rings.js';
 import { ringTexture, saturnTexture } from './cassini.js';
 import { QUALITY } from './quality.js';
 import { CIUDAD2, SALA_GLSL } from './salas.js';
+import { conGrabado } from './grabado.js';
 
 // Silueta de Japón en píxeles del plano de referencia (442×460), de Kyushu hacia el norte por la costa oeste,
 // Hokkaido y vuelta al sur por la costa del Pacífico.
@@ -247,6 +248,8 @@ export function tubeMaterial(uni, per, face, { windows = false, lamp = [0.85, 0.
         totalEmissiveRadiance += diffuseColor.rgb * (1.0 - tIn) * vec3(0.12, 0.14, 0.16);`);
   };
   m.customProgramCacheKey = () => 'encTube' + windows + per.toFixed(2) + lamp.join(',') + lampK + base.join(',') + low.join(',') + bounce.join(',');
+  // ?ciudad2: relieve de nave limpia (grabado.js) por dentro del tubo, fuera de las tiras de luz y de las bandas de peligro; claro y fino
+  if (CIUDAD2) conGrabado(m, { p: 'vec2(vTu.y, vTu.x + 3.0) * 1.25', prof: 0.7, tono: [0.66, 1.22], fuga: 'vec3(0.5, 0.62, 0.72)', k: 0.05, emb: 0.5, si: 'tIn * (1.0 - tHaz) * (1.0 - min(1.0, tLamp))', brasa: 'vec3(0.55, 0.85, 1.0)' });
   return m;
 }
 
