@@ -465,3 +465,8 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - **PLUTÓN:** las minas siguen a oscuras; cada fila de lámparas baña el muro que tiene al lado (`sBano`) y descubre el relieve.
 - Los muros llevan un atributo `aG` (altura o ancho desde el tablero, nave grande o galería, y en PLUTÓN metros por labio).
 - **Llamas (todas las naves):** al quedar fuera del casco deslumbraban; brillos y largos recalibrados en `buildExhaust`/`updateEngine`. AKO lleva las llamas al 40 % para que se lea la vela.
+
+## MIRANDA · la Corona de Verona (18 dic. 2026)
+- `js/miranda_base.js` (`buildCorona`, desde `buildMiranda`, solo calidad completa): un único hábitat asomado al borde de Verona Rupes, ~2,3 km al este de la recta. Inspirado en el domo de OLYMPUS pero de otra familia: 24 nervios-hoja alrededor de una cúpula baja de paneles de hielo, óculo y aguja; casco en peonza bajo la mitad que vuela; ciudad colgada en la pared con espina central y dos ascensores hasta el fondo (−4200); zócalo de anillos y calzada de luz hasta la pista.
+- `miranda.js` expone `cara(x, z, y)`: punto de la pared del acantilado a una cota (misma deformación que la malla).
+- Una malla, +17k triángulos dibujados; trazado y hash sin cambios; versión ligera intacta.

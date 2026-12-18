@@ -11,6 +11,8 @@ import { contactShadows } from './contact.js';
 import { tagParts, AO_ATTRS, archAO, contactFeet } from './archao.js';
 import { Track } from './track.js';
 import { buildRaceRings } from './rings.js';
+import { CIUDAD2 } from './salas.js';
+import { buildCorona } from './miranda_base.js';
 
 // Trazado (px del plano). Salida hacia el oeste (−x): primera curva, eses, curva larga, cresta, bajo el puente,
 // horquilla, arco largo, arco sobre el puente, última chicane y recta
@@ -526,6 +528,7 @@ export function buildMiranda(def, { world, own, renderer }) {
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setIndex(idx); gg.computeVertexNormals(); gg.computeBoundingSphere();
     return gg;
   };
+  let cara = null;   // cara del acantilado a una cota: punto de la pared y normal hacia el vacío (para la Corona, miranda_base.js)
   const rowsT = [0, 0.002, 0.005, 0.01, 0.018, 0.03, 0.045, 0.065, 0.09, 0.12, 0.16, 0.21, 0.27, 0.34, 0.42, 0.51, 0.6, 0.7, 0.8, 0.88, 0.94, 0.98, 1];
   {
     // borde dentro del círculo del vacío, muestreado fino cerca de la pista y más ancho lejos
@@ -555,6 +558,11 @@ export function buildMiranda(def, { world, own, renderer }) {
       // el vuelo hacia fuera crece a lo largo de ~400 m de caída (antes en 34 m: el borde salía como una repisa casi horizontal
       // separada de la meseta, con una ranura oscura entre las dos junto a la recta de salida)
       return -16 + 17.5 * sstep(0, 0.006, t) + (mass + cols + ledge) * sstep(0, 0.09, t) * (1 + 2.5 * t) + scree;
+    };
+    cara = (x, z, yy) => {
+      let c = 0, bd = Infinity; for (let i = 0; i < line.length; i++) { const dd = (line[i][0] - x) ** 2 + (line[i][1] - z) ** 2; if (dd < bd) { bd = dd; c = i; } }
+      const [lx, lz, nx, nz, top] = line[c], t = Math.min(1, Math.max(0, (top - yy) / (top - FLOOR))), o = disp(c, t, lx, lz, yy);
+      return { x: lx + nx * o, z: lz + nz * o, nx, nz };
     };
     const gg = ribbon(line, true, 0, FLOOR, rowsT, disp);
     const mesh = new THREE.Mesh(gg, rock); mesh.castShadow = false; mesh.receiveShadow = true; world.add(mesh); own.push(gg);
@@ -790,6 +798,10 @@ export function buildMiranda(def, { world, own, renderer }) {
     const sm = new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, fog: false, depthWrite: false });
     const st = new THREE.Points(gg, sm); st.frustumCulled = false; st.renderOrder = -2; world.add(st); own.push(gg, sm);
   }
+
+  // ── La Corona de Verona: el hábitat asomado al borde (solo calidad completa) ──
+  if (CIUDAD2) buildCorona({ world, own, piso: (x, z) => heightAt(x, z, 1)[1], rimQ, cara, rim, FLOOR, uT: uni.uT,
+    cerca: (x, z) => { let b = smp[0], bd = Infinity; for (const q of smp) { const dd = (q.x - x) ** 2 + (q.z - z) ** 2; if (dd < bd) { bd = dd; b = q; } } return b; } });
 
   // ── Anillo de recuperación en lo alto del puente ──
   const rr = buildRaceRings(world, track, [sHi], own, { R: 30, lift: 8 });
