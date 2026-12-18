@@ -941,11 +941,18 @@ function gridSlot(k) {
   return { s: -CONFIG.gridOffset - row * 16 - col * 7, x: col ? 6 : -6 };
 }
 
+G.resetRace = () => resetRace();   // gancho de prueba
 function resetRace() {
   G.slow = null; G.spectOn = null;
   const { ship: player, track } = G;
-  const rivals = G.ships.filter((s) => s !== player);
+  // parrilla según la carrera anterior (dic. 2026, Dear: «siempre están en la pole las mismas naves»): quien acabó delante
+  // sale delante; sin carrera previa, sorteo. La pericia de cada IA ya no va atada a su casilla: el mismo abanico de
+  // valores se reparte al azar en cada carrera, para que la pole no garantice repetir victoria.
+  const prev = G.lastResult, rank = (sh) => { const i = prev ? prev.indexOf(sh.name) : -1; return i < 0 ? 1000 + Math.random() : i; };
+  const rivals = G.ships.filter((s) => s !== player).map((sh) => [sh, rank(sh)]).sort((a, b) => a[1] - b[1]).map((q) => q[0]);
   const slots = [...Array(G.ships.length).keys()].filter((k) => k !== CONFIG.playerSlot);
+  const forma = [...slots]; for (let i = forma.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [forma[i], forma[j]] = [forma[j], forma[i]]; }
+  const formaDe = new Map(rivals.map((sh, i) => [sh, forma[i]]));
   const order = [];
   rivals.forEach((sh, i) => order.push([sh, slots[i]]));
   order.push([player, Math.min(CONFIG.playerSlot, G.ships.length - 1)]);
@@ -959,7 +966,7 @@ function resetRace() {
     sh.race = { lap: 1, halfway: false, prevS: sh.s, finished: false, finishTime: null, lapStart: 0, progress: 0, slot, hits: 0, kills: 0 };
     if (sh !== player) {
       const D = diff();
-      const skill = D.skillTop - slot * D.skillStep * 7 / Math.max(1, G.ships.length - 1);   // mismo abanico con 8 o 12 naves
+      const skill = D.skillTop - formaDe.get(sh) * D.skillStep * 7 / Math.max(1, G.ships.length - 1);   // mismo abanico con 8 o 12 naves
       const ai = new AIDriver(sh, track, { skill, bias: (Math.random() - 0.5) * 3, aggression: 0.3 + Math.random() * 0.6 });
       ai.mistakes = D.mistakes; ai.pace = D.pace ?? 1;
       sh.fallRisk = 0.04 * D.mistakes;             // saltos con caída: probabilidad de despegar torcida
@@ -1939,7 +1946,7 @@ function updateRace(dt) {
 
   if (G.state === 'finished') {
     race.resultsTimer -= dt;
-    if (race.resultsTimer <= 0) { cupPoints(); renderStandings(); race.resultsTimer = 0.5; }
+    if (race.resultsTimer <= 0) { cupPoints(); G.lastResult = G.order.map((sh) => sh.name); renderStandings(); race.resultsTimer = 0.5; }
   }
 
   // impactos contra el muro (jugador)
@@ -2000,6 +2007,7 @@ function finish() {
   G.playerAI.cruise = 0.72;
   // puntos del campeonato (se sobrescriben si la carrera se repite)
   cupPoints();
+  G.lastResult = G.order.map((sh) => sh.name);
   const nx = nextCircuit();
   const unlocking = nx && !G.unlocked.has(nx.id) && nx.unlockAfter === G.circuitId;
   if (unlocking) unlock(nx.id);

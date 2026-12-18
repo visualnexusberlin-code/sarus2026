@@ -487,3 +487,7 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - Solo calidad completa. `js/itaka_puerto.js`: terrazas anulares abrazadas al cono de roca, aguja invertida con discos y baliza, tres muelles con naves, cascadas que caen del borde y se deshacen en niebla, collar de luces en el canto. Sustituye a las agujas genéricas (skyline nulo con ?ciudad2).
 - Cúpula: el hexágono se queda (Dear); en el cénit y en la franja junto al borde, celosía rectilínea fina, con un aro de costura entre tramas. Tubo y túneles enterrados sin cambios.
 - Pulido (18 dic.): terrazas de abajo con franjas de ventanas por planta, montantes y bloques colgados; cascadas que se curvan y se abren en hebras (y dos finas más). Superficie: faro de la sede (190 m, corona cian, pabellón anular) junto a la salida y paseo del borde con barandilla, bordillo cian, farolas y nueve miradores. Trazado idéntico, sin invasión, ligera sin cambios, +8 % triángulos.
+
+## PARRILLA según la carrera anterior (18 dic. 2026)
+- Dear: «siempre están en la pole las mismas naves». Los rivales salen en el orden en que acabaron la carrera anterior (sin carrera previa, sorteo). El jugador mantiene su casilla (8º).
+- La pericia de las IA ya no depende de la casilla: el mismo abanico de valores (misma dificultad) se reparte al azar cada carrera, para que la pole no garantice repetir victoria. Gancho de prueba `__srs.resetRace()`.
