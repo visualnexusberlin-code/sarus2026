@@ -14,12 +14,15 @@ export function sampleShape(track, tunnel) {
   for (let i = 0; i < N; i++) {
     const s = i / N * L; track.sample(s, F);
     const hw = (track.width || 32) / 2 * (track.wAt ? track.wAt(s) : 1);
-    e.push(Math.round(F.pos.x - F.right.x * hw), Math.round(F.pos.y - F.right.y * hw), Math.round(F.pos.z - F.right.z * hw),
-      Math.round(F.pos.x + F.right.x * hw), Math.round(F.pos.y + F.right.y * hw), Math.round(F.pos.z + F.right.z * hw));
+    for (const k of [-hw, hw]) {
+      let x = F.pos.x + F.right.x * k, y = F.pos.y + F.right.y * k, z = F.pos.z + F.right.z * k;
+      if (track.mapPos) ({ x, y, z } = track.mapPos(x, y, z));          // HELIOPOLIS: el anillo, desenrollado en plano
+      e.push(Math.round(x), Math.round(y), Math.round(z));
+    }
   }
   const fr = (a) => (a || []).map((g) => [+(g.s0 / L).toFixed(4), +(g.s1 / L).toFixed(4)]);
   const tun = tunnel && tunnel.len > 0 ? [[+(track.wrap(tunnel.s) / L).toFixed(4), +(track.wrap(tunnel.s + tunnel.len) / L).toFixed(4)]] : [];
-  return { len: Math.round(L), e, gaps: fr(track.gaps), fly: fr(track.flight), tun };
+  return { len: Math.round(L), e, gaps: fr(track.gaps), fly: fr(track.flight), tun, ...(track.mapTall ? { tall: track.mapTall } : {}) };
 }
 export function rememberShape(id, track, tunnel) { try { live[id] = sampleShape(track, tunnel); } catch (err) { /* la vista previa nunca rompe la carga */ } }
 export const shapeFor = (id) => live[id] || SHAPES[id] || null;
@@ -51,7 +54,7 @@ export class TrackPreview {
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, cy = (y0 + y1) / 2;
     // el tablero mide ~32 m en un trazado de kilómetros: a esta escala sería un hilo. Se ensancha para que se lea
     // como cinta (peraltes, rampas y muros se ven); planta y cotas van a escala real.
-    const WIDE = 3.2, TALL = 1.8;                                       // y el relieve ×1,8, como en un perfil de etapa
+    const WIDE = 3.2, TALL = shape.tall || 1.8;                         // y el relieve ×1,8, como en un perfil de etapa (el loop de HELIOPOLIS, a escala)
     const P = new Float32Array(n * 9);                                  // izquierda, derecha, centro
     let rad = 1;
     for (let i = 0; i < n; i++) {

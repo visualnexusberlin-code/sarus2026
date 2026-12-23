@@ -1433,7 +1433,7 @@ function selectNode(nd, circId) {
   const c = id ? circuitById(id) : null;
   const L = c?.lore || {};
   const cs = c ? (G.done.has(c.id) ? 'done' : G.unlocked.has(c.id) ? 'active' : 'locked') : status;
-  const len = c && G.lens[c.id] ? `${(G.lens[c.id] / 1000).toFixed(2).replace('.', DEC)} KM` : '—';
+  const lenM = c && (G.lens[c.id] || shapeFor(c.id)?.len), len = lenM ? `${(lenM / 1000).toFixed(2).replace('.', DEC)} KM` : '—';
   const best = c && G.best[c.id] ? fmt(G.best[c.id]) : '—';
   const diffPips = L.diff ? '●'.repeat(L.diff) + '○'.repeat(5 - L.diff) : '—';
   const prev = c ? CIRCUITS[CIRCUITS.indexOf(c) - 1] : null;

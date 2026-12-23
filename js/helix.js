@@ -1036,6 +1036,7 @@ export function buildHelix(def, { world, own, srcMat, renderer }) {
   const gravUp = (p, out) => { _l.copy(p).applyQuaternion(Qi); return out.set(0, R - _l.y, -_l.z).normalize().applyQuaternion(Q); };
   const track = new Track(null, { points: W.map((w) => w.p), width: 32, inSectorOrder: false, sectors: [0, 0.25, 0.5, 0.75], upAt, gravUp, widen: 0 });
   track.gravUp = gravUp; track.loopRange = rt.loop; track.helixRoute = rt;
+  track.mapTall = 1; track.mapPos = (x, y, z) => flat(_l.set(x, y, z).applyQuaternion(Qi));   // vista previa del Solar Map: el anillo desenrollado (la planta y el loop se leen)
   // gravedad de giro (Dear, 16 dic. 2026): dirección del giro en cada punto; ?nogiro la quita para comparar.
   // k = 0,28 deja el efecto en ±45 % del peso a 600 km/h (el Coriolis real a esa velocidad casi lo duplicaría o anularía)
   if (!new URLSearchParams(location.search).has('nogiro')) {
