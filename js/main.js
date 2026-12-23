@@ -36,6 +36,7 @@ import { Pickups, Missiles } from './pickups.js';
 import { buildStructures } from './structures.js';
 import { buildMars, marsSunDir } from './mars.js';
 import { buildItaka } from './itaka.js';
+import { fondear } from './insignia.js';
 import { buildTharsis, tharsisSunDir } from './tharsis.js';
 import { buildCassini, cassiniSunDir } from './cassini.js';
 import { buildTiphares, tipharesSunDir } from './tiphares.js';
@@ -580,7 +581,7 @@ function buildCircuit(def) {
   G.circuitId = def.id;
   applyLook(def);
   const own = G.disposables = [];
-  G.circuitFx = null; G.introKeys = null; G.introGround = null; G.flyers?.dispose(); G.flyers = null;
+  G.circuitFx = null; G.insignia = null; G.introKeys = null; G.introGround = null; G.flyers?.dispose(); G.flyers = null;
   if (def.generated) return buildGenerated(def, own, t0);
   const circuit = G.circuitSrc.clone(true);
   if (def.mirror) circuit.scale.x *= -1;          // SELENE: el trazado en espejo (las curvas cambian de lado respecto a ARCADIA)
@@ -875,7 +876,7 @@ function buildCircuit(def) {
   if (CIUDAD2) G.fx.rockets.smoke.mat.uniforms.uColor.value.setRGB(...(def.city === 'luna' ? [0.3, 0.33, 0.39] : [1, 0.99, 0.95]));   // sobre el cielo oscuro de la base el humo blanco quemaba
   G.fx.rockets.enabled = def.rockets !== false;
   if (def.skyline) buildSkyline(world, track, def.earth ? () => (def.seaLevel ?? -66) : null, def.skyline, own);   // SELENE (pie sobre la llanura de basalto), ARCADIA: siluetas lejanas también en los circuitos de archivo
-  finishCircuit(def, world, track, t0);
+  finishCircuit(def, world, track, t0, own);
 }
 
 // Material del GLB por nombre (copia), para los circuitos generados
@@ -902,17 +903,19 @@ function buildGenerated(def, own, t0) {
   G.structures.group.traverse((o) => { if (o.isMesh) own.push(o.geometry, o.material); });
   G.circuitFx = r.fx; G.introKeys = r.introKeys; G.introGround = r.introGround ? r.ground : null; G.circuitDbg = r.dbg;
   if (G.fx.rockets) G.fx.rockets.enabled = false;
-  finishCircuit(def, world, track, t0);
+  finishCircuit(def, world, track, t0, own);
 }
 
 // Parte común: relieve del tablero, esferas, cohetes-arma y reenlazar naves y HUD con la pista nueva
-function finishCircuit(def, world, track, t0) {
+function finishCircuit(def, world, track, t0, own) {
   const tn = G.structures?.tunnel;
   const dd = buildDeckDetail(world, track, def.deckDetail || {}, { skip: [[track.length - 140, track.length], ...(tn && !def.deckInTunnel ? [[tn.s, tn.s + tn.len]] : [])] });
   console.info(`[SRS] relieve del tablero: ${dd.pieces} piezas`);
   if (!G.fx.rockets) G.fx.rockets = new Rockets(scene, []);
   G.pickups = new Pickups(world, track, { mega: def.mega, megaAt: def.megaAt });
   G.missiles = new Missiles(world, track, { sparks: G.fx.sparks, smoke: G.fx.rockets.smoke });
+
+  G.insignia = fondear(def, world, own, track);               // nave insignia SARUS junto a la estación (solo escenario, insignia.js)
 
   // lo que ya existía apunta a la pista nueva
   for (const sh of G.fleet || G.ships || []) { sh.branch = null; sh.track = track; sh.frame = track.frame(); }   // sin desvío pendiente: reset() volvería a la pista anterior (dic. 2026: naves que salían fuera del circuito)
@@ -2474,6 +2477,7 @@ function tick(dt) {
   }
   if (inCircuit) G.fx.motes.update(camera, G.paused ? 0 : dt);
   if (inCircuit && !G.paused) G.circuitFx?.update(dt, camera, G);
+  if (inCircuit && !G.paused) G.insignia?.update(dt);
   if (!G.flyers && G.track && G.ships.length) G.flyers = new Flyers(scene, G.track, G.ships, G.circuitId === 'olympus' ? 8 : 6);
   if (G.flyers && inCircuit && !G.paused) {
     G.flyers.update(dt, camera);

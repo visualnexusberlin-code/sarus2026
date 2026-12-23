@@ -19,7 +19,7 @@ fs.mkdirSync('dist', { recursive: true });
 const web = head + `<script>\nwindow.__srsStage='script';
 ${js}\n</script>` + tail;
 fs.writeFileSync('dist/index.html', web);
-for (const f of ['saturn6.glb', 'ships45.glb', 'ships45_lite.glb', 'music-obsidian-perimeter.mp3', 'music-obsidian-pursuit.mp3', 'music-black-glass-horizon.mp3', 'music-glass-observatory.mp3', 'music-theorbo-in-motion.mp3', 'music-velvet-velocity.mp3', 'music-beneath-the-ninth.mp3', 'music-glacial-pursuit.mp3', 'music-beneath-the-iron-rim.mp3', 'vo-title.mp3', 'sarus-mark.svg', 'miranda.jpg', 'helix-skin.png', 'helix-glow.png', 'helix-jupiter.jpg', 'helix-ganimedes.jpg', 'cover-title.webp', 'cover-title-sm.webp']) fs.copyFileSync(f, 'dist/' + f);
+for (const f of ['saturn6.glb', 'ships45.glb', 'ships45_lite.glb', 'insignia.glb', 'insignia_lite.glb', 'music-obsidian-perimeter.mp3', 'music-obsidian-pursuit.mp3', 'music-black-glass-horizon.mp3', 'music-glass-observatory.mp3', 'music-theorbo-in-motion.mp3', 'music-velvet-velocity.mp3', 'music-beneath-the-ninth.mp3', 'music-glacial-pursuit.mp3', 'music-beneath-the-iron-rim.mp3', 'vo-title.mp3', 'sarus-mark.svg', 'miranda.jpg', 'helix-skin.png', 'helix-glow.png', 'helix-jupiter.jpg', 'helix-ganimedes.jpg', 'cover-title.webp', 'cover-title-sm.webp']) fs.copyFileSync(f, 'dist/' + f);
 fs.cpSync('pilots', 'dist/pilots', { recursive: true });
 fs.cpSync('fonts', 'dist/fonts', { recursive: true });
 fs.cpSync('sfx', 'dist/sfx', { recursive: true });         // efectos de sonido (muestras de Dear procesadas, ~440 KB)     // tipografías en local (sin Google Fonts)   // láminas de pilotos del hangar (WebP, se cargan bajo demanda)

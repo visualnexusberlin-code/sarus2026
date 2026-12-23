@@ -1,0 +1,15 @@
+import {NodeIO} from '@gltf-transform/core';import {ALL_EXTENSIONS,EXTTextureWebP} from '@gltf-transform/extensions';import fs from 'fs';import sharp from 'sharp';
+import {weld,simplifyPrimitive,quantize,prune,dedup} from '@gltf-transform/functions';import {MeshoptSimplifier} from 'meshoptimizer';
+const [,,out,ratio,err,size,nsize,q]=process.argv;await MeshoptSimplifier.ready;
+const io=new NodeIO().registerExtensions(ALL_EXTENSIONS);const d=await io.read('../www/orig.glb');const root=d.getRoot();
+const m=root.listMaterials()[0];const T=async(n,s,qq=+q)=>new Uint8Array(await sharp(`../glb/n_${n}.png`).resize(s,s).webp({quality:qq,effort:5}).toBuffer());
+const set=(t,b,n)=>{t.setImage(b).setMimeType('image/webp').setName(n).setURI('')};
+d.createExtension(EXTTextureWebP).setRequired(true);
+set(m.getBaseColorTexture(),await T('albedo',+size),'insignia_color');set(m.getMetallicRoughnessTexture(),await T('mr',+size/2,75),'insignia_mr');
+if(+nsize)set(m.getNormalTexture(),await T('normal',+nsize,82),'insignia_normal');else m.setNormalTexture(null);
+const e=d.createTexture('insignia_luz');set(e,await T('emis',+size,82),'insignia_luz');m.setEmissiveTexture(e).setEmissiveFactor([1,1,1]).setName('INSIGNIA').setDoubleSided(false);
+root.listNodes()[0].setName('INSIGNIA_SARUS');root.listMeshes()[0].setName('INSIGNIA_SARUS');
+await d.transform(weld());const p=root.listMeshes()[0].listPrimitives()[0];
+simplifyPrimitive(p,{simplifier:MeshoptSimplifier,ratio:+ratio,error:+err});
+await d.transform(quantize({quantizePosition:14,quantizeNormal:8,quantizeTexcoord:14}),prune(),dedup());
+await io.write(out,d);console.log(out,p.getIndices().getCount()/3,(fs.statSync(out).size/1e6).toFixed(2)+' MB');

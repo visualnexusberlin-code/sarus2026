@@ -11,6 +11,7 @@ Cada cambio en la rama `main` reconstruye el juego y lo publica en Firebase (pes
 |---|---|
 | `saturn6.glb` | Circuito SATURN-6 (también base de ARCADIA-2) |
 | `ships45.glb` | Flota de 24 naves (y `ships45_lite.glb`, la versión para móviles) |
+| `insignia.glb` | Nave insignia SARUS, solo escenario (y `insignia_lite.glb` para móviles); ver `tools/insignia/README.md` |
 | `music.mp3` | Tema musical |
 
 OLYMPUS-3 no usa GLB: se genera en `js/mars.js`.
