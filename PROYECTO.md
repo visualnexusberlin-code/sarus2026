@@ -514,3 +514,5 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - Usa el renderer del juego (un solo contexto WebGL) y suelta sus búferes al salir del menú (`dormir()`).
 - Arreglado en `insignia_luces.js`: píxeles inválidos en el borde de los focos (puntos negros).
 - Referencia de Dear: richardmattka.com (núcleo vivo, casi negro); idea y ritmo, no diseño.
+- Antes de arrancar, `preparar()` compila y sube a la gráfica toda la escena mientras el reactor late (evita tirones en la primera carga). Resolución propia (la de carrera puede estar rebajada) con su regulador (`regula()`); al salir se devuelve la del juego.
+- El limbo de la Tierra queda por debajo del título: UNION SERIES siempre sobre espacio oscuro.

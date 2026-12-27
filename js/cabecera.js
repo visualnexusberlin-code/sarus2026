@@ -37,9 +37,9 @@ export class Cabecera {
     this.ROT = ROT; this.uT = { value: 0 }; this.glow = glowTex(); this.camS = new THREE.PerspectiveCamera(42, 1, 0.05, 6000); this.camT = new THREE.PerspectiveCamera(42, 1, 0.1, 9000);
     this.sistema(); this.casa();
     this.alMover = (e) => this.raton.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2, 0); addEventListener('pointermove', this.alMover, { passive: true });
-    loadInsignia().then((m) => { if (m) this.ponNave(m); });
+    this.nave = loadInsignia().then((m) => { if (m) this.ponNave(m); }).catch(() => {});
   }
-  get activa() { return this.estado === 'carga' || this.estado === 'intro'; }
+  get activa() { return this.estado !== 'viva'; }
   progreso(p) { this.p = Math.max(this.p, p); }
 
   // ── 1 y 2 · Sistema solar ──
@@ -91,7 +91,7 @@ export class Cabecera {
   estrellas(n, R, sem) {
     const r = azar(sem), p = [], c = []; for (let i = 0; i < n; i++) { const u = r() * 2 - 1, a = r() * TAU, s = Math.sqrt(1 - u * u), k = 0.25 + 0.75 * r() ** 3, t = r(); p.push(Math.cos(a) * s * R, u * R, Math.sin(a) * s * R); c.push(k * (t < 0.2 ? 1 : 0.8), k * 0.88, k * (t < 0.2 ? 0.75 : 1)); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    const e = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false })); e.frustumCulled = false; return e;
+    const e = new THREE.Points(g, new THREE.PointsMaterial({ map: this.glow, size: 3.4, sizeAttenuation: false, vertexColors: true, ...ADD })); e.frustumCulled = false; return e;
   }
 
   // ── 3 y 4 · La Tierra, el circuito y el anillo ──
@@ -111,7 +111,7 @@ export class Cabecera {
           float land = smoothstep(0.5, 0.53, fb(o * 2.3 + 4.0)); vec3 w = vec3(fb(o * 3.0), fb(o * 3.0 + 7.0), fb(o * 3.0 + 13.0)) - 0.5; float cl = fb(o * vec3(4.0, 7.0, 4.0) + w * 3.4), fi = fb(o * 22.0 + w * 5.0);
           float nub = smoothstep(0.47, 0.72, cl * 0.78 + fi * 0.27) ; float terr = fb(o * 14.0); gl_FragColor = vec4(land, nub, terr, 1.0); }` }));
       const s = new THREE.Scene(); s.add(q); const prev = this.r.getRenderTarget(); this.r.setRenderTarget(rt); this.r.render(s, new THREE.Camera()); this.r.setRenderTarget(prev); q.geometry.dispose(); q.material.dispose(); }
-    const D = 1500, c = C1.clone().add(V(Math.sin(1.075) * 0.37, -Math.sin(1.075) * 0.929, -Math.cos(1.075)).multiplyScalar(D)), RT = D * 0.9, luzT = solDir.clone().multiplyScalar(0.9).add(V(-0.1, 0.75, 0.25)).normalize();
+    const D = 1500, c = C1.clone().add(V(Math.sin(1.135) * 0.27, -Math.sin(1.135) * 0.963, -Math.cos(1.135)).multiplyScalar(D)), RT = D * 0.9, luzT = solDir.clone().multiplyScalar(0.9).add(V(-0.1, 0.75, 0.25)).normalize();
     this.tierra = new THREE.Mesh(new THREE.SphereGeometry(RT, 256, 160), new THREE.ShaderMaterial({ uniforms: { uM: { value: rt.texture }, uS: { value: luzT }, uT: this.uT }, vertexShader: `${LV}varying vec2 vU; varying vec3 vN, vW; void main(){ vU = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;\n${LP}}`,
       fragmentShader: `${LF}uniform sampler2D uM; uniform vec3 uS; uniform float uT; varying vec2 vU; varying vec3 vN, vW;
         void main(){\n${LD} vec3 N = normalize(vN), V = normalize(cameraPosition - vW); vec4 m = texture2D(uM, vU); float cl = texture2D(uM, vU + vec2(uT * 0.00016, 0.0)).g, so = texture2D(uM, vU + vec2(uT * 0.00016 - 0.0022, 0.0016)).g;
@@ -123,7 +123,7 @@ export class Cabecera {
     const at = new THREE.Mesh(new THREE.SphereGeometry(RT * 1.018, 256, 128), new THREE.ShaderMaterial({ ...ADD, side: THREE.BackSide, uniforms: { uS: { value: luzT }, uC: { value: c }, uR: { value: RT } }, vertexShader: `${LV}varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;\n${LP}}`,
       fragmentShader: `${LF}uniform vec3 uS, uC; uniform float uR; varying vec3 vW; void main(){\n${LD} vec3 rd = normalize(vW - cameraPosition), oc = uC - cameraPosition; float t = dot(oc, rd); if (t < 0.0) discard; float h = length(oc - rd * t) / uR - 1.0; vec3 N = normalize(cameraPosition + rd * t - uC); float a = exp(-max(h, 0.0) * 330.0) * smoothstep(0.018, 0.012, h); float d = smoothstep(-0.35, 0.6, dot(N, uS)); gl_FragColor = vec4((vec3(0.1, 0.4, 1.3) + vec3(0.5, 0.6, 0.6) * exp(-max(h, 0.0) * 1100.0)) * a * d * 1.5, 1.0); }` })); at.position.copy(c); E.add(at);
     // el Sol, sobre el limbo
-    const sp = (col, s, o, p) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: col, opacity: o, ...ADD })); m.position.copy(p); m.scale.set(s[0], s[1], 1); E.add(m); return m; }, ps = C1.clone().addScaledVector(V(0.62, 0.2, -0.76).normalize(), 1900);
+    const sp = (col, s, o, p) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: col, opacity: o, ...ADD })); m.position.copy(p); m.scale.set(s[0], s[1], 1); E.add(m); return m; }, ps = C1.clone().addScaledVector(V(0.62, 0.1, -0.78).normalize(), 1900);
     sp(0xffe2b8, [330, 330], 1, ps); sp(0xff9a4a, [1100, 1100], 0.4, ps); sp(0xffc88a, [2600, 26], 0.5, ps); sp(0xffffff, [120, 120], 1, ps);
     // circuito: eje local +X = sentido de la marcha
     const G = this.pista = new THREE.Group(), giro = -0.4; G.rotation.y = this.giroPista = giro; E.add(G); this.uEnc = { value: 0 }; this.uVx = { value: -70 };
@@ -179,16 +179,34 @@ export class Cabecera {
   listo({ vega, corta, alMenu }) {
     if (vega) { const m = vega.clone(true), fuera = []; m.traverse((o) => { if (o.isLight || o.userData.lod) fuera.push(o); else if (o.isMesh) { o.visible = true; o.frustumCulled = false; o.castShadow = o.receiveShadow = false; } }); fuera.forEach((o) => o.parent?.remove(o)); m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); const h = new THREE.Group(); h.add(m); h.rotation.y = Math.PI / 2; this.portaVega.add(h);
       h.scale.setScalar(0.64); this.portaVega.position.set(0, 0, 0); this.portaVega.rotation.set(0, 0, 0); this.pista.rotation.y = 0; this.pista.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(h); this.pista.rotation.y = this.giroPista; this.vegaLargo = b.max.x - b.min.x; h.position.y += 0.5 - b.min.y; h.position.x -= (b.max.x + b.min.x) / 2; this.vega = h; }
-    this.alMenu = alMenu; this.p = 1; this.estado = 'intro'; this.t = 0; if (corta || this.reducido) this.saltar();
+    this.alMenu = alMenu; this.p = 1; this.estado = 'prepara'; const ya = () => { if (this.estado !== 'prepara') return; this.estado = 'intro'; this.t = 0; if (corta || this.reducido || this.quiereSaltar) this.saltar(); };
+    this.preparar().then(ya, ya);
   }
-  saltar() { if (this.estado !== 'intro') return; this.t = Math.max(this.t, T.fin); this.pv = 1; this.fundido = 1; }
+  // Todo lo que saldrá después se compila y se sube a la gráfica mientras el reactor sigue latiendo: antes ocurría
+  // en plena animación y la primera carga daba tirones
+  async preparar() {
+    const plazo = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]), r = this.r; await plazo(this.nave, 8000); this.medidas();
+    const vis = [this.pista, this.portaVega, this.naveG, ...this.estelas].map((o) => [o, o.visible]); vis.forEach(([o]) => { o.visible = true; });
+    const a = r.getRenderTarget(); r.setRenderTarget(this.comp.renderTarget1);          // los programas dependen del destino: se compilan para el búfer, no para la pantalla
+    let c = []; if (r.extensions.has('KHR_parallel_shader_compile')) { try { c = [r.compileAsync(this.E, this.camT), r.compileAsync(this.S, this.camS)]; } catch (e) { /* se compilarán al dibujar */ } }
+    r.setRenderTarget(a); await plazo(Promise.all(c), 8000); if (!this.comp) return;
+    for (const pose of [this.C1, V(40, 60, 60)]) {                                      // dos dibujos fuera de pantalla: texturas y reflejo
+      this.camT.position.copy(pose); this.camT.lookAt(pose === this.C1 ? this.M1 : this.naveG.position); this.camT.updateMatrixWorld(); vis.forEach(([o]) => { o.visible = true; }); this.portaVega.position.x = 4;
+      const b = r.getRenderTarget(); r.setRenderTarget(this.comp.renderTarget1); r.render(this.E, this.camT); r.setRenderTarget(b); await new Promise((k) => setTimeout(k, 60)); if (!this.comp) return;
+    }
+    vis.forEach(([o, v]) => { o.visible = v; });
+  }
+  saltar() { if (this.estado === 'prepara') this.quiereSaltar = true; if (this.estado !== 'intro') return; this.t = Math.max(this.t, T.fin); this.pv = 1; this.fundido = 1; }
   // Encuadre en el que el rótulo del casco cae justo sobre las letras del título
   encuadreRotulo(cam) {
     const W = innerWidth, H = innerHeight, b = this.img.getBoundingClientRect(), e = b.width / IMG.w, lw = (IMG.x1 - IMG.x0) * e, cx = b.left + (IMG.x0 + IMG.x1) / 2 * e, cy = b.top + (IMG.y0 + IMG.y1) / 2 * e, tv = Math.tan(cam.fov * Math.PI / 360), wW = ROT.w * this.k * W / lw, d = wW / (2 * tv * cam.aspect);
     const L = this.naveG.position.clone().add(V(ROT.x, ROT.y, ROT.z).multiplyScalar(this.k).applyAxisAngle(UP, this.naveG.rotation.y)); return L.add(V(-(cx / W - 0.5) * wW, (cy / H - 0.5) * wW / cam.aspect, d));
   }
   medidas() {
-    const s = this.r.getDrawingBufferSize(new THREE.Vector2()), pr = Math.min(1, Math.sqrt(3.2e6 / (s.x * s.y))), w = Math.round(s.x * pr), h = Math.round(s.y * pr); if (this.comp && this.w === w && this.h === h) return;
+    // resolución propia: la de carrera puede estar rebajada por fluidez y aquí se veía a cuadros
+    this.prMax ??= 2; const pr = Math.max(Math.min(1, devicePixelRatio), Math.min(devicePixelRatio, this.prMax, Math.sqrt(4.2e6 / (innerWidth * innerHeight))));
+    if (this.prAntes === undefined) this.prAntes = this.r.getPixelRatio(); if (Math.abs(this.r.getPixelRatio() - pr) > 0.01) this.r.setPixelRatio(pr);
+    const s = this.r.getDrawingBufferSize(new THREE.Vector2()), w = s.x, h = s.y; if (this.comp && this.w === w && this.h === h) return;
     this.w = w; this.h = h; this.camS.aspect = this.camT.aspect = s.x / s.y; for (const c of [this.camS, this.camT]) { c.fov = 42 * (c.aspect < 1.5 ? 1 + (1.5 - c.aspect) * 0.5 : 1); c.updateProjectionMatrix(); }
     if (!this.comp) {
       this.comp = new EffectComposer(this.r, new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 })); this.comp.setPixelRatio(1); this.paso = new RenderPass(this.S, this.camS); this.comp.addPass(this.paso);
@@ -201,7 +219,7 @@ export class Cabecera {
     this.comp.setSize(w, h); this.bloom.setSize(w / 2, h / 2);
   }
   // Suelta los búferes grandes al salir del menú; al volver se rehacen solos
-  dormir() { if (!this.comp) return; this.comp.renderTarget1.dispose(); this.comp.renderTarget2.dispose(); for (const p of this.comp.passes) p.dispose?.(); this.comp = null; this.reflejo.getRenderTarget().dispose(); this.paso = this.fin = this.bloom = null; }
+  dormir() { if (this.prAntes !== undefined) { this.r.setPixelRatio(this.prAntes); this.prAntes = undefined; } if (!this.comp) return; this.comp.renderTarget1.dispose(); this.comp.renderTarget2.dispose(); for (const p of this.comp.passes) p.dispose?.(); this.comp = null; this.reflejo.getRenderTarget().dispose(); this.paso = this.fin = this.bloom = null; }
 
   update(dt) {
     this.reloj += dt; const R = this.uT.value = this.reloj; this.pv += (this.p - this.pv) * Math.min(1, dt * 2.2); this.rat.lerp(this.raton, 1 - Math.exp(-dt * 3.2)); if (this.reducido) this.rat.set(0, 0, 0);
@@ -224,7 +242,7 @@ export class Cabecera {
     this.uVel.value.lerp(_d.copy(vel).multiplyScalar(-0.09).clampLength(0, 9), 0.35); this.uCam.value.copy(c.position); const v = vel.length(); this.uLin.value = 0.12 + 0.75 * cl(v / 34); this.bl = 0.75 * sst(6, 40, v) + 0.9 * sst(T.caida - 0.7, T.caida, t);
   }
   uCasa(t, dt, R) {
-    const c = this.camT, N = this.naveG, hay = !!this.promo, fin = sst(T.grua, T.fin, t); N.visible = hay; const pos = _a, mira = _t;
+    const c = this.camT, N = this.naveG, hay = !!this.promo, fin = sst(T.grua, T.fin, t); N.visible = hay; this.pista.visible = t >= T.grua; const pos = _a, mira = _t;
     // cámara final, con el ratón
     const f = _b.copy(this.C1); f.x += this.rat.x * 1.5 + Math.sin(R * 0.13) * 0.35; f.y += this.rat.y * 0.55 + Math.sin(R * 0.17) * 0.12; f.y = Math.max(1.2, f.y); const fm = _d.copy(this.M1); fm.x += this.rat.x * 0.5; fm.y += this.rat.y * 0.25;
     if (t < T.fin && hay && t >= T.nave - 1) {
@@ -236,7 +254,7 @@ export class Cabecera {
     c.position.copy(pos); c.lookAt(mira); c.rotateZ(-0.12 * Math.sin(cl((t - T.caida) / (T.casa - T.caida)) * Math.PI));
     if (t < T.fin && hay) c.rotateZ(ROT.alabeo * sst(T.nave + 1, T.casa - 0.2, t) * (1 - fin));      // endereza el rótulo, que en el casco va en cuesta
     // la nave insignia se va al fondo y queda fondeada sobre el limbo
-    if (hay) { const y = sst(T.grua - 0.1, T.fin + 0.6, t); if (y <= 0) N.scale.setScalar(1); if (y > 0) { N.position.copy(this.N0).lerp(_v.set(82, 14, -150), y); N.rotation.set(0, ROT.giro * (1 - y) - 0.42 * y, 0.03 * y); } N.scale.setScalar(1 - 0.7 * y); N.position.y += Math.sin(R * 0.3) * 0.3 * y; }
+    if (hay) { const y = sst(T.grua - 0.1, T.fin + 0.6, t); if (y <= 0) N.scale.setScalar(1); if (y > 0) { N.position.copy(this.N0).lerp(_v.set(50 * c.aspect, 13, -150), y); N.rotation.set(0, ROT.giro * (1 - y) - 0.42 * y, 0.03 * y); } N.scale.setScalar(1 - 0.74 * y); N.position.y += Math.sin(R * 0.3) * 0.3 * y; }
     // encendido: segmento a segmento
     const en = sst(T.anillo - 0.2, T.anillo + 0.9, t); this.uEnc.value = en; const ru = this.reflejo.material.uniforms; ru.uT.value = R; ru.uE.value = en; this.lm.color.setRGB(0.15 * en, 0.7 * en, 2.4 * en);
     this.seg.forEach(({ m, s }, i) => { const k = sst(0, 0.18, t - T.anillo - i * 0.075), ch = t < T.anillo + 1.6 ? 0.6 + 0.4 * Math.sin(t * 70 + i) : 1; m.color.setRGB(2.5 * k * ch, 1.05 * k * ch, 0.24 * k * ch); s.position.z = (1 - k) * 0.7; });
@@ -247,9 +265,14 @@ export class Cabecera {
     if (this.bloom) this.bloom.strength = 0.34 + 0.08 * fin;
     this.bl = 0.5 * Math.exp(-(((t - T.caida) / 0.5) ** 2)) + 0.3 * paso; this.fl = 0.38 * Math.exp(-(((t - T.titulo) / 0.14) ** 2)) + 0.12 * paso;
   }
+  // Si no llega a unas 45 imágenes por segundo de forma sostenida, baja un poco la resolución de la cabecera (nunca por debajo de 1)
+  regula() {
+    const n = performance.now(), d = n - (this.ult || n); this.ult = n; if (this.estado === 'carga' || this.estado === 'prepara' || d > 250 || d <= 0) { this.ms = null; return; }
+    this.ms = this.ms ? this.ms + (d - this.ms) * 0.04 : 16; if (this.ms > 22 && n - (this.baja || 0) > 1500 && this.prMax > 1) { this.prMax = Math.max(1, Math.min(this.prMax, this.r.getPixelRatio()) * 0.82); this.baja = n; this.ms = 16; }
+  }
   render(dt) {
-    this.medidas(); this.update(dt); const r = this.r, ex = r.toneMappingExposure, tm = r.toneMapping, sh = r.shadowMap.enabled; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
-    this.paso.scene = this.enCasa ? this.E : this.S; this.paso.camera = this.enCasa ? this.camT : this.camS; const u = this.fin.uniforms; u.uB.value = this.bl; u.uF.value = Math.min(0.92, this.fl); u.uT.value = this.reloj; u.uN.value = this.estado === 'carga' ? 1 - sst(0, 1.4, this.reloj) : (this.fundido || 0);
+    this.regula(); this.medidas(); this.update(dt); const r = this.r, ex = r.toneMappingExposure, tm = r.toneMapping, sh = r.shadowMap.enabled; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+    this.paso.scene = this.enCasa ? this.E : this.S; this.paso.camera = this.enCasa ? this.camT : this.camS; const u = this.fin.uniforms; u.uB.value = this.bl; u.uF.value = Math.min(0.92, this.fl); u.uT.value = this.reloj; u.uN.value = this.estado === 'carga' || this.estado === 'prepara' ? 1 - sst(0, 1.4, this.reloj) : (this.fundido || 0);
     this.comp.render(dt); r.toneMappingExposure = ex; r.toneMapping = tm;
   }
 }

@@ -2563,7 +2563,7 @@ const firstGesture = () => { if (G.state === 'title' || G.state === 'loading' ||
   if (cab && !cab.puesto) cab.alTitulo = () => audio.titleVoice(0.35); else audio.titleVoice();
   $('cabHint').textContent = tr('Pulsa para saltar', 'Press to skip');
   // el primer gesto da el sonido; el siguiente salta la apertura
-  if (cab) setTimeout(() => { const sal = () => { if (cab?.estado === 'carga') return; cab?.saltar(); removeEventListener('pointerdown', sal); removeEventListener('keydown', sal); }; addEventListener('pointerdown', sal); addEventListener('keydown', sal); }, 0);
+  if (cab) setTimeout(() => { const sal = () => { if (cab && (cab.estado === 'carga')) return; cab?.saltar(); removeEventListener('pointerdown', sal); removeEventListener('keydown', sal); }; addEventListener('pointerdown', sal); addEventListener('keydown', sal); }, 0);
 } else audio.music(); removeEventListener('pointerdown', firstGesture); removeEventListener('keydown', firstGesture); };
 addEventListener('pointerdown', firstGesture); addEventListener('keydown', firstGesture);
 // diagnóstico: ?hover marca el elemento que hay bajo el ratón y su nombre (para encontrar zonas que no responden)
