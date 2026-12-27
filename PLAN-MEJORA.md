@@ -49,7 +49,7 @@ Método que funcionó (el de EUROPA y el de esta tanda): 1) capturar la intro y 
 | SELENE | Hecho | Revisar nivel de luz con Dear |
 | TIPHARES (Venus) | Sin revisar a fondo | Se ve bien en capturas; comprobar pista nueva sobre las nubes |
 | CALORIS (Mercurio) | Sin revisar | Terreno en 67 mallas con el mismo material (fundir o trocear mejor); revisar el Sol lejano |
-| NUEVA ITAKA | Parcial | Árboles: siguen siendo planos cruzados; faltan caminos y edificios de la sede |
+| NUEVA ITAKA | Hecho (27 dic. 2026) | Medir en equipo real; llevar `bosque.js` a ARCADIA |
 | OLYMPUS | Hecho en parte | La base de apoyo es pequeña; falta vida (tráfico, luces) y un segundo foco de interés en el recorrido |
 | THARSIS | Hecho en parte | Farolas en volumen, tráfico, bruma algo más limpia si Dear lo pide |
 | PHOBOS, CERES, CASSINI | Sin revisar | Comprobar pista (CERES y CASSINI conservan la losa fina a propósito) |

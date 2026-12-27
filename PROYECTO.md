@@ -497,3 +497,12 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - Fachadas de la ciudad (facadeMaterial, ciudad2): cubiertas con jardín (56 %), placas solares (30 %) o terraza clara.
 - Trazado idéntico, sin invasión, ligera sin cambios, +9 % triángulos.
 - Paso 2 y 3 (18 dic.): las torres jardín crecen DETRÁS del lomo (huella del lomo + 170 m hacia atrás); la rampa curva de lanzamiento y su número (01…05) se quedan delante, ahora marfil con anillos de luz cian cada 32 m (pylonMaterial). Pilones de la pista: el mismo material (antes, postes herrumbre). Módulos de servicio de los sectores claros (antes, cajas de madera); bloques de servicio sin marrón. Lejos: megaestructuras más claras con balizas blancas fijas, aire algo más limpio y horizonte menos ocre. Trazado idéntico, sin invasión, ligera sin cambios, +8 % triángulos.
+
+## Nave insignia, luces de promoción y bosque de NUEVA ITAKA (27 dic. 2026)
+- **Nave insignia** (`js/insignia.js`, tabla `SITIOS`): siete estaciones. En NUEVA ITAKA, a la izquierda del haz de la pista; en CERES, en el hueco de cielo; `relleno` = luz reflejada en el costado (CERES, HELIÓPOLIS). Para buscar encuadres: `__srs.insignia.probar({ lat, h })`. `?noinsignia` la quita.
+- **Luces de promoción** (`js/insignia_luces.js`, textos en `js/promo_textos.js`; solo calidad completa, `?nopromo` las quita): mástiles con puntos de luz en onda, cuatro focos azules volumétricos y dos vallas en V con carteles propios de la SARUS y sus escuderías (referencia de Dear: dirigible publicitario de cine; idea, no copia).
+- **Bosque** (`js/bosque.js`, solo calidad completa; la ligera conserva los árboles anteriores): a menos de 95 m de la pista, árboles con tronco y ramas; más lejos, la foto de esos mismos árboles en planos cruzados (se hace al cargar). Masas y claros con `densidad()`, sotobosque, rocas, hierba y flores en la franja de la carrera, mantillo en el suelo, brisa en la GPU.
+- El follaje **no voltea la normal** en la cara trasera: era la causa de las caras blancas y negras.
+- **Alcance por celdas** (`update` de `bosque.js`): las celdas lejanas cambian los árboles por su foto y apagan hierba y arbustos.
+- Medido en 10 puntos de la vuelta: media 986.000 → 1.270.000 triángulos y 134 → 178 órdenes de dibujo. Los siete trazados con nave, idénticos; ninguna planta a menos de 20 m del eje. Falta medir en un equipo con tarjeta gráfica.
+- Reutilizable en ARCADIA: `bosque.js` entero (torres jardín y vegetación baja).

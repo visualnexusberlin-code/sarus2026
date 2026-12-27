@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { QUALITY } from './quality.js';
+import { Promocion } from './insignia_luces.js';
 
 const URL_GLB = QUALITY.lite ? 'insignia_lite.glb' : 'insignia.glb', ESLORA = 1.9;
 let pending = null;
@@ -19,7 +20,7 @@ export function loadInsignia() {
 // `h` m por encima. El rumbo sale solo: el costado queda entre la mirada y el sol, para que el rótulo se lea iluminado
 // (relleno: luz reflejada donde el sol queda detrás; giro: retoque en grados; popa: true si se ve alejándose). Sin entrada en la tabla, no hay nave (Mercurio y Venus, a propósito).
 const SITIOS = {
-  itaka: { s: 0, dist: 3400, lat: -2100, h: 1250, puerto: [168, -200, 59] },
+  itaka: { s: 0, dist: 3400, lat: -2450, h: 1300, puerto: [168, -200, 59] },
   ceres: { s: 0, dist: 3600, lat: -390, h: 960, luz: 1.8, relleno: [1.3, 0.87, 0.5], puerto: [-300, -40, 300] },
   cassini: { s: 0, dist: 3200, lat: -2200, h: 900, puerto: [0, 0, 0] },
   miranda: { s: 0, dist: 3400, lat: 0, h: 1300, puerto: [600, 60, 600] },
@@ -108,6 +109,7 @@ class Insignia {
       }
       this.lanz = puntos(this.rutas.map(() => [0, 0, 0]), 0xffd9a0, 26); this.trafico.add(this.lanz);
     }
+    if (!QUALITY.lite && !new URLSearchParams(location.search).has('nopromo')) { this.promo = new Promocion(cuerpo, own, tex, esc); }   // espiga de luces, haces y pantalla (insignia_luces.js)
     g.add(cuerpo);
   }
 
@@ -118,6 +120,7 @@ class Insignia {
     this.group.quaternion.copy(this.q0).multiply(_q.setFromAxisAngle(_v.set(1, 0, 0), Math.sin(t * 0.07) * 0.006));
     const p = t % 2.4; this.rojas.material.opacity = 0.25 + 0.75 * Math.exp(-(((p - 0.5) / 0.28) ** 2));
     const q = t % 3.1; this.blancas.material.opacity = q < 0.09 || (q > 0.24 && q < 0.33) ? 1 : 0.06;   // doble destello
+    this.promo?.update(t);
     if (this.lanz) {
       const a = this.lanz.geometry.attributes.position, v = _v;
       this.rutas.forEach((r, i) => { const u = (r.f + t * r.v) % 1; r.c.getPoint(r.dir > 0 ? u : 1 - u, v); a.setXYZ(i, v.x, v.y, v.z); });

@@ -7,6 +7,7 @@
 import { DECK_SOLID } from './deckprofile.js';
 import { buildPuerto, buildSede } from './itaka_puerto.js';
 import { CIUDAD2 } from './salas.js';
+import { buildBosque } from './bosque.js';
 import * as THREE from 'three';
 import { reshapeLoop, mx } from './reshape.js';
 const MX = mx('itaka');                      // trazado en espejo (reshape.js)
@@ -55,7 +56,7 @@ function hexTexture(line = 0.075) {
   return t;
 }
 
-export function buildItaka(def, { world, own, srcMat }) {
+export function buildItaka(def, { world, own, srcMat, renderer }) {
   const T0 = performance.now();
   const space_uT = { value: 0 };
   const { S, cum, total, corner, P } = layout();
@@ -365,8 +366,12 @@ export function buildItaka(def, { world, own, srcMat }) {
     buildSede({ world, own, c: centroid, R: R_I, ground, track, uT: space_uT, spots: hqSpots,
       libre: (x, z, r) => { track.locate(P.set(x, ground(x, z), z), lc); if (!lc.far && lc.dist < r + 45) return false; return !hqSpots.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + r + 12); } }); }
 
-  // bosques: pinos y frondosos
-  {
+  let bosque = null;
+  // bosques: en calidad completa, árboles con volumen (bosque.js); en la ligera, los de siempre
+  if (CIUDAD2) {
+    const b = buildBosque({ world, own, renderer, track, ground, c: centroid, R: R_I, spots: hqSpots, fbm, sol: def.atmosphere.sunDir, enterrado: isBuried, uT: space_uT });
+    tmat.userData.bosque(b); bosque = b;
+  } else {
     // siluetas pintadas en tres planos cruzados (de lejos dibujan paisaje; los sólidos facetados parecían juguetes).
     // Cuatro variantes por especie en un atlas; cada instancia elige la suya (aVar). Normales en abanico: luz de copa.
     const cross = (w, h, cfg) => {
@@ -469,7 +474,7 @@ export function buildItaka(def, { world, own, srcMat }) {
 
   // ── Espacio: estrellas, la Tierra y la Luna ──
   const space = new Space(world, centroid, def.atmosphere.sunDir);
-  space.uTx = space_uT;
+  space.uTx = space_uT; space.bosque = bosque;
   if (CIUDAD2) buildPuerto({ world, own, c: centroid.clone().setY(20), R: R_I, ground, uT: space_uT, earthDir: space.earthDir.clone().negate(),
     cono: (dy, a = 0) => { const t = Math.min(0.97, Math.max(0, (dy - 90) / 2600)), yv = 20 - 90 - 2600 * t; return (R_I + 30) * Math.pow(1 - t, 0.55) * (1 - 0.12 * Math.sin(t * 9)) * (1 + 0.22 * (fbm(a * 5 + 3, yv * 0.004, 4) - 0.5) + 0.08 * (vn(a * 40, yv * 0.03) - 0.5)); } });
 
@@ -493,14 +498,16 @@ function islandMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.0 });
   const grass = grassTexture();
   m.userData.grass = grass;
+  const uBos = { value: null }, uCen = { value: new THREE.Vector3(0, 0, 1) };     // densidad del bosque (bosque.js) y dónde cae: centro x, z y radio
+  m.userData.bosque = (b) => { uBos.value = b.suelo; uCen.value.set(b.c.x, b.c.z, b.R); };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uGrass = { value: grass };
+    sh.uniforms.uGrass = { value: grass }; sh.uniforms.uBos = uBos; sh.uniforms.uCen = uCen;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vMW;\nvarying vec3 vMN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvMN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vMW; varying vec3 vMN; uniform sampler2D uGrass;
+        varying vec3 vMW; varying vec3 vMN; uniform sampler2D uGrass, uBos; uniform vec3 uCen;
         float mh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         float mn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(mh(i), mh(i+vec2(1,0)), f.x), mix(mh(i+vec2(0,1)), mh(i+vec2(1,1)), f.x), f.y); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -509,7 +516,9 @@ function islandMaterial() {
           float n1 = mn(P.xz * 0.002), n2 = mn(P.xz * 0.015), n3 = mn(P.xz * 0.11);
           vec3 meadow = vec3(0.3, 0.44, 0.17), dry = vec3(0.48, 0.45, 0.24), forest = vec3(0.11, 0.21, 0.1), rock = vec3(0.3, 0.29, 0.27);
           vec3 c = mix(meadow, dry, smoothstep(0.45, 0.8, n1 * 0.7 + n2 * 0.3));
-          c = mix(c, forest, smoothstep(0.5, 0.56, mn(P.xz * 0.0025 + vec2(9.0, 0.0)) * 0.9 + n2 * 0.1));
+          ${CIUDAD2 ? `float bos = texture2D(uBos, (P.xz - uCen.xy) / (2.0 * uCen.z) + 0.5).r;
+          bos = smoothstep(0.25, 0.75, bos + (n3 - 0.5) * 0.35 + (n2 - 0.5) * 0.2);
+          c = mix(c, mix(vec3(0.17, 0.19, 0.09), vec3(0.24, 0.18, 0.1), n3), bos * 0.85);   // mantillo bajo el bosque` : `c = mix(c, forest, smoothstep(0.5, 0.56, mn(P.xz * 0.0025 + vec2(9.0, 0.0)) * 0.9 + n2 * 0.1));`}
           // parcelas de cultivo (como el valle del Eifel)
           vec2 fld = floor(P.xz / vec2(140.0, 90.0)); float fv = mh(fld);
           c = mix(c, mix(vec3(0.5, 0.45, 0.24), vec3(0.3, 0.4, 0.16), fv), step(0.72, fv) * smoothstep(0.7, 0.95, up) * 0.6);
@@ -527,7 +536,7 @@ function islandMaterial() {
             float corro = smoothstep(0.62, 0.8, mn(P.xz * 0.02 + 5.0)) * grassy * clamp(1.0 - length(fwidth(fc)) * 1.6, 0.0, 1.0);
             float dot_ = step(0.8, fh) * (1.0 - smoothstep(0.1, 0.2, length(ff + (vec2(mh(fi), mh(fi + 9.0)) - 0.5) * 0.5)));
             vec3 fcol = fh > 0.93 ? vec3(0.95, 0.82, 0.2) : fh > 0.87 ? vec3(0.72, 0.5, 0.85) : vec3(0.95, 0.95, 0.9);
-            c = mix(c, fcol, dot_ * corro * 0.85); }
+            c = mix(c, fcol, dot_ * corro * 0.85${CIUDAD2 ? ' * (1.0 - bos)' : ''}); }
           // caminos de tierra: curvas de nivel de dos ruidos lentos (sendas que serpentean y se cruzan), con borde de
           // hierba pisada; de lejos se funden (fwidth) para no hacer rayas finas
           { float pa = 0.0;
@@ -688,7 +697,7 @@ class Space {
     this.moon.frustumCulled = false; this.moon.renderOrder = -800; this.group.add(this.moon);
     this.earthM = earthM;
   }
-  update(dt) { this.t += dt; if (this.uTx) this.uTx.value = this.t; this.earthM.uniforms.uTime.value = this.t; this.earth.rotation.y += dt * 0.004; }
+  update(dt, camera) { this.t += dt; if (camera) this.bosque?.update(camera); if (this.uTx) this.uTx.value = this.t; this.earthM.uniforms.uTime.value = this.t; this.earth.rotation.y += dt * 0.004; }
 }
 
 // Atlas de cuatro árboles pintados por especie: masa con luz de arriba y del lado del sol, sombra interior,
