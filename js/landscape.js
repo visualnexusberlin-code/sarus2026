@@ -318,7 +318,7 @@ export function paintedMaterial(base, palette, cell = 240) {
 
 // ── Arbolado ──
 // Muestrea triángulos del terreno orientados hacia arriba y reparte cipreses, pinos y arbustos en flor.
-export function plantTrees(parent, landMeshes, track, count = 2600) {
+export function plantTrees(parent, landMeshes, track, count = 2600, sitios = false) {   // sitios: solo devuelve dónde (bosque.js planta)
   const tris = [], areas = [];
   let total = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
@@ -356,7 +356,22 @@ export function plantTrees(parent, landMeshes, track, count = 2600) {
     if (clump(P.x, P.z) < -0.2 + rnd() * 0.6) continue;     // bosquetes, no una alfombra uniforme
     track.locate(P, loc);
     if (!loc.far && loc.dist < 34) continue;               // fuera del trazado y de los pilares
-    spots.push(P);
+    P.dist = loc.far ? 1e4 : loc.dist; spots.push(P);
+  }
+  if (sitios) {
+    // orilla: suelo cercano a la pista y no muy por debajo del tablero (lo que se ve pasar desde la carrera)
+    const cum = []; let tot = 0; const cer = [];
+    for (const t of tris) { const g = t[0].clone().add(t[1]).add(t[2]).divideScalar(3), lado = Math.max(t[0].distanceTo(t[1]), t[1].distanceTo(t[2]), t[2].distanceTo(t[0])); track.locate(g, loc); if (!loc.far && loc.dist > 130 + lado) continue; if (loc.far && lado < 60) continue; tot += e1.subVectors(t[1], t[0]).cross(e2.subVectors(t[2], t[0])).length() / 2; cum.push(tot); cer.push(t); }
+    const orilla = [];
+    for (let k = 0; k < 90000 && orilla.length < 26000 && cer.length; k++) {
+      const r = rnd() * tot; let lo = 0, hi = cum.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < r) lo = mid + 1; else hi = mid; }
+      const [A, B, C] = cer[lo]; let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; } const P = A.clone().addScaledVector(e1.subVectors(B, A), u).addScaledVector(e2.subVectors(C, A), v);
+      track.locate(P, loc); if (loc.far || loc.dist < 21 || loc.dist > 120 || loc.deckY - P.y > 45 || P.y > loc.deckY + 60) continue;
+      if (loc.dist < 34 && P.y > loc.deckY - 3) continue;  // nada que asome por encima del tablero junto al muro
+      if (Math.sin(P.x * 0.05) * Math.sin(P.z * 0.06) + Math.sin((P.x - P.z) * 0.021) * 0.7 < -0.5 + rnd() * 0.7) continue;     // manchas
+      orilla.push({ p: P, dist: loc.dist });
+    }
+    return { sitios: spots.map((p) => ({ p, dist: p.dist })), orilla, count: spots.length };
   }
 
   const group = new THREE.Group();

@@ -55,6 +55,7 @@ import { buildHelix, helixSunDir } from './helix.js';
 import { buildLuna } from './luna.js';
 import { CIUDAD2 } from './salas.js';
 import { buildTorresJardin } from './arcadia_verde.js';
+import { buildCosta } from './bosque.js';
 import { pylonMaterial } from './landscape.js';
 import { buildSelene } from './selene.js';
 import { buildDeckDetail } from './deckdetail.js';
@@ -731,10 +732,13 @@ function buildCircuit(def) {
   // ARCADIA ?ciudad2: cajas de cada monolito (todas sus piezas) para levantar en su sitio una torre jardín
   const monos = new Map();
   if (arcadia && CIUDAD2) circuit.traverse((o) => { const m = o.isMesh && normName(o).match(/^MONOLITH (\d+) \| (.*)/); if (!m || !/dark backbone/.test(m[2])) return; const b = new THREE.Box3().setFromObject(o); b.min.z -= 170; monos.set(+m[1], { id: +m[1], box: b }); });   // la torre crece detrás del lomo: la rampa curva sigue saliendo por delante
-  if (monos.size) buildTorresJardin({ world, own, monos: [...monos.values()] });
+  let costa = null; const jardin = []; if (monos.size) buildTorresJardin({ world, own, monos: [...monos.values()], jardin });
 
   // Arbolado (antes de fusionar: necesita el terreno con sus matrices)
-  if (arcadia) {
+  if (arcadia && CIUDAD2) {                               // vegetación mediterránea con volumen (bosque.js); la ligera conserva la de siempre
+    const s = plantTrees(world, land, track, 3000, true);
+    if (s) costa = { sitios: s.sitios, orilla: s.orilla, jardin };
+  } else if (arcadia) {
     const trees = plantTrees(world, land, track);
     if (trees) { console.info(`[SRS] árboles: ${trees.count}`); trees.group.traverse((o) => { if (o.isMesh) own.push(o.geometry); }); }
   }
@@ -889,6 +893,7 @@ function buildCircuit(def) {
   else if (!G.fx.rockets.pads.length || CIUDAD2) G.fx.rockets.pads = pads;   // ?ciudad2: cada circuito con sus plataformas (antes se quedaban las del primero que se cargaba)
   if (CIUDAD2) G.fx.rockets.smoke.mat.uniforms.uColor.value.setRGB(...(def.city === 'luna' ? [0.3, 0.33, 0.39] : [1, 0.99, 0.95]));   // sobre el cielo oscuro de la base el humo blanco quemaba
   G.fx.rockets.enabled = def.rockets !== false;
+  if (costa) G.circuitFx = buildCosta({ ...costa, world, own, renderer, track, sol: def.atmosphere.sunDir, evita: [G.structures?.tunnel && [G.structures.tunnel.s, G.structures.tunnel.s + G.structures.tunnel.len]] });   // con las estructuras ya puestas: las jardineras las respetan
   if (def.skyline) buildSkyline(world, track, def.earth ? () => (def.seaLevel ?? -66) : null, def.skyline, own);   // SELENE (pie sobre la llanura de basalto), ARCADIA: siluetas lejanas también en los circuitos de archivo
   finishCircuit(def, world, track, t0, own);
 }

@@ -926,7 +926,7 @@ export function buildMercury(def, { world, own, srcMat }) {
   const TR = MER.TR, TC = MER.TC, N12 = 12, RV = TR / Math.cos(Math.PI / N12);
   const dodec = []; for (let k = 0; k <= N12; k++) { const a = -Math.PI / 2 + Math.PI / N12 + k * 2 * Math.PI / N12; dodec.push([Math.cos(a) * RV, TC + Math.sin(a) * RV]); }
   const FACE = 2 * TR * Math.tan(Math.PI / N12), PER = FACE * N12;
-  const tubeM = tubeMaterial(uni, PER, FACE, { lampK: 1.0, lamp: [1.0, 0.72, 0.42], base: [0.3, 0.3, 0.29], low: [0.12, 0.12, 0.12], bounce: [0.16, 0.15, 0.14] }); own.push(tubeM);
+  const tubeM = tubeMaterial(uni, PER, FACE, { relieve: false, lampK: 1.0, lamp: [1.0, 0.72, 0.42], base: [0.3, 0.3, 0.29], low: [0.12, 0.12, 0.12], bounce: [0.16, 0.15, 0.14] }); own.push(tubeM);
   if (CIUDAD2) conGrabado(tubeM, { p: 'vec2(vTu.y, vTu.x * 1.0 + 9.0)', prof: 0.9, tono: [0.3, 2.3], fuga: 'vec3(1.0, 0.6, 0.3)', k: 0.8, si: 'tIn * (1.0 - min(1.0, tLamp))' });
   const collar = (q, list, sc, depth, band = null) => {
     const pos = [], idx = [];

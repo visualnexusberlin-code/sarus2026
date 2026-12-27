@@ -516,3 +516,9 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - Referencia de Dear: richardmattka.com (núcleo vivo, casi negro); idea y ritmo, no diseño.
 - Antes de arrancar, `preparar()` compila y sube a la gráfica toda la escena mientras el reactor late (evita tirones en la primera carga). Resolución propia (la de carrera puede estar rebajada) con su regulador (`regula()`); al salir se devuelve la del juego.
 - El limbo de la Tierra queda por debajo del título: UNION SERIES siempre sobre espacio oscuro.
+
+## CALORIS con paredes en las horquillas · ARCADIA, viaducto jardín (27 dic. 2026)
+- **CALORIS:** los tubos de las dos horquillas (s≈1070 y s≈5450) no se dibujaban en calidad completa desde el 17 dic.: recibían dos veces el relieve de `grabado.js` y el sombreador no compilaba. `tubeMaterial` tiene ahora `relieve: false` para quien pone el suyo.
+- **Prueba nueva** `tools/pruebas/sombreadores.py`: enlaza todos los programas de cada fase; 17/17 sin fallos. Pasarla antes de publicar.
+- **ARCADIA** (`buildCosta`, `jardineras` en `js/bosque.js`; solo calidad completa): la pista va a cientos de metros del suelo y la vegetación a ras de tierra casi no se veía, así que el verde sube al viaducto: 135 jardineras marfil por fuera del muro con canto de luz cian, flor y arbusto, cipreses solo en rectas (en curva taparían la vista) y verde colgante que se ve desde los niveles inferiores. Fuera del túnel, la salida y los cruces de niveles. En tierra y en las torres jardín, cipreses, pinos piñoneros y olivos en lugar de conos y bolas.
+- Medido en 10 puntos: 547.000 → 558.000 triángulos y 135 → 204 órdenes de dibujo. Trazados idénticos en las 17 fases; planta más próxima al eje, 19,7 m (muro a 16,8 m).

@@ -190,7 +190,7 @@ function ceilMaterial(uni) {
 // Tubo blanco segmentado (TUBULAR ARCHITECTURE): paneles con juntas, cara interior iluminada por la tira del techo
 // y los aros de luz; en los tramos con ventanas, ranuras abiertas al vacío. uv.x: perímetro (m) · uv.y: recorrido (m)
 // tone (MERCURY reutiliza el tubo para sus horquillas de 180°): base del panel, zócalo y luz rebotada interior
-export function tubeMaterial(uni, per, face, { windows = false, lamp = [0.85, 0.95, 1.0], lampK = 2.4, base = [0.86, 0.87, 0.86], low = [0.32, 0.34, 0.36], bounce = [0.5, 0.54, 0.58] } = {}) {
+export function tubeMaterial(uni, per, face, { windows = false, relieve = true, lamp = [0.85, 0.95, 1.0], lampK = 2.4, base = [0.86, 0.87, 0.86], low = [0.32, 0.34, 0.36], bounce = [0.5, 0.54, 0.58] } = {}) {
   const v3 = (c) => `vec3(${c.map((v) => v.toFixed(3)).join(',')})`;
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
@@ -249,7 +249,8 @@ export function tubeMaterial(uni, per, face, { windows = false, lamp = [0.85, 0.
   };
   m.customProgramCacheKey = () => 'encTube' + windows + per.toFixed(2) + lamp.join(',') + lampK + base.join(',') + low.join(',') + bounce.join(',');
   // ?ciudad2: relieve de nave limpia (grabado.js) por dentro del tubo, fuera de las tiras de luz y de las bandas de peligro; claro y fino
-  if (CIUDAD2) conGrabado(m, { p: 'vec2(vTu.y, vTu.x + 3.0) * 1.25', prof: 0.7, tono: [0.66, 1.22], fuga: 'vec3(0.5, 0.62, 0.72)', k: 0.05, emb: 0.5, si: 'tIn * (1.0 - tHaz) * (1.0 - min(1.0, tLamp))', brasa: 'vec3(0.55, 0.85, 1.0)' });
+  // (relieve: false si quien pide el tubo le pone el suyo, como CALORIS: dos veces el mismo relieve no compila)
+  if (CIUDAD2 && relieve) conGrabado(m, { p: 'vec2(vTu.y, vTu.x + 3.0) * 1.25', prof: 0.7, tono: [0.66, 1.22], fuga: 'vec3(0.5, 0.62, 0.72)', k: 0.05, emb: 0.5, si: 'tIn * (1.0 - tHaz) * (1.0 - min(1.0, tLamp))', brasa: 'vec3(0.55, 0.85, 1.0)' });
   return m;
 }
 

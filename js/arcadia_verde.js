@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { curtainWall } from './landscape.js';
 
-export function buildTorresJardin({ world, own, monos }) {
+export function buildTorresJardin({ world, own, monos, jardin = null }) {   // jardin: lista donde apuntar los árboles (los planta bosque.js)
   const T0 = performance.now(); let a0 = 4271; const r = () => { a0 = (a0 * 16807) % 2147483647; return a0 / 2147483647; }, Rn = (a, b) => a + (b - a) * r();
   const W = [], S = [], G = [], Lz = [];
   const withB = (g, y) => { g.setAttribute('aB', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(y), 1)); return g; };
@@ -36,7 +36,7 @@ export function buildTorresJardin({ world, own, monos }) {
         { const g = new THREE.BoxGeometry(au * 1.06, 1.2, lu * 1.0); g.rotateY(rot); g.translate(x, y + 2.8, z); verde(g); }
         { const e = caja(Lz, au * 1.125, 0.5, lu * 1.065, x, y + 0.6, z, rot); }
         const na = 12 + Math.floor(r() * 7);
-        for (let i = 0; i < na; i++) { const uu = Rn(-0.45, 0.45) * lu, vv = (r() < 0.5 ? -1 : 1) * Rn(0.28, 0.5) * au, [tx, tz] = P(k * L / 3 + uu, dv * A + vv), s = Rn(5.5, 10); const g = new THREE.IcosahedronGeometry(s, 0); g.scale(1, Rn(1.1, 1.6), 1); g.translate(tx, y + 3.4 + s, tz); verde(g); }
+        for (let i = 0; i < na; i++) { const uu = Rn(-0.45, 0.45) * lu, vv = (r() < 0.5 ? -1 : 1) * Rn(0.28, 0.5) * au, [tx, tz] = P(k * L / 3 + uu, dv * A + vv), s = Rn(5.5, 10); if (jardin) { jardin.push({ x: tx, y: y + 3.2, z: tz, s }); continue; } const g = new THREE.IcosahedronGeometry(s, 0); g.scale(1, Rn(1.1, 1.6), 1); g.translate(tx, y + 3.4 + s, tz); verde(g); }
         y += 24; piso++;
       }
       // cubierta plantada con pretil
