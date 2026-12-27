@@ -17,18 +17,25 @@ export function loadInsignia() {
 
 // Dónde se fondea en cada estación, medido desde un punto `s` de la pista: `dist` m hacia delante, `lat` m a la derecha y
 // `h` m por encima. El rumbo sale solo: el costado queda entre la mirada y el sol, para que el rótulo se lea iluminado
-// (giro: retoque en grados; popa: true si se ve alejándose). Sin entrada en la tabla, no hay nave (Mercurio y Venus, a propósito).
+// (relleno: luz reflejada donde el sol queda detrás; giro: retoque en grados; popa: true si se ve alejándose). Sin entrada en la tabla, no hay nave (Mercurio y Venus, a propósito).
 const SITIOS = {
-  itaka: { s: 0, dist: 3400, lat: 420, h: 860, puerto: [168, -200, 59] },
-  ceres: { s: 0, dist: 3100, lat: -700, h: 800, luz: 1.8, puerto: [-300, -40, 300] },
+  itaka: { s: 0, dist: 3400, lat: -2100, h: 1250, puerto: [168, -200, 59] },
+  ceres: { s: 0, dist: 3600, lat: -390, h: 960, luz: 1.8, relleno: [1.3, 0.87, 0.5], puerto: [-300, -40, 300] },
   cassini: { s: 0, dist: 3200, lat: -2200, h: 900, puerto: [0, 0, 0] },
   miranda: { s: 0, dist: 3400, lat: 0, h: 1300, puerto: [600, 60, 600] },
   triton: { s: 0, dist: 2900, lat: -1500, h: 1150, puerto: [0, 40, 0] },
   pluto: { s: 0, dist: 3200, lat: 0, h: 1300, puerto: [0, 40, 0] },
-  helix: { s: 4100, dist: 3500, lat: 0, h: 1150, luz: 3, puerto: [-1300, 500, -2000] },
+  helix: { s: 4100, dist: 3500, lat: 0, h: 1150, luz: 3, relleno: [3.2, 2.5, 1.9], puerto: [-1300, 500, -2000] },
 };
 export function fondear(def, world, own, track) {
   const c = SITIOS[def.id]; if (!c || new URLSearchParams(location.search).has('noinsignia')) return null;
+  const { pos, q } = sitio(c, def, track);
+  const I = new Insignia(world, own, { pos, q, eslora: c.eslora, luz: c.luz, relleno: c.relleno, puerto: c.puerto && new THREE.Vector3(...c.puerto) });
+  I.probar = (o) => sitio({ ...c, ...o }, def, track);   // para buscar encuadres desde la consola: __srs.insignia.probar({ lat, h })
+  return I;
+}
+// Posición y rumbo de un sitio de la tabla
+export function sitio(c, def, track) {
   const F = track.frame(); track.sample(c.s, F);
   // vertical del sitio: la del mundo, o hacia el eje de giro en un hábitat rotatorio (HELIÓPOLIS). B lleva Y a esa vertical
   const U = track.gravUp ? track.gravUp(F.pos, new THREE.Vector3()) : new THREE.Vector3(0, 1, 0), B = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), U), Bi = B.clone().invert();
@@ -39,7 +46,7 @@ export function fondear(def, world, own, track) {
   let a = Math.atan2(n.z, n.x) + Math.PI / 2; const proa = Math.cos(a) * mira.x + Math.sin(a) * mira.z;
   if ((proa < 0) !== !!c.popa) a += Math.PI;                             // proa hacia la pista
   const q = B.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a - (c.giro || 0) * Math.PI / 180));
-  return new Insignia(world, own, { pos, q, eslora: c.eslora, luz: c.luz, puerto: c.puerto && new THREE.Vector3(...c.puerto) });
+  return { pos, q };
 }
 
 function glowTex() {
@@ -55,16 +62,26 @@ const TOBERAS = [[-0.96, 0.082, 0, 0.2], [-0.96, -0.125, 0, 0.16], [-0.68, -0.04
 
 class Insignia {
   // pos: centro (m) · q: orientación (proa +X) · eslora (m) · luz: refuerzo donde queda a contraluz · puerto: de dónde van y vienen las lanzaderas
-  constructor(world, own, { pos, q, eslora = 2200, luz = 1, puerto = null }) {
+  constructor(world, own, { pos, q, eslora = 2200, luz = 1, relleno = null, puerto = null }) {
     this.t = 0; this.base = pos.clone(); this.k = eslora / ESLORA;
     const g = this.group = new THREE.Group(); g.name = 'NAVE INSIGNIA'; g.position.copy(pos); g.quaternion.copy(q); this.q0 = q.clone();
     this.trafico = new THREE.Group(); world.add(g, this.trafico);        // vacíos hasta que llega el casco: nunca balizas sueltas en el cielo
-    loadInsignia().then((src) => { if (src && world.parent) this.montar(src, own, luz, puerto); });
+    loadInsignia().then((src) => { if (src && world.parent) this.montar(src, own, luz, puerto, relleno); });
   }
 
-  montar(src, own, luz, puerto) {
+  montar(src, own, luz, puerto, relleno) {
     const g = this.group, k = this.k, esc = k * ESLORA / 2200, cuerpo = new THREE.Group(); cuerpo.scale.setScalar(k);
     const m = src.material.clone(); m.envMapIntensity = luz; m.emissiveIntensity = 1.5 * Math.sqrt(luz); m.userData.track = true;   // track: la cámara de la intro no la toma por terreno
+    // relleno: luz reflejada por la estación sobre el costado visible, donde el sol queda detrás ([r, g, b], se suma al color del casco)
+    this.uRelleno = { value: new THREE.Vector3(...(relleno || [0, 0, 0])) };
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uRelleno = this.uRelleno;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uRelleno;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          { vec3 lr = normalize(normalize(vViewPosition) + (viewMatrix * vec4(0.0, 0.45, 0.0, 0.0)).xyz + vec3(0.35, 0.0, 0.0)); float wr = max(dot(normal, lr), 0.0);
+            totalEmissiveRadiance += diffuseColor.rgb * uRelleno * wr * wr; }`);
+    };
+    m.customProgramCacheKey = () => 'insigniaRelleno';
     for (const n of ['map', 'emissiveMap', 'normalMap']) if (m[n]) m[n].anisotropy = QUALITY.lite ? 2 : 8;
     const o = this.casco = new THREE.Mesh(src.geometry, m); o.position.copy(src.position); o.quaternion.copy(src.quaternion); o.scale.copy(src.scale);   // la cuantización guarda aquí su escala
     o.name = 'NAVE INSIGNIA | casco'; o.userData.noChunk = true; cuerpo.add(o); own.push(m);
