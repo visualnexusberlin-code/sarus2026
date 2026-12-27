@@ -29,3 +29,7 @@ k=o[:,:,3:]/255.; cv2.imwrite('/home/claude/cab/t.jpg',(bg*(1-k)+o[:,:,:3]*k).as
 a=o[:,:,3]; z=np.zeros_like(a,bool); z[380:474,252:330]=1; z[380:474,1230:1558]=1; a[z&(a<110)]=0; a[428:,1277:1558]=0
 Image.fromarray(cv2.cvtColor(o,cv2.COLOR_BGRA2RGBA)).save('/home/claude/sarus2026/cover-sarus.webp',quality=92,method=6)
 bg=np.full((H,W,3),(120,90,70),np.float32); k=o[:,:,3:]/255.; cv2.imwrite('/home/claude/cab/t.jpg',(bg*(1-k)+o[:,:,:3]*k).astype(np.uint8))
+# y los dos bordes verticales azules en la costura de los rayos
+f=o.astype(int); azul=(f[:,:,0]>f[:,:,2]+8); z=np.zeros(o.shape[:2],bool); z[330:474,225:262]=1; z[330:474,1548:1590]=1; print('restos', int((z&azul&(o[:,:,3]>0)).sum())); o[z&azul]=0
+Image.fromarray(cv2.cvtColor(o,cv2.COLOR_BGRA2RGBA)).save('/home/claude/sarus2026/cover-sarus.webp',quality=92,method=6)
+w=np.full((H,W,3),225,np.float32); k=o[:,:,3:]/255.; cv2.imwrite('/home/claude/cab/t.jpg',(w*(1-k)+o[:,:,:3]*k).astype(np.uint8))
