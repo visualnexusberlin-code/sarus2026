@@ -50,7 +50,7 @@ export function sitio(c, def, track) {
   return { pos, q };
 }
 
-function glowTex() {
+export function glowTex() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), q = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(0.18, 'rgba(255,255,255,0.7)'); q.addColorStop(0.45, 'rgba(255,255,255,0.14)'); q.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = q; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);

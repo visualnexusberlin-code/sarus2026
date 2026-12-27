@@ -506,3 +506,11 @@ Nave 21, a partir del modelo de Dear (`GORDION.glb`, 10 000 triángulos, morro �
 - **Alcance por celdas** (`update` de `bosque.js`): las celdas lejanas cambian los árboles por su foto y apagan hierba y arbustos.
 - Medido en 10 puntos de la vuelta: media 986.000 → 1.270.000 triángulos y 134 → 178 órdenes de dibujo. Los siete trazados con nave, idénticos; ninguna planta a menos de 20 m del eje. Falta medir en un equipo con tarjeta gráfica.
 - Reutilizable en ARCADIA: `bosque.js` entero (torres jardín y vegetación baja).
+
+## Cabecera «Ignición» (27 dic. 2026)
+- `js/cabecera.js`, solo calidad completa. La carga es la apertura: **reactor** (el Sol con placas hexagonales que se abren con el progreso real y responden al ratón) → **viaje** (retroceso hasta ver el sistema, caída hacia la Tierra) → **nave insignia** (el rótulo del casco cae sobre las letras del título, constante `ROT`) → **escena viva** (Tierra, anillo, circuito con reflejo, VEGA) con paralaje y el menú de siempre. Unos 15 s; tiempos en `T`.
+- Título: `cover-sarus.webp`, sacado de la portada con `tools/cover/titulo.py`. La ilustración (`cover-title*.webp`) queda para la versión ligera y como reserva si la escena falla.
+- Primer gesto = sonido (la voz espera al título); segundo gesto = saltar. Entera una vez por sesión. `?intro` la repite, `?portada` = cabecera anterior. Con «reducir movimiento» va directa a la escena final.
+- Usa el renderer del juego (un solo contexto WebGL) y suelta sus búferes al salir del menú (`dormir()`).
+- Arreglado en `insignia_luces.js`: píxeles inválidos en el borde de los focos (puntos negros).
+- Referencia de Dear: richardmattka.com (núcleo vivo, casi negro); idea y ritmo, no diseño.

@@ -15,6 +15,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { N8AOPass } from 'n8ao';
 
 import { CONFIG } from './config.js';
+import { Cabecera } from './cabecera.js';
 import { installFogChunks, applyAtmosphere, skyUniforms, createSky, createMoonMaterial, earthMaterial, lavaMaterial, lavaUniforms, basaltMaterial, createWater, buildEnvironment } from './atmosphere.js';
 import { terrainMaterial, seaMaterial, facadeMaterial, lunarFacadeMaterial, paintedMaterial, plantTrees } from './landscape.js';
 import { CIRCUITS, circuitById } from './circuits.js';
@@ -319,6 +320,19 @@ function nextCircuit() {
 const prog = document.getElementById('prog');
 const startBtn = document.getElementById('startBtn');
 const status = (t) => { startBtn.textContent = t; };
+// ── Cabecera «Ignición» (cabecera.js): solo calidad completa; ?portada = ilustración de antes; si algo falla, también ──
+let cab = null;
+if (!LITE && !new URLSearchParams(location.search).has('portada')) {
+  try {
+    cab = G.cab = new Cabecera(renderer, { titulo: document.getElementById('cabTitle'), reducido: matchMedia('(prefers-reduced-motion: reduce)').matches });
+    document.getElementById('title').classList.replace('cover', 'cab');
+  } catch (e) { console.warn('[SRS] cabecera:', e); cab = G.cab = null; }
+}
+function cabFrame(dt) {
+  try { cab.render(dt); } catch (e) { console.warn('[SRS] cabecera:', e); cabOff(); }
+}
+function cabOff() { cab = G.cab = null; document.getElementById('title').classList.replace('cab', 'cover'); if (G.state === 'menu') document.getElementById('menu').hidden = false; }
+const setProg = (w) => { prog.style.width = w; cab?.progreso(parseFloat(w) / 100); };
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
 function b64ToBytes(b64) {
@@ -379,7 +393,7 @@ async function parseGLB(bytes, restricted = false) {
 async function loadModel(src, label, p0, p1) {
   let bytes;
   const el = document.getElementById(src.inline);
-  status(`${label}…`); prog.style.width = `${p0}%`; await nextFrame();
+  status(`${label}…`); setProg(`${p0}%`); await nextFrame();
   if (el) bytes = await gunzip(b64ToBytes(el.textContent));
   else {
     const res = await fetch(src.url);
@@ -387,7 +401,7 @@ async function loadModel(src, label, p0, p1) {
     bytes = new Uint8Array(await res.arrayBuffer());
   }
   const gltf = await parseGLB(bytes, !!el);
-  prog.style.width = `${p1}%`;
+  setProg(`${p1}%`);
   return gltf;
 }
 
@@ -413,7 +427,7 @@ function findNode(gltf, name) {
 }
 
 function onLoaded(gltf, fleetGltf) {
-  prog.style.width = '85%';
+  setProg('85%');
   G.circuitSrc = findScene(gltf, /Circuit/i) || gltf.scene;
   G.circuitSrc.updateMatrixWorld(true);
 
@@ -454,7 +468,7 @@ function onLoaded(gltf, fleetGltf) {
   resetRace();
   govRestore();
   G.intro.update(0);
-  prog.style.width = '100%';
+  setProg('100%');
   showMenu();
 }
 
@@ -1048,6 +1062,11 @@ function showMenu() {
   $('title').classList.remove('gone');
   startBtn.hidden = true; prog.parentElement.hidden = true;
   $('menu').hidden = false;
+  if (cab?.estado === 'carga') {                          // primera vez: la apertura; el menú entra cuando la escena está lista
+    let vista = false; const q = new URLSearchParams(location.search); try { vista = sessionStorage.getItem('sarus-apertura') === '1' && !q.has('intro'); sessionStorage.setItem('sarus-apertura', '1'); } catch (e) { /* sin almacenamiento */ }
+    $('menu').hidden = true; $('cabHint').hidden = vista;
+    cab.listo({ vega: G.fleet.find((s) => s.name === 'VEGA')?.model, corta: vista, alMenu: () => { $('menu').hidden = false; $('cabHint').hidden = true; if (G.state === 'menu' && !IS_TOUCH) document.querySelector('.mbtn.primary')?.focus({ preventScroll: true }); } });
+  }
   const c = lastUnlocked();
   $('menuRaceSub').textContent = G.resume ? `${tr('Continuar', 'Continue')} · ${circuitById(G.resume.pick).name}` : `${c.num} · ${c.name}`;
   // se cuentan fases (circuitos), no nodos del mapa: Marte, Júpiter y Saturno tienen dos
@@ -2399,13 +2418,14 @@ function updateLodsInner(inCircuit, lock) {
 
 const titleEl = document.getElementById('title');
 function tick(dt) {
-  if (G.state === 'loading') { renderer.render(scene, camera); return; }
+  if (G.state === 'loading') { if (cab) cabFrame(dt); else renderer.render(scene, camera); return; }
   if (G.state === 'travel') { input.endFrame(); return; }
 
   renderer.info.reset();
   input.poll();
   // teclas globales
   if (ctlUI.isOpen()) { if (!ctlUI.isListening() && input.hit('Escape', 'PadB')) ctlUI.close(); }
+  else if (G.state === 'menu' && cab?.activa) { if (input.hit('PadA', 'PadStart', 'PadB')) cab.saltar(); }
   else if (G.state === 'menu' && $('settings').hidden && $('atlas').hidden && input.hit('PadA', 'PadStart')) menuAction('race');
   else if (G.state === 'menu' && !$('settings').hidden && input.hit('Escape', 'PadB')) $('settings').hidden = true;
   else if (G.state === 'menu' && !$('atlas').hidden && input.hit('Escape', 'PadB')) $('atlas').querySelector('[data-at="close"]')?.click();
@@ -2526,6 +2546,8 @@ function tick(dt) {
   // en el menú la portada (imagen opaca) tapa la escena: no se dibuja lo que no se ve. Así la GPU y el hilo principal
   // quedan libres y el ratón responde al momento sobre los botones (con la escena de fondo pesada, el resaltado llegaba tarde)
   const behindCover = G.state === 'menu' && !titleEl.classList.contains('gone') && !titleEl.hidden;
+  if (cab && G.state !== 'menu') cab.dormir();
+  if (!G.noRender && behindCover && cab) cabFrame(dt);
   if (!G.noRender && !behindCover) { if (CONFIG.post) composer.render(dt); else renderer.render(renderPass.scene, renderPass.camera); }
   input.endFrame();
 
@@ -2535,7 +2557,14 @@ function tick(dt) {
   }
 }
 // cabecera: la música arranca con el primer gesto (los navegadores no dejan sonar antes)
-const firstGesture = () => { if (G.state === 'title' || G.state === 'loading' || G.state === 'menu') { audio.music(true); audio.titleVoice(); } else audio.music(); removeEventListener('pointerdown', firstGesture); removeEventListener('keydown', firstGesture); };
+const firstGesture = () => { if (G.state === 'title' || G.state === 'loading' || G.state === 'menu') {
+  audio.music(true);
+  // la voz cae con el título: si la apertura aún no ha llegado a él, espera
+  if (cab && !cab.puesto) cab.alTitulo = () => audio.titleVoice(0.35); else audio.titleVoice();
+  $('cabHint').textContent = tr('Pulsa para saltar', 'Press to skip');
+  // el primer gesto da el sonido; el siguiente salta la apertura
+  if (cab) setTimeout(() => { const sal = () => { if (cab?.estado === 'carga') return; cab?.saltar(); removeEventListener('pointerdown', sal); removeEventListener('keydown', sal); }; addEventListener('pointerdown', sal); addEventListener('keydown', sal); }, 0);
+} else audio.music(); removeEventListener('pointerdown', firstGesture); removeEventListener('keydown', firstGesture); };
 addEventListener('pointerdown', firstGesture); addEventListener('keydown', firstGesture);
 // diagnóstico: ?hover marca el elemento que hay bajo el ratón y su nombre (para encontrar zonas que no responden)
 if (new URLSearchParams(location.search).has('hover')) {
